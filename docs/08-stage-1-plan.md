@@ -12,7 +12,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - `AGENTS.md`, `CLAUDE.md`, `.claude/rules`, TruffleHog pre-commit and CI.
 - `ci.yml` running lint, typecheck and unit tests.
 - Done when: a push to a branch runs CI green on an empty-but-wired repository.
-- Status 2026-12-07: skeleton written and `pnpm check` is green locally. Committed locally; the GitHub repository is being created, so the CI run that closes M0 waits on the first push to `HugoPfeffer/control-center-discord-btq`.
+- Status: **done 2026-12-07.** CI and TruffleHog green on `main` at `85837d9`. Repository `HugoPfeffer/control-center-discord-btq`.
 
 ### M1. Protocol and TypeScript SDK
 

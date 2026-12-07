@@ -1,6 +1,6 @@
 # Deploy pipeline
 
-Last updated 2026-12-07. A push to `main` that passes every check is built, pushed to Artifact Registry, deployed to the VM, smoke tested, and rolled back automatically if the smoke test fails. There are no hand deploys and no long-lived cloud credentials in GitHub. Decisions D-29 and D-31 in [09-decision-log.md](09-decision-log.md).
+Last updated 2026-12-07. A push to `main` that passes every check is built, pushed to GitHub Container Registry, deployed to the VM, smoke tested, and rolled back automatically if the smoke test fails. There are no hand deploys and no long-lived cloud credentials in GitHub. Decisions D-29 and D-31 in [09-decision-log.md](09-decision-log.md).
 
 ## Workflows
 
@@ -14,20 +14,24 @@ Last updated 2026-12-07. A push to `main` that passes every check is built, push
 
 ## Images
 
-Every service under `platform/` and every bot under `bots/` has a Dockerfile and becomes `IMAGE_PREFIX/<name>:<tag>`. Two tags per build: the full commit SHA, and `main` as a moving pointer for convenience. Deploys always reference the SHA.
+Every service under `platform/` and every bot under `bots/` has a Dockerfile and becomes `ghcr.io/hugopfeffer/control-center-discord-btq/<name>:<tag>`. The prefix is derived in the workflow from `github.repository`, lowercased, so no variable holds it. Two tags per build: the full commit SHA, and `main` as a moving pointer for convenience. Deploys always reference the SHA.
+
+The registry is GitHub Container Registry, not a GCP service (D-34). The repository is public, so the packages are public: anyone can pull them, storage is free with no limit, and the VM pulls without credentials. Images contain compiled code and never secrets; the contract test that greps logs for tokens runs against these same images. Packages must be linked to the repository on first push, which the workflow does with the `org.opencontainers.image.source` label, so their visibility follows the repository.
 
 Builds run with `docker/build-push-action` and the GitHub Actions cache. Pull requests build and test images without pushing. Multi-arch is not needed; the VM and the runner are both amd64.
 
 The `images` job is also where `platform/contract-tests` runs, against each bot image with a throwaway Postgres service container, so a contract failure is reported once with the image that failed.
 
+No retention policy is configured. SHA-tagged images accumulate at no cost. If the package list ever becomes noisy, a scheduled `actions/delete-package-versions` run can prune untagged and old versions; it is not needed for correctness.
+
 ## Authentication
 
-The `publish` and `deploy` jobs authenticate with `google-github-actions/auth` using Workload Identity Federation, impersonating the `deployer` service account created in bootstrap. GitHub's OIDC token is exchanged for a short-lived GCP token. The job needs `id-token: write` and `contents: read`, nothing else. Repository variables, not secrets, hold the non-sensitive identifiers:
+The `publish` job logs in to `ghcr.io` with the job's own `GITHUB_TOKEN` and needs `packages: write`; no external credential is involved. The `deploy` job authenticates to GCP with `google-github-actions/auth` using Workload Identity Federation, impersonating the `deployer` service account created in bootstrap. GitHub's OIDC token is exchanged for a short-lived GCP token. It needs `id-token: write` and `contents: read`, nothing else. Repository variables, not secrets, hold the non-sensitive identifiers:
 
 | Variable                                                | From                 |
 | ------------------------------------------------------- | -------------------- |
 | `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA` | bootstrap outputs    |
-| `VM_NAME`, `VM_ZONE`, `IMAGE_PREFIX`, `PLATFORM_DOMAIN` | `infra/main` outputs |
+| `VM_NAME`, `VM_ZONE`, `PLATFORM_DOMAIN`                 | `infra/main` outputs |
 
 ## Deploy job
 
@@ -42,7 +46,7 @@ Step 3 is where the work happens, on the VM, in `deploy.sh`:
 
 ```
 deploy.sh <tag>
-  1. docker login to Artifact Registry with the VM service account's token
+  1. no registry login: the packages are public
   2. record current TAG from /opt/platform/.env as PREVIOUS_TAG
   3. write /opt/platform/.env with IMAGE_PREFIX and TAG=<tag>
   4. docker compose pull
@@ -94,4 +98,4 @@ Then re-run the deploy workflow. Bots are provisioned afterwards with `docker co
 
 ## Manual fallback
 
-If GitHub Actions is unavailable, an operator with `gcloud` can run the same three steps by hand: push images with `docker buildx build --push`, `scp` the three files, `ssh` and run `deploy.sh <tag>`. The script does not know or care who invoked it.
+If GitHub Actions is unavailable, an operator with `gcloud` and a GitHub token with `write:packages` can run the same three steps by hand: push images with `docker buildx build --push`, `scp` the three files, `ssh` and run `deploy.sh <tag>`. The script does not know or care who invoked it.

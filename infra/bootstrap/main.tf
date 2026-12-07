@@ -12,7 +12,6 @@ locals {
     "iamcredentials.googleapis.com",
     "sts.googleapis.com",
     "compute.googleapis.com",
-    "artifactregistry.googleapis.com",
     "storage.googleapis.com",
     "oslogin.googleapis.com",
     "iap.googleapis.com",
@@ -23,14 +22,13 @@ locals {
     "roles/compute.admin",
     "roles/iam.serviceAccountAdmin",
     "roles/iam.serviceAccountUser",
-    "roles/artifactregistry.admin",
     "roles/serviceusage.serviceUsageConsumer",
   ], var.manage_dns ? ["roles/dns.admin"] : [])
 
   # Project-level roles for the identity that pushes images and runs deploy.sh on the VM.
-  # It can reach the VM and the registry; it cannot change infrastructure.
+  # It can reach the VM over IAP SSH; it cannot change infrastructure. Images live on
+  # GitHub Container Registry (D-34), so no registry role is needed here.
   deployer_roles = [
-    "roles/artifactregistry.writer",
     "roles/compute.osAdminLogin",
     "roles/iap.tunnelResourceAccessor",
     "roles/compute.viewer",

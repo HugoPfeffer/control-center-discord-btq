@@ -72,12 +72,6 @@ variable "dns_zone_domain" {
   default     = null
 }
 
-variable "registry_repository" {
-  description = "Artifact Registry repository id for platform and bot images."
-  type        = string
-  default     = "platform"
-}
-
 variable "deployer_sa_email" {
   description = "Email of the deployer service account from infra/bootstrap. Granted serviceAccountUser on the VM service account so it can SSH over IAP with OS Login."
   type        = string

@@ -35,8 +35,9 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-29 | Infrastructure as code and the CI deploy pipeline move into stage 1. Reverses D-25, amends D-26.                                                      |
 | D-30 | Terraform in two root modules: `bootstrap` applied by hand once, `main` applied by CI behind approval. State in GCS.                                  |
 | D-31 | Deploy is push-based from GitHub Actions over IAP SSH, authenticated with Workload Identity Federation. Smoke test on the VM, automatic rollback.     |
-| D-32 | The VM carries no git checkout and builds nothing. Images come from Artifact Registry; compose files are copied by the deploy.                        |
+| D-32 | The VM carries no git checkout and builds nothing. Images come from a registry; compose files are copied by the deploy.                               |
 | D-33 | GCP region is `us-central1`, zone `us-central1-a`: the cheapest tier. Latency is irrelevant for a bot.                                                |
+| D-34 | Images live on GitHub Container Registry, public, instead of Artifact Registry.                                                                       |
 
 ---
 
@@ -202,3 +203,9 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 **Decided 2026-12-07.** `us-central1` / `us-central1-a`. Closes OD-13.
 **Considered:** `southamerica-east1` for dashboard latency from Brazil.
 **Why:** Hugo's call: a bot tolerates up to 150 ms without anyone noticing, and `us-central1` is in GCP's cheapest pricing tier, roughly 40% below São Paulo for an e2 VM. If a cheaper tier-1 region ever appears, it is a one-variable change before the VM exists and a rebuild after.
+
+### D-34. GitHub Container Registry instead of Artifact Registry
+
+**Decided 2026-12-07.** Images are pushed to `ghcr.io` under this repository and pulled anonymously by the VM. The repository and its packages stay public.
+**Considered:** Artifact Registry in `us-central1` with a cleanup policy.
+**Why:** Hugo asked why GCP resources beyond the VM were coming back after the decision to keep the bill to the VM, disk and IP. Artifact Registry was the only new paid resource in M6, under 0.50 USD a month, but it also brought an API, three IAM roles and a cleanup policy. GitHub Container Registry is free without limit for public packages, needs no GCP identity on either side, and the `publish` job authenticates with the workflow's own token. The cost is that compiled images are publicly downloadable; they contain no secrets by contract. This holds only while the repository is public: GitHub's free tier for private packages is 500 MB, so going private would bring Artifact Registry back.

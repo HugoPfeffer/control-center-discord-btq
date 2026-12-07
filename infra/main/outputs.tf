@@ -15,11 +15,6 @@ output "external_ip" {
   value       = google_compute_address.vm.address
 }
 
-output "image_prefix" {
-  description = "GitHub variable IMAGE_PREFIX. Images are IMAGE_PREFIX/<name>:<sha>."
-  value       = local.registry
-}
-
 output "domain" {
   description = "GitHub variable PLATFORM_DOMAIN."
   value       = var.domain

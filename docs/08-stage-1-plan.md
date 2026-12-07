@@ -52,7 +52,7 @@ Each milestone is independently mergeable and leaves `main` green.
 
 ### M6. Infrastructure as code
 
-- `infra/bootstrap` and `infra/main` per [12-infrastructure.md](12-infrastructure.md): state bucket, WIF, CI service accounts, VM with startup script, static IP, firewall, VM service account, Artifact Registry, optional DNS.
+- `infra/bootstrap` and `infra/main` per [12-infrastructure.md](12-infrastructure.md): state bucket, WIF, CI service accounts, VM with startup script, static IP, firewall, VM service account, optional DNS.
 - `infra.yml` with fmt, validate, tflint, plan on pull requests, apply behind the `production` environment, verify over IAP SSH.
 - `.claude/rules/infra.md` and `infra/README.md` with the bring-up procedure.
 - Needs `gcloud` and `terraform` locally for the one-time bootstrap only. Does not need Docker. Independent of M1 to M5, so it can start now.

@@ -40,7 +40,7 @@ Last updated 2026-12-07. One monorepo on GitHub.
 │   └── postgres/init/
 └── infra/
     ├── bootstrap/                 # state bucket, WIF, CI service accounts; applied by hand once
-    └── main/                      # VM, network, registry, DNS; applied by infra.yml
+    └── main/                      # VM, network, DNS; applied by infra.yml
 ```
 
 `platform/protocol` is the only folder both SDKs depend on. It contains no code, only OpenAPI and JSON Schema files, and both SDKs generate their types from it. Changing the protocol means changing this folder, both SDKs and the contract tests in one pull request.
@@ -68,7 +68,7 @@ Last updated 2026-12-07. One monorepo on GitHub.
 
 1. `check`: install, lint, format check, typecheck, unit test for all workspace packages.
 2. `images`: build every image under `bots/` and `platform/`, run `contract-tests` against every bot image with a throwaway Postgres service container, run the dashboard schema snapshot test over every bot manifest.
-3. On `main` only, after both are green: `publish` pushes the images to Artifact Registry and `deploy` runs `deploy.sh` on the VM over IAP SSH, with smoke test and automatic rollback. See [13-deploy-pipeline.md](13-deploy-pipeline.md).
+3. On `main` only, after both are green: `publish` pushes the images to GitHub Container Registry and `deploy` runs `deploy.sh` on the VM over IAP SSH, with smoke test and automatic rollback. See [13-deploy-pipeline.md](13-deploy-pipeline.md).
 
 `infra.yml` on changes under `infra/main`: `terraform fmt -check`, `validate`, `tflint`, `plan` on pull requests; `apply` on `main` behind the `production` environment approval; `verify` after apply. See [12-infrastructure.md](12-infrastructure.md).
 

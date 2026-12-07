@@ -1,14 +1,9 @@
-# Identity the VM runs as. It pulls images and nothing else in stage 1 (D-16, OD-11).
+# Identity the VM runs as. It holds no roles in stage 1: images are pulled anonymously from
+# GitHub Container Registry (D-34) and secrets are env files (D-16). It exists so that OS Login
+# has something to act as and so that Secret Manager access (OD-11) is one binding away.
 resource "google_service_account" "vm" {
   account_id   = "platform-vm"
   display_name = "Platform VM"
-}
-
-resource "google_artifact_registry_repository_iam_member" "vm_pull" {
-  location   = google_artifact_registry_repository.images.location
-  repository = google_artifact_registry_repository.images.name
-  role       = "roles/artifactregistry.reader"
-  member     = google_service_account.vm.member
 }
 
 # The deployer must be allowed to act as the VM's service account to SSH into it.

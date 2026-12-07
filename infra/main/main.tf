@@ -3,7 +3,6 @@
 
 locals {
   network_tag = "platform-vm"
-  registry    = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}"
 
   dns_zone_domain = coalesce(var.dns_zone_domain, join(".", slice(split(".", var.domain), 1, length(split(".", var.domain)))))
 }

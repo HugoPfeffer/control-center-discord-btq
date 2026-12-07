@@ -11,7 +11,7 @@ Last updated 2026-12-07. Several values below are marked TBD and tracked in [10-
 | OS              | `var.os_image`, default Debian 12. Docker Engine and the compose plugin installed by the startup script. See OD-02.             |
 | Disk            | 30 GB balanced persistent disk. Postgres volume and Docker images live here.                                                    |
 | Firewall        | Inbound 22 only from the IAP TCP forwarding range, 80 and 443 from anywhere. Nothing else.                                      |
-| Service account | Dedicated VM service account with `artifactregistry.reader` only. Secret Manager access is added when secrets move there.       |
+| Service account | Dedicated VM service account with no roles in stage 1. Secret Manager access is added when secrets move there.                  |
 | Domain          | Required for TLS and OAuth redirect. See OD-05.                                                                                 |
 
 ## What runs
@@ -65,7 +65,7 @@ Alerts are rate limited to one per bot per event kind per 15 minutes.
 
 ## Deploying
 
-Deploys are done by the pipeline, see [13-deploy-pipeline.md](13-deploy-pipeline.md). A push to `main` builds the images, pushes them to Artifact Registry, copies `compose.yaml`, `Caddyfile` and `deploy.sh` to `/opt/platform` on the VM over IAP SSH, and runs `deploy.sh <sha>`, which pulls, restarts, smoke tests and rolls back on failure. The VM never has a git checkout and nothing is built on it.
+Deploys are done by the pipeline, see [13-deploy-pipeline.md](13-deploy-pipeline.md). A push to `main` builds the images, pushes them to GitHub Container Registry, copies `compose.yaml`, `Caddyfile` and `deploy.sh` to `/opt/platform` on the VM over IAP SSH, and runs `deploy.sh <sha>`, which pulls, restarts, smoke tests and rolls back on failure. The VM never has a git checkout and nothing is built on it.
 
 What stays manual, each done once:
 
@@ -96,14 +96,14 @@ Local development uses `deploy/compose.dev.yaml` as an override that replaces im
 
 ## Runbook
 
-| Situation                      | Action                                                                                                                                                                           |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bot shows `crash-looping`      | Open logs page, read the last lines before each restart. Fix, redeploy, then press Start. The state clears when the bot reaches `ok`.                                            |
-| Bot shows `config stale`       | Check bot health. If `degraded` with a database check failing, the bot is up but cannot apply. Restart it; it fetches current config on boot.                                    |
-| Dashboard login fails with 403 | Your Discord user ID is not in `PLATFORM_ADMIN_DISCORD_IDS`. Edit `env/platform.env` and restart `control-plane`.                                                                |
-| Caddy cannot get a certificate | DNS does not point at the VM or port 80 is blocked. Fix DNS or firewall; Caddy retries on its own.                                                                               |
-| Deploy failed and rolled back  | The alert carries the smoke output. The previous tag is live. Fix forward on `main`; nothing on the VM needs touching.                                                           |
-| Disk full                      | `docker image prune -af` removes images from previous deploys. The registry keeps the last 10 tags, so any of them can be pulled again. Check `pgdata` size.                     |
-| Postgres down                  | Bots go `degraded` with `database: fail` and keep answering interactions that do not need it. `docker compose restart postgres`.                                                 |
-| Lost a bot token               | Regenerate in the Discord portal, update `env/<id>.env`, `docker compose up -d <id>`.                                                                                            |
-| Need a bot gone                | Remove its compose block and folder in a pull request; the next deploy runs `--remove-orphans`. Then drop its schema and role by hand. The platform never drops data on its own. |
+| Situation                      | Action                                                                                                                                                                             |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bot shows `crash-looping`      | Open logs page, read the last lines before each restart. Fix, redeploy, then press Start. The state clears when the bot reaches `ok`.                                              |
+| Bot shows `config stale`       | Check bot health. If `degraded` with a database check failing, the bot is up but cannot apply. Restart it; it fetches current config on boot.                                      |
+| Dashboard login fails with 403 | Your Discord user ID is not in `PLATFORM_ADMIN_DISCORD_IDS`. Edit `env/platform.env` and restart `control-plane`.                                                                  |
+| Caddy cannot get a certificate | DNS does not point at the VM or port 80 is blocked. Fix DNS or firewall; Caddy retries on its own.                                                                                 |
+| Deploy failed and rolled back  | The alert carries the smoke output. The previous tag is live. Fix forward on `main`; nothing on the VM needs touching.                                                             |
+| Disk full                      | `docker image prune -af` removes images from previous deploys. Every SHA-tagged image stays on GitHub Container Registry, so any of them can be pulled again. Check `pgdata` size. |
+| Postgres down                  | Bots go `degraded` with `database: fail` and keep answering interactions that do not need it. `docker compose restart postgres`.                                                   |
+| Lost a bot token               | Regenerate in the Discord portal, update `env/<id>.env`, `docker compose up -d <id>`.                                                                                              |
+| Need a bot gone                | Remove its compose block and folder in a pull request; the next deploy runs `--remove-orphans`. Then drop its schema and role by hand. The platform never drops data on its own.   |

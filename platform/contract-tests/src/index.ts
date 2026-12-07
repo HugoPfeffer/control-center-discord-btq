@@ -1,10 +1,10 @@
 /**
- * Bot contract test suite. Implemented in milestone M1.
- * See docs/02-bot-contract.md section 5 for the nine checks.
+ * Bot contract test suite. See docs/02-bot-contract.md section 5 for the nine checks.
+ * Run with `pnpm contract-test bots/<id>`; this module is the programmatic entry.
  */
 export const CONTRACT_VERSION = '1';
 
-export const CHECKS: readonly string[] = [
+export const CHECKS = [
   'manifest-file-valid',
   'served-manifest-equals-file',
   'protocol-endpoints-and-auth',
@@ -14,4 +14,10 @@ export const CHECKS: readonly string[] = [
   'graceful-shutdown',
   'log-lines-json-no-secrets',
   'image-non-root-and-folder-shape',
-];
+] as const;
+
+export { runContractTests, findRepoRoot, formatReport } from './runner.js';
+export type { RunOptions } from './runner.js';
+export type { CheckName, CheckResult, Outcome, Report } from './report.js';
+export { ProtocolValidators } from './openapi.js';
+export { checkConfigSchemaRules, checkFolderShape, checkManifest } from './static-checks.js';

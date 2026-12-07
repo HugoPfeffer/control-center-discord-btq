@@ -166,6 +166,8 @@ What it checks:
 
 CI runs the suite against every bot on every push. A bot that fails the contract does not merge.
 
+Runner: `pnpm contract-test bots/<id>` builds the image from the repository root and runs the container with host networking. `--local` runs the built TypeScript bot as a child process instead and skips the non-root check; use it where Docker is absent. `--database-url` hands the bot a Postgres URL for bots with migrations. In contract-test mode the SDK shortens the config-fetch window to 3 s, and it accepts `PROTOCOL_PORT` so several bots can run on one machine; the platform itself never sets that variable (D-36).
+
 ## Checking the contract against a real bot
 
 The CS2 tracker and training tracker from `HugoPfeffer/discord-bot-lambda` map onto the contract like this:

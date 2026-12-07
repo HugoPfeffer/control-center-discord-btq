@@ -1,0 +1,19 @@
+{
+  "name": "@platform/protocol",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The bot contract as OpenAPI and JSON Schema. No code. Both SDKs and the contract tests read these files.",
+  "type": "module",
+  "files": [
+    "manifest.schema.json",
+    "config-schema.rules.json",
+    "bot.openapi.yaml",
+    "control-plane.openapi.yaml"
+  ],
+  "exports": {
+    "./manifest.schema.json": "./manifest.schema.json",
+    "./config-schema.rules.json": "./config-schema.rules.json",
+    "./bot.openapi.yaml": "./bot.openapi.yaml",
+    "./control-plane.openapi.yaml": "./control-plane.openapi.yaml"
+  }
+}

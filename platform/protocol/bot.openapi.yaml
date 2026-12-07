@@ -1,0 +1,266 @@
+openapi: 3.1.0
+info:
+  title: Bot protocol
+  version: '1'
+  description: |
+    The HTTP endpoints every bot serves to the control plane on port 8080 on the
+    internal network. Contract version 1. See docs/02-bot-contract.md section 2.1.
+
+    Every request carries `Authorization: Bearer <PLATFORM_BOT_TOKEN>`. Requests
+    without a valid token get 401 and are not processed.
+
+servers:
+  - url: http://{botId}:8080
+    variables:
+      botId:
+        default: hello
+        description: Compose service name, equal to the manifest id.
+
+security:
+  - platformBotToken: []
+
+paths:
+  /v1/manifest:
+    get:
+      operationId: getManifest
+      summary: Identity and configuration schema
+      description: Byte-equal in content to the bot's `bot.manifest.json`.
+      responses:
+        '200':
+          description: The manifest.
+          content:
+            application/json:
+              schema:
+                $ref: 'manifest.schema.json'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/health:
+    get:
+      operationId: getHealth
+      summary: Liveness and status
+      description: Must answer within 1 second even while the bot is busy applying configuration.
+      responses:
+        '200':
+          description: Current status. Always 200 while the process is alive; the status field carries the meaning.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/guilds:
+    get:
+      operationId: getGuilds
+      summary: Guilds the bot is currently in
+      description: From the gateway cache. Empty while disconnected.
+      responses:
+        '200':
+          description: Guild list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuildList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/config:
+    post:
+      operationId: pushConfig
+      summary: Deliver a new effective configuration
+      description: |
+        Full payload, never a diff. The bot validates it against its own schema,
+        swaps it atomically, re-registers slash commands if they depend on
+        configuration, and answers with the version it now runs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigPayload'
+      responses:
+        '200':
+          description: Applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigApplied'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          description: Rejected. The bot keeps its previous configuration unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigRejected'
+
+  /v1/shutdown:
+    post:
+      operationId: shutdown
+      summary: Begin graceful shutdown
+      description: The control plane calls this before `docker stop`. The bot exits 0 within 10 seconds.
+      responses:
+        '202':
+          description: Shutdown started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShutdownAccepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    platformBotToken:
+      type: http
+      scheme: bearer
+      description: The bot's PLATFORM_BOT_TOKEN, written to its env file by `control-plane provision`.
+
+  responses:
+    Unauthorized:
+      description: Missing or wrong bearer token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    HealthStatus:
+      type: string
+      enum: [ok, degraded, starting, stopping]
+      description: |
+        ok: connected and every check passes.
+        degraded: alive, but a check fails, for example the gateway is reconnecting or startup config could not be fetched. The control plane does not restart on it.
+        starting: before the first successful startup sequence completes.
+        stopping: after shutdown began.
+
+    CheckResult:
+      type: string
+      enum: [ok, fail]
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, uptimeSeconds, configVersion, discord, checks]
+      properties:
+        status:
+          $ref: '#/components/schemas/HealthStatus'
+        uptimeSeconds:
+          type: integer
+          minimum: 0
+        configVersion:
+          description: The configuration version currently applied, or null before the first one.
+          type: [integer, 'null']
+          minimum: 0
+        discord:
+          type: object
+          additionalProperties: false
+          required: [connected, latencyMs, guildCount]
+          properties:
+            connected:
+              type: boolean
+            latencyMs:
+              description: Gateway heartbeat latency, or null while disconnected.
+              type: [integer, 'null']
+              minimum: 0
+            guildCount:
+              type: integer
+              minimum: 0
+        checks:
+          description: Named checks. The SDK adds `config` and, when a database is configured, `database`. Bots may add their own.
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/CheckResult'
+
+    Guild:
+      type: object
+      additionalProperties: false
+      required: [id, name, iconUrl]
+      properties:
+        id:
+          type: string
+          pattern: '^[0-9]{15,22}$'
+        name:
+          type: string
+        iconUrl:
+          type: [string, 'null']
+          format: uri
+
+    GuildList:
+      type: object
+      additionalProperties: false
+      required: [guilds]
+      properties:
+        guilds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Guild'
+
+    ConfigPayload:
+      description: |
+        Effective configuration. `global` is validated against the full configSchema with
+        defaults applied. Each entry in `guilds` is validated against the subset of
+        properties with x-scope guild. Same shape is served by the control plane at
+        GET /v1/bots/{id}/config.
+      type: object
+      additionalProperties: false
+      required: [version, global, guilds]
+      properties:
+        version:
+          description: Monotonic per bot across global and guild documents.
+          type: integer
+          minimum: 1
+        global:
+          type: object
+        guilds:
+          type: object
+          propertyNames:
+            pattern: '^[0-9]{15,22}$'
+          additionalProperties:
+            type: object
+
+    ConfigApplied:
+      type: object
+      additionalProperties: false
+      required: [appliedVersion]
+      properties:
+        appliedVersion:
+          type: integer
+          minimum: 1
+
+    ConfigRejected:
+      type: object
+      additionalProperties: false
+      required: [error, reasons]
+      properties:
+        error:
+          type: string
+        reasons:
+          description: One entry per validation failure, each with a JSON pointer into the payload.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path:
+                type: string
+              message:
+                type: string
+
+    ShutdownAccepted:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          const: stopping

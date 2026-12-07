@@ -1,0 +1,15 @@
+# Bot images are built with the repository root as context (docker build -f bots/<id>/Dockerfile .).
+# Keep the context small and never ship host build output into the image.
+**/node_modules
+**/dist
+**/coverage
+.git
+.github
+.claude
+.trufflehog
+docs
+infra
+deploy
+templates
+*.log
+**/.env*

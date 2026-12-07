@@ -1,7 +1,7 @@
 {
   "name": "@platform/sdk",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "TypeScript SDK implementing the bot contract for bot authors.",
   "type": "module",
   "main": "./dist/index.js",
@@ -12,9 +12,27 @@
       "default": "./dist/index.js"
     }
   },
+  "bin": {
+    "platform-sdk": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "generate": "openapi-typescript ../../platform/protocol/bot.openapi.yaml -o src/generated/bot-protocol.ts && openapi-typescript ../../platform/protocol/control-plane.openapi.yaml -o src/generated/control-plane-protocol.ts && prettier --write src/generated"
+  },
+  "dependencies": {
+    "@platform/protocol": "workspace:*",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "discord.js": "^14.28.1",
+    "fastify": "^5.12.8",
+    "postgres": "^4.2.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0"
   }
 }

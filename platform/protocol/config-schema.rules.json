@@ -1,0 +1,40 @@
+{
+  "$comment": "Constraints on a manifest's configSchema beyond plain JSON Schema 2020-12. Enforced by platform/contract-tests and read by both SDKs. See docs/03-config-model.md.",
+  "contractVersion": "1",
+  "dialect": "https://json-schema.org/draft/2020-12/schema",
+  "topLevel": {
+    "type": "object",
+    "additionalProperties": false,
+    "requiredKeywordsPerProperty": ["x-scope"]
+  },
+  "scopes": ["global", "guild"],
+  "extensions": {
+    "x-scope": { "where": "top-level property", "required": true, "enum": ["global", "guild"] },
+    "x-restartRequired": { "where": "any property", "required": false, "type": "boolean" },
+    "x-ui": {
+      "where": "any property",
+      "required": false,
+      "properties": {
+        "widget": { "enum": ["textarea", "color", "channel", "role", "duration"] },
+        "order": { "type": "integer" },
+        "group": { "type": "string" },
+        "help": { "type": "string" }
+      }
+    }
+  },
+  "defaults": {
+    "rule": "Every property has a default, unless it is inside an array item schema. A bot must start on defaults alone."
+  },
+  "secrets": {
+    "forbiddenNamePattern": "(token|secret|password|apikey|api_key|credential)",
+    "forbiddenNamePatternFlags": "i",
+    "forbiddenFormats": ["password"]
+  },
+  "nesting": {
+    "maxObjectDepth": 3,
+    "note": "Depth counts nested object schemas below the top level. Arrays of objects are allowed."
+  },
+  "merge": {
+    "rule": "Effective config for a guild is schema defaults, then global values, then that guild's overrides, replaced per top-level property. No deep merge."
+  }
+}

@@ -1,0 +1,59 @@
+openapi: 3.1.0
+info:
+  title: Control plane, bot-facing API
+  version: '1'
+  description: |
+    The one endpoint the control plane serves to bots. Contract version 1.
+    See docs/02-bot-contract.md section 2.2. The dashboard API under /api/v1 is
+    not part of the bot contract and is documented in docs/05-dashboard.md.
+
+servers:
+  - url: http://control-plane:8080
+    description: The value of PLATFORM_URL inside the compose network.
+
+security:
+  - platformBotToken: []
+
+paths:
+  /v1/bots/{id}/config:
+    get:
+      operationId: getBotConfig
+      summary: Current effective configuration for a bot
+      description: |
+        Called by the bot on startup, with retry and backoff for up to 60 seconds.
+        The bearer token must be the token provisioned for that bot id; a valid token
+        for another bot gets 401.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$'
+            minLength: 2
+            maxLength: 32
+      responses:
+        '200':
+          description: The same shape as the body of POST /v1/config on the bot side.
+          content:
+            application/json:
+              schema:
+                $ref: 'bot.openapi.yaml#/components/schemas/ConfigPayload'
+        '401':
+          description: Missing bearer token, or a token that does not belong to this bot id.
+          content:
+            application/json:
+              schema:
+                $ref: 'bot.openapi.yaml#/components/schemas/Error'
+        '404':
+          description: No bot with this id has been provisioned.
+          content:
+            application/json:
+              schema:
+                $ref: 'bot.openapi.yaml#/components/schemas/Error'
+
+components:
+  securitySchemes:
+    platformBotToken:
+      type: http
+      scheme: bearer

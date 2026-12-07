@@ -4,6 +4,7 @@
     { "path": "platform/control-plane" },
     { "path": "platform/contract-tests" },
     { "path": "sdks/typescript" },
-    { "path": "tools/new-bot" }
+    { "path": "tools/new-bot" },
+    { "path": "bots/hello" }
   ]
 }

@@ -21,6 +21,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - `platform/contract-tests` with all nine checks.
 - `bots/hello`: one `/hello` command and one guild-scoped `greeting` config field. Passes the contract tests with no control plane present.
 - Done when: `pnpm contract-test bots/hello` passes in CI.
+- Status 2026-12-07: **code complete.** `platform/protocol` (manifest schema, config-schema rules, both OpenAPI files), `@platform/sdk` with every item above, the contract test runner with all nine checks (`--local` mode runs the built bot as a process when Docker is absent; the non-root check is then skipped) and `bots/hello` are written. All nine checks pass locally in `--local` mode; the `contract` job in `ci.yml` builds the image and runs them in Docker mode. The throwaway Postgres for bots with migrations is wired into CI in M4, when the first bot with a table arrives. Protocol types come from `openapi-typescript`; config types from `platform-sdk generate-config` (D-35).
 
 ### M2. Control plane
 

@@ -1,0 +1,31 @@
+{
+  "contractVersion": "1",
+  "id": "hello",
+  "name": "Hello",
+  "description": "The smallest bot that passes the contract: /hello greets with a configurable word.",
+  "version": "0.1.0",
+  "runtime": { "language": "typescript", "sdkVersion": "0.1.0" },
+  "discord": {
+    "intents": ["Guilds"],
+    "installScope": "private"
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "greeting": {
+        "x-scope": "guild",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "default": "Hello",
+        "description": "Word /hello greets with. Each server can pick its own.",
+        "x-ui": { "group": "Greeting", "order": 1, "help": "Shown as \"<greeting>, <name>!\"" }
+      }
+    }
+  },
+  "capabilities": {
+    "scheduler": false,
+    "guildOverrides": true
+  }
+}

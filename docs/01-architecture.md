@@ -106,9 +106,9 @@ Terminates TLS, serves the dashboard static files, proxies `/api` and `/auth` to
 ## How a bot gets into the platform
 
 1. `pnpm new-bot <id> --lang ts` copies the template to `bots/<id>`, writes the manifest with the id, and appends a service block to `compose.yaml` with the right label, env file and network.
-2. On the VM, `docker compose run --rm control-plane provision <id>` creates the schema, role and protocol token and writes them into `deploy/env/<id>.env`.
-3. Hugo creates the Discord application, invites it to a server, and adds `DISCORD_TOKEN` and `DISCORD_APPLICATION_ID` to the same file.
-4. `docker compose up -d --build <id>` starts it. The control plane sees the label, fetches the manifest, and the bot appears in the dashboard with its config form.
+2. The pull request merges. The pipeline builds the bot's image, runs the contract tests against it, and deploys. The new service is listed in compose but has no env file yet, so it does not start.
+3. On the VM, `docker compose run --rm control-plane provision <id>` creates the schema, role and protocol token and writes them into `/opt/platform/env/<id>.env`. Hugo creates the Discord application, invites it to a server, and adds `DISCORD_TOKEN` and `DISCORD_APPLICATION_ID` to the same file.
+4. `docker compose up -d <id>` starts it. The control plane sees the label, fetches the manifest, and the bot appears in the dashboard with its config form. Every later deploy carries it along.
 
 No platform code changes, no dashboard changes, no database migrations in the platform schema.
 

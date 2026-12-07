@@ -48,15 +48,29 @@ Each milestone is independently mergeable and leaves `main` green.
 - `templates/bot-typescript` extracted from `hello`, with `AGENTS.md`, `CLAUDE.md`, `README.md`, Dockerfile, migrations folder and a passing test.
 - `tools/new-bot`: copies the template, substitutes the id, appends the compose block, adds the workspace entry.
 - Skills and playbooks from [11-coding-assistants.md](11-coding-assistants.md).
-- Done when: `pnpm new-bot demo` followed by `docker compose up -d --build demo` yields a bot that appears in the dashboard with no other edits. Then delete `demo`.
+- Done when: `pnpm new-bot demo` followed by `docker compose -f compose.yaml -f compose.dev.yaml up -d --build demo` locally yields a bot that appears in the dashboard with no other edits. Then delete `demo`.
 
-### M6. VM deployment
+### M6. Infrastructure as code
 
-- Decide OD-01, OD-02 and OD-05. Create the VM by hand, record every click in `docs/06-operations.md`.
-- Caddy with a real certificate, `env/` populated, platform and both bots up.
+- `infra/bootstrap` and `infra/main` per [12-infrastructure.md](12-infrastructure.md): state bucket, WIF, CI service accounts, VM with startup script, static IP, firewall, VM service account, Artifact Registry, optional DNS.
+- `infra.yml` with fmt, validate, tflint, plan on pull requests, apply behind the `production` environment, verify over IAP SSH.
+- `.claude/rules/infra.md` and `infra/README.md` with the bring-up procedure.
+- Needs `gcloud` and `terraform` locally for the one-time bootstrap only. Does not need Docker. Independent of M1 to M5, so it can start now.
+- Done when: `infra.yml` apply and verify are green, the VM exists with Docker active and an empty `/opt/platform`, and the decision log records OD-01, OD-02, OD-05 and OD-13 as decided or explicitly defaulted.
+
+### M7. Deploy pipeline
+
+- `deploy/compose.yaml` switched to image references with `compose.dev.yaml` for local builds. `deploy/deploy.sh` with pull, up, smoke test, rollback and webhook notifications. Bash tests under `deploy/test/`.
+- Control plane gains `GET /healthz` (public, via Caddy) and `GET /internal/smoke` (loopback only), and publishes `127.0.0.1:8080`.
+- `ci.yml` gains `images` (build and contract test on every push), `publish` and `deploy` (main only) per [13-deploy-pipeline.md](13-deploy-pipeline.md).
+- Done when: a push to `main` reaches the VM with the platform services up and `/healthz` green from the runner, and a deliberate commit that breaks `/healthz` is rolled back automatically with an alert in Discord.
+
+### M8. Production bring-up and acceptance
+
+- Platform env file created, platform bot and `hello` provisioned with real Discord applications, Caddy holding a real certificate for the domain.
 - Done when: the acceptance checklist passes.
 
-Suggested order is M0, M1, M2, M3, M4, M5, M6. M4 can be done any time after M1. M5 can start after M1 and finish after M3.
+Suggested order is M0, then M6 and M1 in parallel, then M2, M3, M4, M5, M7, M8. M4 can be done any time after M1. M5 can start after M1 and finish after M3. M7 needs M2 for the smoke endpoints and M6 for the VM.
 
 ## Acceptance checklist
 
@@ -68,10 +82,13 @@ Suggested order is M0, M1, M2, M3, M4, M5, M6. M4 can be done any time after M1.
 - [ ] Logs page tails `hello` live.
 - [ ] Changing `greeting` for one guild in the dashboard changes `/hello` output in that guild and not another, without a restart, within 5 seconds.
 - [ ] Killing `hello` with `docker kill` produces a Discord alert with logs attached and the bot returns on its own.
-- [ ] `docker compose ps` on the VM shows every service from a single `compose.yaml`.
+- [ ] `docker compose ps` on the VM shows every service from a single `compose.yaml`, and no git checkout exists on the VM.
 - [ ] CI is green on `main` and includes the contract tests for both bots.
-- [ ] `docs/06-operations.md` is sufficient to rebuild the VM from scratch.
+- [ ] Every GCP resource the platform uses is in Terraform state; `terraform plan` on `infra/main` is empty.
+- [ ] A push to `main` deploys to the VM with no manual step, and the run's external `/healthz` check passes.
+- [ ] A deliberate commit that makes `/healthz` return `degraded` is rolled back automatically, the previous version is live within 3 minutes, and Discord receives the failure alert with the smoke output.
+- [ ] `docs/12-infrastructure.md` and `docs/13-deploy-pipeline.md` are sufficient to rebuild the project from an empty GCP project.
 
 ## Explicitly not in stage 1
 
-Python SDK, CI deploys, Terraform, Secret Manager, backups, metrics, IAP, services and API gateway, any bot beyond `platform-bot` and `hello`.
+Python SDK, Secret Manager, backups, metrics, IAP, services and API gateway, a staging environment, any bot beyond `platform-bot` and `hello`.

@@ -36,6 +36,7 @@ New for this repository:
 
 - `bot-contract.md`, scoped to `bots/**` and `templates/**`: the ten behavioural rules from the contract in imperative form, and the instruction to run `pnpm contract-test <bot>` before declaring work done.
 - `protocol-changes.md`, scoped to `platform/protocol/**`: do not edit without reading `change-protocol.md`.
+- `infra.md`, scoped to `infra/**` and `deploy/**`: never apply `infra/bootstrap` from CI, never add cloud keys to GitHub secrets, never give the VM a git checkout, keep deletion protection on the VM, and run `terraform fmt` and `tflint` before pushing.
 
 ## What assistants must be told that code does not say
 

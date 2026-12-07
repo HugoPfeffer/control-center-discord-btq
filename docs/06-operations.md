@@ -4,15 +4,15 @@ Last updated 2026-12-07. Several values below are marked TBD and tracked in [10-
 
 ## The VM
 
-| Item            | Value                                                                                                      |
-| --------------- | ---------------------------------------------------------------------------------------------------------- |
-| Provider        | GCP Compute Engine, existing project.                                                                      |
-| Machine type    | TBD. Floor is `e2-small`. See open decision OD-01.                                                         |
-| OS              | TBD. Recommendation is Debian 12 with Docker Engine and the compose plugin. See OD-02.                     |
-| Disk            | 30 GB balanced persistent disk. Postgres volume and Docker images live here.                               |
-| Firewall        | Inbound 22 from Hugo's IP or via IAP TCP forwarding, 80 and 443 from anywhere. Nothing else.               |
-| Service account | Default compute SA with no extra roles in stage 1. Secret Manager access is added when secrets move there. |
-| Domain          | Required for TLS and OAuth redirect. See OD-05.                                                            |
+| Item            | Value                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Provider        | GCP Compute Engine, existing project. Every resource is created by Terraform, see [12-infrastructure.md](12-infrastructure.md). |
+| Machine type    | `var.machine_type`, default `e2-small`. See open decision OD-01.                                                                |
+| OS              | `var.os_image`, default Debian 12. Docker Engine and the compose plugin installed by the startup script. See OD-02.             |
+| Disk            | 30 GB balanced persistent disk. Postgres volume and Docker images live here.                                                    |
+| Firewall        | Inbound 22 only from the IAP TCP forwarding range, 80 and 443 from anywhere. Nothing else.                                      |
+| Service account | Dedicated VM service account with `artifactregistry.reader` only. Secret Manager access is added when secrets move there.       |
+| Domain          | Required for TLS and OAuth redirect. See OD-05.                                                                                 |
 
 ## What runs
 
@@ -63,49 +63,47 @@ One Discord webhook, in a channel in Hugo's server, set as `ALERT_WEBHOOK_URL`. 
 
 Alerts are rate limited to one per bot per event kind per 15 minutes.
 
-## Deploying (stage 1, manual)
+## Deploying
 
-Initial setup, once:
+Deploys are done by the pipeline, see [13-deploy-pipeline.md](13-deploy-pipeline.md). A push to `main` builds the images, pushes them to Artifact Registry, copies `compose.yaml`, `Caddyfile` and `deploy.sh` to `/opt/platform` on the VM over IAP SSH, and runs `deploy.sh <sha>`, which pulls, restarts, smoke tests and rolls back on failure. The VM never has a git checkout and nothing is built on it.
+
+What stays manual, each done once:
 
 ```bash
-# on the VM: install Docker Engine and the compose plugin from Docker's apt repository
-# following https://docs.docker.com/engine/install/debian/ , then:
-git clone <repo> ~/platform && cd ~/platform/deploy
-cp -r env.example env && chmod 600 env/*.env
-$EDITOR env/platform.env            # fill in values
-docker compose up -d caddy postgres control-plane dashboard
+# first deploy only: create the platform env file, then re-run the workflow
+gcloud compute ssh platform-vm --tunnel-through-iap --zone <zone>
+sudo cp /opt/platform/env.example/platform.env /opt/platform/env/platform.env
+sudo $EDITOR /opt/platform/env/platform.env
 ```
 
-Adding or updating a bot:
-
 ```bash
-cd ~/platform && git pull
-cd deploy
-docker compose run --rm control-plane provision <id>   # first time only: schema, role, token, env file
-$EDITOR env/<id>.env                                   # first time only: DISCORD_TOKEN and DISCORD_APPLICATION_ID
-docker compose up -d --build <id>
+# per bot, first time only: provision, then fill in the Discord values
+cd /opt/platform
+sudo docker compose run --rm control-plane provision <id>
+sudo $EDITOR env/<id>.env                 # DISCORD_TOKEN and DISCORD_APPLICATION_ID
+sudo docker compose up -d <id>
 ```
 
-Updating the platform:
+Rolling back by hand, if ever needed:
 
 ```bash
-cd ~/platform && git pull
-cd deploy && docker compose up -d --build control-plane dashboard
+cd /opt/platform && sudo ./deploy.sh "$(cat .previous-tag)"
 ```
 
 Bots keep running while the control plane restarts. They notice nothing except a brief gap in health polling.
 
-A CI-driven path (build in GitHub Actions, push to Artifact Registry, VM pulls) replaces the `--build` steps in a later stage. See OD-03.
+Local development uses `deploy/compose.dev.yaml` as an override that replaces image references with build contexts, so `docker compose -f compose.yaml -f compose.dev.yaml up --build` runs the same topology from source.
 
 ## Runbook
 
-| Situation                      | Action                                                                                                                                                         |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bot shows `crash-looping`      | Open logs page, read the last lines before each restart. Fix, redeploy, then press Start. The state clears when the bot reaches `ok`.                          |
-| Bot shows `config stale`       | Check bot health. If `degraded` with a database check failing, the bot is up but cannot apply. Restart it; it fetches current config on boot.                  |
-| Dashboard login fails with 403 | Your Discord user ID is not in `PLATFORM_ADMIN_DISCORD_IDS`. Edit `env/platform.env` and restart `control-plane`.                                              |
-| Caddy cannot get a certificate | DNS does not point at the VM or port 80 is blocked. Fix DNS or firewall; Caddy retries on its own.                                                             |
-| Disk full                      | `docker system prune -f` removes dangling images from `--build`. Check `pgdata` size.                                                                          |
-| Postgres down                  | Bots go `degraded` with `database: fail` and keep answering interactions that do not need it. `docker compose restart postgres`.                               |
-| Lost a bot token               | Regenerate in the Discord portal, update `env/<id>.env`, `docker compose up -d <id>`.                                                                          |
-| Need a bot gone                | Remove its compose block and folder, `docker compose up -d --remove-orphans`, then drop its schema and role by hand. The platform never drops data on its own. |
+| Situation                      | Action                                                                                                                                                                           |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bot shows `crash-looping`      | Open logs page, read the last lines before each restart. Fix, redeploy, then press Start. The state clears when the bot reaches `ok`.                                            |
+| Bot shows `config stale`       | Check bot health. If `degraded` with a database check failing, the bot is up but cannot apply. Restart it; it fetches current config on boot.                                    |
+| Dashboard login fails with 403 | Your Discord user ID is not in `PLATFORM_ADMIN_DISCORD_IDS`. Edit `env/platform.env` and restart `control-plane`.                                                                |
+| Caddy cannot get a certificate | DNS does not point at the VM or port 80 is blocked. Fix DNS or firewall; Caddy retries on its own.                                                                               |
+| Deploy failed and rolled back  | The alert carries the smoke output. The previous tag is live. Fix forward on `main`; nothing on the VM needs touching.                                                           |
+| Disk full                      | `docker image prune -af` removes images from previous deploys. The registry keeps the last 10 tags, so any of them can be pulled again. Check `pgdata` size.                     |
+| Postgres down                  | Bots go `degraded` with `database: fail` and keep answering interactions that do not need it. `docker compose restart postgres`.                                                 |
+| Lost a bot token               | Regenerate in the Discord portal, update `env/<id>.env`, `docker compose up -d <id>`.                                                                                            |
+| Need a bot gone                | Remove its compose block and folder in a pull request; the next deploy runs `--remove-orphans`. Then drop its schema and role by hand. The platform never drops data on its own. |

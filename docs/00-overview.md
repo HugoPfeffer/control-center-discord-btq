@@ -22,7 +22,7 @@ The thing that keeps future bots from drifting is the **bot contract**: a langua
 1. One command scaffolds a new bot that is deployable, configurable from the dashboard, and passes the contract tests before any feature code is written.
 2. Every bot is isolated: own process, own Discord identity, own database schema, own log stream. One bot crashing never touches another.
 3. All runtime configuration is edited in the dashboard, validated against a schema the bot declares, and applied live without a restart.
-4. The platform runs on one VM from one compose file, with no cloud services beyond the VM itself in stage 1.
+4. The platform runs on one VM from one compose file. The VM and everything around it is created by Terraform, and a push to `main` deploys, smoke tests and rolls back on failure without a human on the box.
 5. Coding assistants working in this repository find the rules, the contract and the playbooks in predictable places, so AI-written bots drift as little as human-written ones.
 
 ## Non-goals
@@ -42,8 +42,6 @@ Deferred:
 - Metrics beyond a health endpoint.
 - Database backups.
 - GCP Secret Manager. Stage 1 uses an env file on the VM.
-- Infrastructure as code.
-- CI-driven deploys. Stage 1 is a documented manual deploy.
 - Google IAP in front of the dashboard.
 - "Services" that are not bots, such as an integrations service or API gateway. On hold until a concrete need exists.
 - Python SDK. Stage 2, built against the same protocol tests as the TypeScript SDK.
@@ -53,7 +51,7 @@ Deferred:
 1. The platform bot is online in Hugo's Discord server and answers `/help`.
 2. A second bot, generated from the template with no platform code changes, is online and answers a slash command.
 3. The dashboard lists both bots, shows their health, restarts one, tails its logs, and edits one config value that the bot applies without a restart.
-4. Everything runs on the VM from a single compose file, following a documented manual deploy.
+4. The GCP infrastructure is created by Terraform from the repository, and a push to `main` builds, deploys and smoke tests the platform on the VM, rolling back automatically on failure.
 5. The contract test suite passes against both bots, and CI runs lint, type checks, unit tests and the contract tests on every push.
 
 ## Document map
@@ -65,12 +63,14 @@ Deferred:
 | [03-config-model.md](03-config-model.md)           | Schema-driven two-tier configuration and live reload.                                            |
 | [04-data-model.md](04-data-model.md)               | Postgres layout, roles, migrations.                                                              |
 | [05-dashboard.md](05-dashboard.md)                 | Auth, features, API surface.                                                                     |
-| [06-operations.md](06-operations.md)               | VM, compose, logs, alerts, secrets, manual deploy, runbook.                                      |
+| [06-operations.md](06-operations.md)               | VM, compose, logs, alerts, secrets, the manual touchpoints around deploys, runbook.              |
 | [07-repository-layout.md](07-repository-layout.md) | Monorepo structure, tooling, CI.                                                                 |
 | [08-stage-1-plan.md](08-stage-1-plan.md)           | Milestones and acceptance checklist.                                                             |
 | [09-decision-log.md](09-decision-log.md)           | Every decision taken so far, with alternatives and reasons.                                      |
 | [10-open-decisions.md](10-open-decisions.md)       | What is still undecided, the recommendation, and when it must be decided.                        |
 | [11-coding-assistants.md](11-coding-assistants.md) | AGENTS.md policy, skills, subagents, rules.                                                      |
+| [12-infrastructure.md](12-infrastructure.md)       | Terraform modules, bootstrap, bring-up.                                                          |
+| [13-deploy-pipeline.md](13-deploy-pipeline.md)     | Image build, deploy over IAP, smoke test, rollback.                                              |
 
 ## Glossary
 

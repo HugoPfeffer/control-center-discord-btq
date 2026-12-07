@@ -24,7 +24,8 @@ Status: **foundation design**. The documentation in `docs/` is written; no code 
 | `bots/<id>/`                       | One folder per bot. Each has its own `AGENTS.md`.                                                                                     |
 | `templates/`                       | What the generator copies. Keep in sync with the contract.                                                                            |
 | `tools/new-bot/`                   | The generator.                                                                                                                        |
-| `deploy/`                          | `compose.yaml`, Caddyfile, env templates. The only deployable unit.                                                                   |
+| `deploy/`                          | `compose.yaml`, Caddyfile, `deploy.sh`, env templates. What the pipeline copies to the VM.                                            |
+| `infra/`                           | Terraform. `bootstrap/` is applied by hand once; `main/` is applied by `infra.yml` behind approval.                                   |
 
 ## Rules that the code will not tell you
 
@@ -36,8 +37,9 @@ Status: **foundation design**. The documentation in `docs/` is written; no code 
 6. Observability is health endpoints, JSON logs on stdout and Discord webhook alerts. Do not add metrics or external logging without closing the relevant open decision.
 7. Both SDKs must pass the same contract tests. A feature in one SDK is incomplete until it is in the other or recorded as a gap in `docs/10-open-decisions.md`.
 8. Every bot folder has `AGENTS.md` with real content and `CLAUDE.md` containing only `@AGENTS.md`.
-9. Secrets never enter git. TruffleHog runs on pre-commit and in CI. On a verified finding, revoke at the provider first, then remove from code.
-10. Before declaring bot work done, run `pnpm contract-test bots/<id>` and read `docs/02-bot-contract.md` section 3 once more.
+9. Deploys happen only through `ci.yml` on `main`. The VM has no git checkout; never add steps that build or edit code on it. Infrastructure changes go through `infra/main` and a pull request; `infra/bootstrap` is never applied from CI.
+10. Secrets never enter git. TruffleHog runs on pre-commit and in CI. On a verified finding, revoke at the provider first, then remove from code.
+11. Before declaring bot work done, run `pnpm contract-test bots/<id>` and read `docs/02-bot-contract.md` section 3 once more.
 
 ## Conventions
 

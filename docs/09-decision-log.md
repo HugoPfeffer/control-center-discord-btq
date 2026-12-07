@@ -32,6 +32,10 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-26 | Deferred, not rejected: metrics, backups, Secret Manager, IaC, CI deploys, IAP.                                                                       |
 | D-27 | Bot provisioning is an explicit operator command, not automatic on discovery.                                                                         |
 | D-28 | Repository is `HugoPfeffer/control-center-discord-btq`; the internal short name stays `platform`.                                                     |
+| D-29 | Infrastructure as code and the CI deploy pipeline move into stage 1. Reverses D-25, amends D-26.                                                      |
+| D-30 | Terraform in two root modules: `bootstrap` applied by hand once, `main` applied by CI behind approval. State in GCS.                                  |
+| D-31 | Deploy is push-based from GitHub Actions over IAP SSH, authenticated with Workload Identity Federation. Smoke test on the VM, automatic rollback.     |
+| D-32 | The VM carries no git checkout and builds nothing. Images come from Artifact Registry; compose files are copied by the deploy.                        |
 
 ---
 
@@ -171,3 +175,23 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 **Decided 2026-12-07.** The GitHub repository is `HugoPfeffer/control-center-discord-btq`, private. Closes OD-06.
 **Considered:** using the repository name as the npm scope and container label prefix.
 **Why:** `control-center-discord-btq` is long for a label prefix and a package scope that appears in every import. The internal short name `platform` was already used consistently across the docs and the M0 skeleton (`@platform/*` packages, `platform.bot.id` label, `platform` Postgres schema), so it stays. The dashboard title is "Control Center".
+
+### D-29. IaC and CI deploys move into stage 1
+
+**Decided 2026-12-07.** Reverses D-25 and removes IaC and CI deploys from the deferred list in D-26. Closes OD-03 and OD-04.
+**Why:** Hugo asked for Terraform automation of the GCP setup and a pipeline that deploys to the VM and tests the deploy as part of the foundation. Doing it now, before any bot exists, means the first production deploy is already the automated path and no hand-built VM has to be reverse engineered later.
+
+### D-30. Two Terraform root modules, bootstrap by hand
+
+**Considered:** one module applied locally; one module applied by CI with a service account key in GitHub secrets.
+**Why:** CI cannot create the identity it authenticates with, so the state bucket, the WIF pool and the CI service accounts must exist first. Keeping that in a separate, hand-applied `bootstrap` module makes the privilege boundary explicit: the only thing a human applies is the thing that grants CI its powers. Everything else goes through pull request, plan and approval. A service account key in GitHub would be a long-lived credential, which WIF exists to avoid.
+
+### D-31. Push-based deploy over IAP SSH with on-VM smoke test and rollback
+
+**Considered:** pull-based, where the VM polls the registry on a timer and restarts on a new tag; a self-hosted GitHub runner on the VM; Cloud Build.
+**Why:** Push-based gives a single place, the workflow run, that shows what was deployed, whether the smoke test passed and whether a rollback happened. Pull-based would spread that across VM logs. A self-hosted runner on the VM would put CI's credentials on the production box. IAP SSH needs no public port 22 and uses the same WIF identity as the image push. The smoke test runs on the VM so it can inspect bots directly over loopback; the runner repeats only the external health check so DNS and TLS are also covered.
+
+### D-32. The VM runs images only
+
+**Considered:** the stage 1 manual flow where the VM holds a git checkout and builds with `--build`.
+**Why:** Building on an `e2-small` is slow and makes the running system depend on the state of a checkout. With images built and contract tested in CI and pinned by commit SHA, what runs is exactly what passed. The deploy copies the three files the VM needs; everything else stays in the registry or in the repo.

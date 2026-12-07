@@ -1,6 +1,6 @@
 # Copy to terraform.tfvars and COMMIT it. It holds no secrets; it is the declared shape of production.
 project_id        = "my-gcp-project-id"
-domain            = "bots.example.dev"
 deployer_sa_email = "deployer@my-gcp-project-id.iam.gserviceaccount.com" # bootstrap output deployer_sa
-# machine_type = "e2-small"
+# domain       = "bots.example.dev" # required before M7 (OD-05)
 # manage_dns   = false
+# machine_type = "e2-small"

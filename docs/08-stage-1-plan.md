@@ -57,6 +57,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - `.claude/rules/infra.md` and `infra/README.md` with the bring-up procedure.
 - Needs `gcloud` and `terraform` locally for the one-time bootstrap only. Does not need Docker. Independent of M1 to M5, so it can start now.
 - Done when: `infra.yml` apply and verify are green, the VM exists with Docker active and an empty `/opt/platform`, and the decision log records OD-01, OD-02 and OD-05 as decided or explicitly defaulted.
+- Status 2026-12-07: both modules, `infra.yml`, `.tflint.hcl`, the infra rule and `infra/README.md` are written; fmt, validate and tflint pass locally. Remaining: Hugo runs the bootstrap apply, sets the GitHub variables and environment, and chooses the domain (OD-05). Then the first `infra/main` pull request.
 
 ### M7. Deploy pipeline
 

@@ -64,6 +64,9 @@ pnpm build                   # tsc per package into dist/
 pnpm contract-test bots/<id> # arrives in M1; exits 1 with a pointer until then
 pnpm new-bot <id>            # arrives in M5; exits 1 with a pointer until then
 pre-commit install           # TruffleHog on staged changes (needs pre-commit from pip or your distro)
+terraform fmt -recursive infra
+terraform -chdir=infra/main init -backend=false && terraform -chdir=infra/main validate
+tflint --config "$PWD/.tflint.hcl" --chdir infra/main
 ```
 
 Workspace packages in M0: `platform/control-plane`, `platform/contract-tests`, `sdks/typescript`, `tools/new-bot`. Each has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.

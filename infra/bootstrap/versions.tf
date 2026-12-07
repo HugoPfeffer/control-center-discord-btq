@@ -12,9 +12,9 @@ terraform {
   #   terraform init -migrate-state -backend-config="bucket=<state_bucket output>"
   # so the state that created the bucket lives in the bucket. See infra/README.md.
   #
-  # backend "gcs" {
-  #   prefix = "bootstrap"
-  # }
+  backend "gcs" {
+    prefix = "bootstrap"
+  }
 }
 
 provider "google" {

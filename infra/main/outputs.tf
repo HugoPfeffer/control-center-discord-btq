@@ -16,7 +16,7 @@ output "external_ip" {
 }
 
 output "domain" {
-  description = "GitHub variable PLATFORM_DOMAIN."
+  description = "GitHub variable PLATFORM_DOMAIN. Null until OD-05 is decided."
   value       = var.domain
 }
 

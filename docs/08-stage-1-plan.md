@@ -56,7 +56,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - `infra.yml` with fmt, validate, tflint, plan on pull requests, apply behind the `production` environment, verify over IAP SSH.
 - `.claude/rules/infra.md` and `infra/README.md` with the bring-up procedure.
 - Needs `gcloud` and `terraform` locally for the one-time bootstrap only. Does not need Docker. Independent of M1 to M5, so it can start now.
-- Done when: `infra.yml` apply and verify are green, the VM exists with Docker active and an empty `/opt/platform`, and the decision log records OD-01, OD-02, OD-05 and OD-13 as decided or explicitly defaulted.
+- Done when: `infra.yml` apply and verify are green, the VM exists with Docker active and an empty `/opt/platform`, and the decision log records OD-01, OD-02 and OD-05 as decided or explicitly defaulted.
 
 ### M7. Deploy pipeline
 

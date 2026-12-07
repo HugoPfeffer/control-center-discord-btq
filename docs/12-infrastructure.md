@@ -65,7 +65,7 @@ Provider and Terraform versions are pinned in `versions.tf` with a `.terraform.l
 | ---------------------- | ------------------------------ | ------------------------------------------------------------------------------------- |
 | `machine_type`         | `e2-small`                     | OD-01. Change the variable, apply.                                                    |
 | `os_image`             | `debian-cloud/debian-12`       | OD-02. Switching to Rocky changes `startup.sh` too.                                   |
-| `region`, `zone`       | `us-central1`, `us-central1-a` | OD-13.                                                                                |
+| `region`, `zone`       | `us-central1`, `us-central1-a` | Decided, D-33.                                                                        |
 | `domain`, `manage_dns` | none, `false`                  | OD-05. `infra/main` refuses to apply without `domain`, since Caddy and OAuth need it. |
 
 ## Bring-up procedure (M6)

@@ -36,6 +36,7 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-30 | Terraform in two root modules: `bootstrap` applied by hand once, `main` applied by CI behind approval. State in GCS.                                  |
 | D-31 | Deploy is push-based from GitHub Actions over IAP SSH, authenticated with Workload Identity Federation. Smoke test on the VM, automatic rollback.     |
 | D-32 | The VM carries no git checkout and builds nothing. Images come from Artifact Registry; compose files are copied by the deploy.                        |
+| D-33 | GCP region is `us-central1`, zone `us-central1-a`: the cheapest tier. Latency is irrelevant for a bot.                                                |
 
 ---
 
@@ -195,3 +196,9 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 
 **Considered:** the stage 1 manual flow where the VM holds a git checkout and builds with `--build`.
 **Why:** Building on an `e2-small` is slow and makes the running system depend on the state of a checkout. With images built and contract tested in CI and pinned by commit SHA, what runs is exactly what passed. The deploy copies the three files the VM needs; everything else stays in the registry or in the repo.
+
+### D-33. Region
+
+**Decided 2026-12-07.** `us-central1` / `us-central1-a`. Closes OD-13.
+**Considered:** `southamerica-east1` for dashboard latency from Brazil.
+**Why:** Hugo's call: a bot tolerates up to 150 ms without anyone noticing, and `us-central1` is in GCP's cheapest pricing tier, roughly 40% below São Paulo for an e2 VM. If a cheaper tier-1 region ever appears, it is a one-variable change before the VM exists and a rebuild after.

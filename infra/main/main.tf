@@ -4,7 +4,8 @@
 locals {
   network_tag = "platform-vm"
 
-  dns_zone_domain = coalesce(var.dns_zone_domain, join(".", slice(split(".", var.domain), 1, length(split(".", var.domain)))))
+  # Apex of the managed zone, derived from domain by dropping its first label. Null until a domain exists.
+  dns_zone_domain = var.domain == null ? null : coalesce(var.dns_zone_domain, join(".", slice(split(".", var.domain), 1, length(split(".", var.domain)))))
 }
 
 data "google_compute_network" "vpc" {

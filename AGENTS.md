@@ -54,14 +54,16 @@ Run from the repository root. Node 26 (`.node-version`) and pnpm 12 (`npm i -g p
 
 ```sh
 pnpm install                 # all workspace packages
-pnpm check                   # lint + format:check + typecheck + test, what CI runs
+pnpm check                   # lint + format:check + build + typecheck + test, what CI runs
 pnpm lint                    # eslint, zero warnings allowed
 pnpm format                  # prettier --write
-pnpm typecheck               # tsc --noEmit in every package
+pnpm typecheck               # tsc --noEmit in every package; run pnpm build first on a fresh clone, bots resolve the SDK's dist/ types
 pnpm test                    # vitest run across all packages
 pnpm test:watch
 pnpm build                   # tsc per package into dist/
-pnpm contract-test bots/<id> # arrives in M1; exits 1 with a pointer until then
+pnpm contract-test bots/<id> # builds the image, runs the nine checks; add --local without Docker
+pnpm generate                # regenerate protocol types and every bot's config type
+pnpm generate:check          # same, then fail if anything changed (CI runs this)
 pnpm new-bot <id>            # arrives in M5; exits 1 with a pointer until then
 pre-commit install           # TruffleHog on staged changes (needs pre-commit from pip or your distro)
 terraform fmt -recursive infra
@@ -69,6 +71,6 @@ terraform -chdir=infra/main init -backend=false && terraform -chdir=infra/main v
 tflint --config "$PWD/.tflint.hcl" --chdir infra/main
 ```
 
-Workspace packages in M0: `platform/control-plane`, `platform/contract-tests`, `sdks/typescript`, `tools/new-bot`. Each has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.
+Workspace packages: `platform/protocol` (files only), `platform/control-plane`, `platform/contract-tests`, `sdks/typescript`, `tools/new-bot`, `bots/*`. Each code package has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.
 
 TypeScript is pinned to the 6.0 line because typescript-eslint does not yet accept 7.x. Lift the pin when `pnpm peers check` is clean on 7.

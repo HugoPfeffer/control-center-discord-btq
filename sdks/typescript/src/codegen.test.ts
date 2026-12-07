@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { CodegenError, generateConfigType } from './codegen.js';
+import { sampleSchema } from './fixtures.test-helper.js';
+
+describe('generateConfigType', () => {
+  it('emits an interface covering strings, arrays of objects, nullable unions and enums', () => {
+    const out = generateConfigType(sampleSchema);
+    expect(out).toContain('export interface BotConfig {');
+    expect(out).toContain('greeting: string;');
+    expect(out).toContain('mapPool: Array<{');
+    expect(out).toContain('slug: string;');
+    expect(out).toContain('thumbUrl?: string;');
+    expect(out).toContain('announceChannelId: string | null;');
+    expect(out).toContain('mode: "quiet" | "loud";');
+    expect(out).toContain('@scope guild');
+    expect(out).toContain('@restartRequired');
+    expect(out).toContain('@default "Hello"');
+    expect(out.endsWith('\n')).toBe(true);
+  });
+
+  it('honours the type name and handles an empty schema', () => {
+    const out = generateConfigType(
+      { type: 'object', additionalProperties: false, properties: {} },
+      'Nothing',
+    );
+    expect(out).toContain('export interface Nothing {}');
+  });
+
+  it('quotes property names that are not identifiers', () => {
+    const out = generateConfigType({
+      type: 'object',
+      additionalProperties: false,
+      properties: { 'max-items': { 'x-scope': 'global', type: 'integer', default: 1 } },
+    });
+    expect(out).toContain('"max-items": number;');
+  });
+
+  it('fails loudly outside the supported subset', () => {
+    expect(() =>
+      generateConfigType({
+        type: 'object',
+        additionalProperties: false,
+        properties: { weird: { 'x-scope': 'global', default: 1 } },
+      }),
+    ).toThrow(CodegenError);
+    expect(() =>
+      generateConfigType({
+        type: 'object',
+        additionalProperties: false,
+        properties: { list: { 'x-scope': 'global', type: 'array', default: [] } },
+      }),
+    ).toThrow(/array without items/);
+  });
+});

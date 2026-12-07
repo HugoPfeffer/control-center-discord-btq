@@ -12,6 +12,7 @@ export default tseslint.config(
       '**/coverage/',
       'eslint.config.js',
       '**/vitest.config.ts',
+      'sdks/typescript/src/generated/',
     ],
   },
   eslint.configs.recommended,
@@ -22,7 +23,7 @@ export default tseslint.config(
       parserOptions: {
         projectService: {
           // Plain scripts with no tsconfig of their own.
-          allowDefaultProject: ['tools/scripts/*.mjs'],
+          allowDefaultProject: ['tools/scripts/*.mjs', 'bots/*/test/*.ts'],
         },
         tsconfigRootDir: import.meta.dirname,
       },
@@ -31,7 +32,10 @@ export default tseslint.config(
       // Explicit return types on exported functions keep SDK and protocol surfaces readable.
       '@typescript-eslint/explicit-module-boundary-types': 'error',
       '@typescript-eslint/consistent-type-imports': ['error', { prefer: 'type-imports' }],
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true },
+      ],
     },
   },
   {

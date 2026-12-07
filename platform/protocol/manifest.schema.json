@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://platform.local/protocol/v1/manifest.schema.json",
+  "title": "Bot manifest",
+  "description": "Shape of bots/<id>/bot.manifest.json. Served unchanged at GET /v1/manifest. See docs/02-bot-contract.md section 1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "id",
+    "name",
+    "description",
+    "version",
+    "runtime",
+    "discord",
+    "configSchema",
+    "capabilities"
+  ],
+  "properties": {
+    "contractVersion": {
+      "description": "Version of the bot contract this manifest follows. Bumped only through docs/playbooks/change-protocol.md.",
+      "const": "1"
+    },
+    "id": {
+      "description": "The single identifier. Folder name, compose service, container label platform.bot.id, Postgres schema bot_<id> and role all derive from it.",
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 32,
+      "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+    },
+    "name": {
+      "description": "Display name shown in the dashboard.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "version": {
+      "description": "The bot's own semantic version.",
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["language", "sdkVersion"],
+      "properties": {
+        "language": { "enum": ["typescript", "python"] },
+        "sdkVersion": { "type": "string", "minLength": 1 }
+      }
+    },
+    "discord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["intents", "installScope"],
+      "properties": {
+        "intents": {
+          "description": "Gateway intents, as named by Discord. GuildMembers, GuildPresences and MessageContent are privileged and must also be enabled in the developer portal.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "Guilds",
+              "GuildMembers",
+              "GuildModeration",
+              "GuildExpressions",
+              "GuildIntegrations",
+              "GuildWebhooks",
+              "GuildInvites",
+              "GuildVoiceStates",
+              "GuildPresences",
+              "GuildMessages",
+              "GuildMessageReactions",
+              "GuildMessageTyping",
+              "DirectMessages",
+              "DirectMessageReactions",
+              "DirectMessageTyping",
+              "MessageContent",
+              "GuildScheduledEvents",
+              "AutoModerationConfiguration",
+              "AutoModerationExecution",
+              "GuildMessagePolls",
+              "DirectMessagePolls"
+            ]
+          }
+        },
+        "installScope": {
+          "description": "private is the only value allowed in stage 1: the bot is added by the operator to guilds they control.",
+          "const": "private"
+        }
+      }
+    },
+    "configSchema": {
+      "description": "JSON Schema 2020-12 for the bot's configuration. Further constrained by config-schema.rules.json.",
+      "type": "object",
+      "required": ["type", "properties", "additionalProperties"],
+      "properties": {
+        "type": { "const": "object" },
+        "additionalProperties": { "const": false },
+        "properties": { "type": "object" }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scheduler", "guildOverrides"],
+      "properties": {
+        "scheduler": {
+          "description": "The bot runs in-process scheduled jobs through the SDK scheduler.",
+          "type": "boolean"
+        },
+        "guildOverrides": {
+          "description": "True exactly when at least one top-level configSchema property has x-scope guild.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

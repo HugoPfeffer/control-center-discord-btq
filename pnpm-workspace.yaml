@@ -1,6 +1,8 @@
 packages:
+  - platform/protocol
   - platform/control-plane
   - platform/contract-tests
   - sdks/typescript
   - tools/new-bot
-  # added in later milestones: platform/dashboard (M3), bots/* (M1, M4), templates/bot-typescript (M5)
+  - bots/*
+  # added in later milestones: platform/dashboard (M3), templates/bot-typescript (M5)

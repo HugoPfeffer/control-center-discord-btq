@@ -18,9 +18,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build": "pnpm -r build",
-    "contract-test": "node tools/scripts/not-yet.mjs contract-test M1",
+    "generate": "pnpm -r --sequential generate",
+    "generate:check": "pnpm generate && git diff --exit-code --stat -- '**/generated/*' '**/*.generated.ts'",
+    "contract-test": "pnpm --filter @platform/contract-tests build && node platform/contract-tests/dist/cli.js",
     "new-bot": "node tools/scripts/not-yet.mjs new-bot M5",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm format:check && pnpm build && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

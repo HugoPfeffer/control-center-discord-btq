@@ -51,19 +51,25 @@ variable "network" {
 }
 
 variable "domain" {
-  description = "Public hostname of the dashboard. Caddy needs it for TLS and Discord OAuth2 needs it for the redirect URL. Required (OD-05)."
+  description = "Public hostname of the dashboard. Optional for the infrastructure itself; needed before M7 because Caddy's certificate and the Discord OAuth2 redirect depend on it (OD-05)."
   type        = string
+  default     = null
 
   validation {
-    condition     = length(trimspace(var.domain)) > 0 && can(regex("^[a-z0-9.-]+\\.[a-z]{2,}$", var.domain))
-    error_message = "domain is required and must be a bare hostname such as bots.example.dev (OD-05)."
+    condition     = var.domain == null || can(regex("^[a-z0-9.-]+\\.[a-z]{2,}$", var.domain))
+    error_message = "domain must be a bare hostname such as bots.example.dev (OD-05)."
   }
 }
 
 variable "manage_dns" {
-  description = "Create a Cloud DNS zone for dns_zone_domain and the A record for domain. If false, set the A record at the registrar."
+  description = "Create a Cloud DNS zone for dns_zone_domain and the A record for domain. Requires domain. If false, set the A record at the registrar."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.manage_dns || var.domain != null
+    error_message = "manage_dns requires domain to be set."
+  }
 }
 
 variable "dns_zone_domain" {

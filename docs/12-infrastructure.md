@@ -61,19 +61,19 @@ Provider and Terraform versions are pinned in `versions.tf` with a `.terraform.l
 
 ## Variables that are still decisions
 
-| Variable               | Default                        | Open decision                                                                         |
-| ---------------------- | ------------------------------ | ------------------------------------------------------------------------------------- |
-| `machine_type`         | `e2-small`                     | OD-01. Change the variable, apply.                                                    |
-| `os_image`             | `debian-cloud/debian-12`       | OD-02. Switching to Rocky changes `startup.sh` too.                                   |
-| `region`, `zone`       | `us-central1`, `us-central1-a` | Decided, D-33.                                                                        |
-| `domain`, `manage_dns` | none, `false`                  | OD-05. `infra/main` refuses to apply without `domain`, since Caddy and OAuth need it. |
+| Variable               | Default                        | Open decision                                                                                                                                                                                                     |
+| ---------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `machine_type`         | `e2-small`                     | OD-01. Change the variable, apply.                                                                                                                                                                                |
+| `os_image`             | `debian-cloud/debian-12`       | OD-02. Switching to Rocky changes `startup.sh` too.                                                                                                                                                               |
+| `region`, `zone`       | `us-central1`, `us-central1-a` | Decided, D-33.                                                                                                                                                                                                    |
+| `domain`, `manage_dns` | `null`, `false`                | OD-05. The infrastructure applies without a domain; the VM, IP and firewall do not need one. Caddy's certificate and the Discord OAuth2 redirect do, so `domain` must be set before M7. `manage_dns` requires it. |
 
 ## Bring-up procedure (M6)
 
 1. Install `gcloud` and `terraform` locally. `gcloud auth login` and `gcloud auth application-default login` with Hugo's account, which is owner of the project.
 2. `cd infra/bootstrap && terraform init && terraform apply`. Review the plan. Copy the four outputs into GitHub repository variables: `GCP_WIF_PROVIDER`, `GCP_TERRAFORM_SA`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, plus `GCP_PROJECT_ID`.
 3. Migrate bootstrap state into the bucket: uncomment the backend block, `terraform init -migrate-state`.
-4. In GitHub, create the `production` environment with yourself as required reviewer. Open a pull request that adds `infra/main/terraform.tfvars`, committed since it holds no secrets, with `project_id`, `domain`, `deployer_sa_email` from the bootstrap output, and any non-default variable. The `infra.yml` workflow posts the plan in the job summary.
+4. In GitHub, create the `production` environment with yourself as required reviewer. Open a pull request that adds `infra/main/terraform.tfvars`, committed since it holds no secrets, with `project_id`, `deployer_sa_email` from the bootstrap output, `domain` once it exists, and any non-default variable. The `infra.yml` workflow posts the plan in the job summary.
 5. Merge. The apply job waits for approval on the `production` environment. Approve. Copy outputs `VM_NAME`, `VM_ZONE` and `PLATFORM_DOMAIN` into repository variables.
 6. If `manage_dns` is false, set the A record at the registrar to `external_ip`.
 7. The `infra.yml` verify job, which runs after apply, confirms over IAP SSH that Docker is active on the VM. M6 is done when it is green.

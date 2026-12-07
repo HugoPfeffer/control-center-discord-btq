@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "description": "Personal platform for developing, deploying and operating Discord bots on one VM.",
   "type": "module",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=24",
     "pnpm": ">=10"

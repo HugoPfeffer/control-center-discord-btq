@@ -1,0 +1,6 @@
+packages:
+  - platform/control-plane
+  - platform/contract-tests
+  - sdks/typescript
+  - tools/new-bot
+  # added in later milestones: platform/dashboard (M3), bots/* (M1, M4), templates/bot-typescript (M5)

@@ -1,0 +1,166 @@
+# Decision log
+
+Decisions taken during the foundation design on 2026-12-07, in conversation between Hugo and Claude. Each entry: what was decided, what else was considered, why. New decisions are appended, never edited; a reversed decision gets a new entry that references the old one.
+
+| ID   | Decision                                                                                                                                              |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-01 | Personal platform, single operator, not a product.                                                                                                    |
+| D-02 | One Discord application and token per bot.                                                                                                            |
+| D-03 | One process per bot, shared core, one control plane.                                                                                                  |
+| D-04 | The bot contract is a language-neutral protocol with thin per-language SDKs.                                                                          |
+| D-05 | Bots connect to Discord over the gateway, not interaction endpoints.                                                                                  |
+| D-06 | TypeScript for the platform and the first SDK. Python SDK is stage 2.                                                                                 |
+| D-07 | Configuration is dynamic and schema-driven; the dashboard renders forms generically.                                                                  |
+| D-08 | Two config tiers: global and per-guild override, with `x-scope` on every field.                                                                       |
+| D-09 | Config is pushed to bots as a full payload; bots pull once at startup.                                                                                |
+| D-10 | One Postgres instance, one database, one schema and role per bot, a `platform` schema for the control plane.                                          |
+| D-11 | Dashboard auth is Discord OAuth2 with a user ID allowlist. IAP dropped for stage 1.                                                                   |
+| D-12 | Bots are containers; the control plane manages them through the Docker socket; Docker restart policy restarts, the control plane observes and alerts. |
+| D-13 | Bots are declared in one `compose.yaml`, discovered by label. The control plane does not create containers.                                           |
+| D-14 | Logs stay on the VM: Docker json-file driver with rotation, viewed via dashboard. No Cloud Logging.                                                   |
+| D-15 | Discord webhook alerts for crash, crash loop, prolonged degraded health, config push failure.                                                         |
+| D-16 | Secrets in env files on the VM for stage 1. Secret Manager later. Contract speaks only of environment variables.                                      |
+| D-17 | Monorepo on GitHub.                                                                                                                                   |
+| D-18 | Quality bar: unit tests on control plane and protocol, one contract test suite for any bot image, strict typing and lint in CI.                       |
+| D-19 | The platform bot is the first bot built on the contract. `/help` is its only stage 1 command.                                                         |
+| D-20 | Multi-guild from day one, bots remain private installs.                                                                                               |
+| D-21 | `AGENTS.md` is the single source for coding assistants; `CLAUDE.md` imports it. Every bot folder has both.                                            |
+| D-22 | Slash commands registered per guild, never globally.                                                                                                  |
+| D-23 | Bots run their own migrations at startup.                                                                                                             |
+| D-24 | Services that are not bots are on hold.                                                                                                               |
+| D-25 | Stage 1 deploy is manual and documented.                                                                                                              |
+| D-26 | Deferred, not rejected: metrics, backups, Secret Manager, IaC, CI deploys, IAP.                                                                       |
+| D-27 | Bot provisioning is an explicit operator command, not automatic on discovery.                                                                         |
+
+---
+
+### D-01. Personal platform, single operator
+
+**Considered:** designing for eventual multi-tenant use.
+**Why:** Hugo is the only operator. Multi-tenancy would add permissions, isolation and billing concerns to every decision below for a user who does not exist.
+
+### D-02. One Discord application per bot
+
+**Considered:** one shared Discord identity with bots as features.
+**Why:** A shared identity means one blast radius for token leaks and rate limits, a shared 100-command cap, union-of-all-bots intents, all-or-nothing guild installs, and a gateway reconnect for every bot when any bot restarts. Per-bot identity costs one extra portal setup per bot and buys isolation everywhere else.
+
+### D-03. One process per bot, shared core, one control plane
+
+**Considered:** one runtime loading bots as plugins.
+**Why:** Follows from D-02, since each identity needs its own gateway connection anyway. Process isolation means a crash, a memory leak or a blocking bug in one bot never touches another, and bots can be written in different languages.
+
+### D-04. Contract as a protocol, SDKs as thin implementations
+
+**Considered:** a shared TypeScript library as the contract.
+**Why:** Hugo wants both TypeScript and Python bots. A type library cannot span languages; an HTTP protocol with JSON Schema can. The protocol lives in `platform/protocol` as OpenAPI and JSON Schema. Both SDKs generate from it and both must pass the same contract tests.
+
+### D-05. Gateway, not interaction endpoints
+
+**Considered:** HTTP interaction endpoints as in the Lambda reference bot.
+**Why:** On a long-running VM the gateway needs no inbound exposure per bot, gives guild and event data the dashboard uses, and is what both discord.js and discord.py are built around. Interaction endpoints fit serverless; they would require a public route per bot here. Revisit together with the deferred API gateway (D-24).
+
+### D-06. TypeScript for the platform and the first SDK
+
+**Considered:** Python first; Go for the control plane.
+**Why:** The dashboard is a web SPA and will be TypeScript regardless. Keeping the control plane and the first SDK in the same language means one toolchain, one type system from OpenAPI to UI, and the protocol gets exercised by a real SDK immediately. Python SDK follows against the same tests.
+
+### D-07. Dynamic, schema-driven configuration
+
+**Considered:** static config in files with redeploys; per-bot hand-written dashboard pages.
+**Why:** Hugo wants to manage bots from the dashboard. A declared schema is the one mechanism that lets the dashboard, the validator and the typed accessor all come from a single source, which is what makes adding a bot a zero-dashboard-change operation.
+
+### D-08. Two tiers with `x-scope`
+
+**Considered:** separate global and guild schemas; deep-merge overrides; guild-only config.
+**Why:** Bots will be installed in more than one server. A single schema with a scope annotation keeps one source, and top-level replacement rather than deep merge keeps the resolution rule explainable in one sentence.
+
+### D-09. Push full payloads, pull at startup
+
+**Considered:** bots polling; bots reading config tables directly; server-sent events from the control plane; diffs.
+**Why:** Push is observable: the control plane knows whether the bot acknowledged, and the dashboard can show it. Pull at startup removes the stale-after-restart case. Full payloads cannot drift. Direct table reads would break schema isolation (D-10).
+
+### D-10. One Postgres, schema and role per bot
+
+**Considered:** SQLite per bot; one database per bot; a shared schema with table prefixes.
+**Why:** One instance is cheap to run on one VM. Schema per bot with a restricted role gives real isolation that a prefix convention does not. SQLite would be fine for one bot and painful for the control plane and the bots together.
+
+### D-11. Discord OAuth2 with allowlist, IAP dropped
+
+**Considered:** Google IAP with Discord OAuth2 as fallback; basic auth; Tailscale only.
+**Why:** IAP requires a global HTTPS load balancer and a domain, roughly 18 USD per month before the VM, and "fallback" had no clear semantics. Discord OAuth2 against a user ID allowlist is one dependency the platform already has. IAP can be layered in front later without changing the application.
+
+### D-12. Containers, Docker socket, Docker restarts
+
+**Considered:** systemd units managed over systemctl; control plane spawning child processes.
+**Why:** Containers make the two-language story trivial, give per-bot memory limits and clean log streams, and the Docker API already provides start, stop, logs and events. Letting Docker perform restarts keeps bots alive even if the control plane is down; the control plane only needs to watch and alert.
+
+### D-13. Bots declared in compose, discovered by label
+
+**Considered:** the control plane creating containers dynamically from a registry in the database.
+**Why:** Hugo wants a single compose file as the deployable unit. Declaring bots in compose keeps the deployment declarative and in git, and reduces the control plane's privilege to start, stop, restart, logs and inspect. The generator appends the block so adding a bot stays one command.
+
+### D-14. Logs stay on the VM
+
+**Considered:** Cloud Logging via the ops agent.
+**Why:** Hugo chose no external integrations. Docker's rotation keeps disk bounded; the dashboard tail covers day-to-day use.
+
+### D-15. Discord webhook alerts
+
+**Considered:** email; no alerting.
+**Why:** Trivial to implement, and Discord is where Hugo already is.
+
+### D-16. Secrets in env files for stage 1
+
+**Considered:** GCP Secret Manager from day one.
+**Why:** Hugo's choice, to reduce stage 1 surface. The contract refers to environment variables only, so moving to Secret Manager later is an entrypoint change, not a contract change.
+
+### D-17. Monorepo
+
+**Considered:** one repository per bot.
+**Why:** One person, one CI, one place for the contract. Multi-repo would turn every protocol change into a coordinated release.
+
+### D-18. Quality bar
+
+**Considered:** lighter: shared types only, no contract tests.
+**Why:** Hugo asked for "enough to ensure minimal drift". The contract tests are the mechanism that makes drift a CI failure rather than a code review observation. Strict typing and lint are cheap once set up in M0.
+
+### D-19. Platform bot is the first bot
+
+**Considered:** the control plane connecting to Discord itself for `/help`.
+**Why:** Dogfoods the contract from the first commit and keeps the control plane free of Discord gateway code. Its application also serves as the OAuth2 app for dashboard login.
+
+### D-20. Multi-guild, private installs
+
+**Why:** Hugo confirmed bots will be added to more servers he administers, and nobody else installs them. Config and data are keyed by guild from the start so this never needs a migration.
+
+### D-21. `AGENTS.md` as single source, `CLAUDE.md` imports it
+
+**Considered:** maintaining both files in parallel.
+**Why:** Codex reads `AGENTS.md`, Claude Code reads `CLAUDE.md`. Two hand-maintained files will drift. One file with an import does not.
+
+### D-22. Per-guild command registration
+
+**Considered:** global commands.
+**Why:** Global registration takes up to an hour to propagate, which is incompatible with config changes that alter command choices. Per-guild is instant. The SDK syncs on startup, guild join and config change.
+
+### D-23. Bots run their own migrations at startup
+
+**Considered:** the control plane running a migrate container before start.
+**Why:** The platform guarantees a single instance per bot, so there is no concurrent migration risk, and the bot is the only thing that knows its schema. Simpler, and language-neutral by convention.
+
+### D-24. Services on hold
+
+**Why:** Hugo named "integrations service or API gateway" but asked to define it later. Nothing in the stage 1 design blocks it; interaction endpoints (D-05) are the likeliest first consumer.
+
+### D-25. Manual deploy for stage 1
+
+**Why:** The deploy path is an open decision (OD-03). A documented manual deploy gets the platform onto the VM without pre-empting it.
+
+### D-26. Deferred items
+
+**Why:** Metrics, backups, Secret Manager, IaC, CI deploys and IAP were each confirmed by Hugo as later-stage work. They are recorded as open decisions so they are not forgotten.
+
+### D-27. Provisioning is an explicit command
+
+**Considered:** the control plane provisioning a bot automatically the first time it sees its label, writing the env file and restarting the container.
+**Why:** Compose reads `env_file` only when a container is created. A restart would not pick up the new variables, and the control plane has no way to recreate a compose-managed container without becoming a second compose. A one-shot `provision <id>` run by the operator before the first `up` keeps the flow declarative, keeps the control plane's runtime privileges to start, stop, restart, logs and inspect, and makes provisioning visible in the playbook rather than a side effect.

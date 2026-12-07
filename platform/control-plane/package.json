@@ -1,0 +1,20 @@
+{
+  "name": "@platform/control-plane",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Supervises bot containers, owns configuration, serves the dashboard API.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

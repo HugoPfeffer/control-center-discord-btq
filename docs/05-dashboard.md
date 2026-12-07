@@ -1,0 +1,69 @@
+# Dashboard
+
+Last updated 2026-12-07.
+
+## Access
+
+Reachable only over HTTPS through Caddy. Every API route and the SPA itself require a session.
+
+**Login:** Discord OAuth2 authorization code flow with the `identify` scope only. The control plane exchanges the code, reads the user ID, and compares it to `PLATFORM_ADMIN_DISCORD_IDS`, a comma-separated allowlist in the control plane env file. Anyone not on the list gets a 403 page and an event row. Sessions are opaque random IDs in an `HttpOnly; Secure; SameSite=Lax` cookie, stored in `platform.sessions`, 7-day expiry, rotated on login.
+
+The OAuth application used for login is the platform bot's Discord application. No separate app to manage.
+
+Google IAP was considered and dropped for stage 1. It needs a global HTTPS load balancer and a domain, and adds a monthly cost before the platform does anything.
+
+## Pages
+
+| Page       | Shows                                                                                                                                                      | Actions                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Bots       | Every bot: name, version, state, health status, config delivery status, guild count, intents badges.                                                       | Start, stop, restart.                                                       |
+| Bot detail | Health history for 24 h, current manifest, guilds, recent events.                                                                                          | Same as above, plus "open config", "open logs".                             |
+| Config     | A form generated from the bot's schema. Tabs: Global, then one per guild for guild-scoped fields. Shows which version is stored and which the bot applied. | Save, revert a field to default, view revision history, restore a revision. |
+| Logs       | Live tail from the container with level filter and text search over the buffered lines. Buffer is the last 2,000 lines, client side.                       | Pause, clear, download the buffer.                                          |
+| Platform   | Control plane version, Postgres status, disk usage on the VM, Docker info, alert webhook test button, allowlist (read only, it is env).                    | Send test alert.                                                            |
+
+There is no page for adding a bot. Bots are added through the repository and compose. The dashboard discovers them.
+
+## Form rendering
+
+The form is generated from JSON Schema with the `x-ui` hints described in [03-config-model.md](03-config-model.md). Candidate libraries are evaluated in stage 1 milestone 3; the requirement is support for arrays of objects, custom widgets and 2020-12 schemas. Whatever is chosen, the dashboard must never contain bot-specific code. The contract test for the dashboard is a snapshot test that renders every bot's schema in the repository and fails if any field falls back to a raw JSON editor.
+
+Discord-aware widgets (`channel`, `role`) are populated by asking the control plane for the bot's guild data, which the control plane fetches from the bot. If the bot is down, the widgets degrade to a text input for the ID.
+
+## API
+
+The dashboard is the only client. The API is JSON over HTTP under `/api`, versioned by path. Shapes are defined as OpenAPI in `platform/protocol/control-plane.openapi.yaml`, and the TypeScript client is generated from it.
+
+```
+POST   /auth/login                 -> redirect to Discord
+GET    /auth/callback
+POST   /auth/logout
+GET    /api/v1/me
+
+GET    /api/v1/bots
+GET    /api/v1/bots/:id
+POST   /api/v1/bots/:id/start
+POST   /api/v1/bots/:id/stop
+POST   /api/v1/bots/:id/restart
+GET    /api/v1/bots/:id/health?since=
+GET    /api/v1/bots/:id/guilds
+GET    /api/v1/bots/:id/events
+
+GET    /api/v1/bots/:id/config                 -> { schema, global, guilds, version, delivery }
+PUT    /api/v1/bots/:id/config/global
+PUT    /api/v1/bots/:id/config/guilds/:guildId
+DELETE /api/v1/bots/:id/config/guilds/:guildId
+GET    /api/v1/bots/:id/config/revisions
+POST   /api/v1/bots/:id/config/revisions/:version/restore
+
+GET    /api/v1/bots/:id/logs/stream            -> server-sent events, one log line per event
+
+GET    /api/v1/platform/status
+POST   /api/v1/platform/alerts/test
+```
+
+Every mutating call writes a row in `platform.events` with the acting user.
+
+## Non-goals for the dashboard
+
+No mobile layout, no dark-mode polish beyond what the component library gives for free, no user management, no multi-tenant anything. It is a tool for one person on a laptop.

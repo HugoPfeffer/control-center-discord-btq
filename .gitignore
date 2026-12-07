@@ -1,0 +1,24 @@
+# dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Python (stage 2)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# secrets: env files live only on the VM, templates are in deploy/env.example/
+.env
+.env.*
+!.env.example
+deploy/env/
+.envrc
+
+# tooling
+.claude/plans/
+.claude/settings.local.json
+.eslintcache
+.DS_Store

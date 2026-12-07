@@ -1,0 +1,185 @@
+name: Infra
+
+on:
+  pull_request:
+    paths:
+      - 'infra/**'
+      - '.tflint.hcl'
+      - '.github/workflows/infra.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infra/**'
+      - '.tflint.hcl'
+      - '.github/workflows/infra.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: infra
+  cancel-in-progress: false # never cancel a running apply
+
+env:
+  TF_IN_AUTOMATION: 'true'
+  TF_INPUT: 'false'
+  TF_WORKDIR: infra/main
+
+jobs:
+  lint:
+    name: fmt, tflint, validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ env.TF_WORKDIR }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+
+      - name: fmt
+        run: terraform fmt -check -recursive -diff ..
+
+      - name: tflint
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --config "$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+          tflint --config "$GITHUB_WORKSPACE/.tflint.hcl" --chdir ../bootstrap --format compact
+
+      - name: validate
+        run: |
+          terraform init -backend=false
+          terraform validate
+          terraform -chdir=../bootstrap init -backend=false
+          terraform -chdir=../bootstrap validate
+
+  plan:
+    name: plan
+    needs: lint
+    # Needs the identities from infra/bootstrap. Until the variables exist, lint is the whole workflow.
+    if: vars.GCP_WIF_PROVIDER != '' && vars.TF_STATE_BUCKET != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: ${{ env.TF_WORKDIR }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TERRAFORM_SA }}
+
+      - name: init
+        run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: validate
+        run: terraform validate
+
+      - name: plan
+        run: |
+          terraform plan -no-color -out=tfplan | tee plan.txt
+          {
+            echo '## Terraform plan (infra/main)'
+            echo '```'
+            tail -c 60000 plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    name: apply
+    needs: plan
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    # Requires a reviewer. Configure the environment in Settings > Environments > production.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: ${{ env.TF_WORKDIR }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TERRAFORM_SA }}
+
+      - name: init
+        run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      # The plan job's artifact is not reused on purpose: artifacts of a public repository are
+      # downloadable and a saved plan can contain sensitive values. The approver reads the plan
+      # in the plan job's summary; apply re-plans against the same commit and state.
+      - name: apply
+        run: terraform apply -no-color -auto-approve
+
+      - name: outputs
+        run: |
+          {
+            echo '## Outputs'
+            echo '```'
+            terraform output -no-color
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: verify
+    needs: apply
+    if: vars.VM_NAME != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: docker is active on the VM
+        env:
+          VM_NAME: ${{ vars.VM_NAME }}
+          VM_ZONE: ${{ vars.VM_ZONE }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if gcloud compute ssh "$VM_NAME" --project "$PROJECT" --zone "$VM_ZONE" --tunnel-through-iap --quiet \
+                 --command 'systemctl is-active docker && docker compose version && test -d /opt/platform/env'; then
+              exit 0
+            fi
+            echo "attempt $attempt failed, VM may still be booting"; sleep 30
+          done
+          exit 1

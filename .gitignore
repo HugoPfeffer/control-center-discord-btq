@@ -22,3 +22,11 @@ deploy/env/
 .claude/settings.local.json
 .eslintcache
 .DS_Store
+
+# terraform
+**/.terraform/
+infra/bootstrap/terraform.tfvars
+infra/bootstrap/terraform.tfstate*
+*.tfplan
+tfplan
+plan.txt

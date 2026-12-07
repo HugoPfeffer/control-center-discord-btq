@@ -31,6 +31,7 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-25 | Stage 1 deploy is manual and documented.                                                                                                              |
 | D-26 | Deferred, not rejected: metrics, backups, Secret Manager, IaC, CI deploys, IAP.                                                                       |
 | D-27 | Bot provisioning is an explicit operator command, not automatic on discovery.                                                                         |
+| D-28 | Repository is `HugoPfeffer/control-center-discord-btq`; the internal short name stays `platform`.                                                     |
 
 ---
 
@@ -164,3 +165,9 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 
 **Considered:** the control plane provisioning a bot automatically the first time it sees its label, writing the env file and restarting the container.
 **Why:** Compose reads `env_file` only when a container is created. A restart would not pick up the new variables, and the control plane has no way to recreate a compose-managed container without becoming a second compose. A one-shot `provision <id>` run by the operator before the first `up` keeps the flow declarative, keeps the control plane's runtime privileges to start, stop, restart, logs and inspect, and makes provisioning visible in the playbook rather than a side effect.
+
+### D-28. Repository name and internal short name
+
+**Decided 2026-12-07.** The GitHub repository is `HugoPfeffer/control-center-discord-btq`, private. Closes OD-06.
+**Considered:** using the repository name as the npm scope and container label prefix.
+**Why:** `control-center-discord-btq` is long for a label prefix and a package scope that appears in every import. The internal short name `platform` was already used consistently across the docs and the M0 skeleton (`@platform/*` packages, `platform.bot.id` label, `platform` Postgres schema), so it stays. The dashboard title is "Control Center".

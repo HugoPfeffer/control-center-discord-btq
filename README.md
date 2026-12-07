@@ -1,4 +1,6 @@
-# Discord bot platform
+# Control Center
+
+Repository: `HugoPfeffer/control-center-discord-btq`.
 
 A personal platform for developing, deploying and operating Discord bots on a single GCP VM. One control plane, one dashboard, one container and one Discord identity per bot.
 

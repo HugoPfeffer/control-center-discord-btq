@@ -4,6 +4,8 @@ Guidance for coding assistants (Claude Code, Codex, others) working in this repo
 
 ## What this repository is
 
+GitHub: `HugoPfeffer/control-center-discord-btq` (private). Internal short name used in package scopes, labels and schemas: `platform`. Dashboard title: Control Center.
+
 A personal platform for developing, deploying and operating Discord bots on one GCP VM, for a single operator. It has a control plane, a web dashboard, per-language bot SDKs, and bots. Each bot is its own container, its own Discord application and its own Postgres schema.
 
 Status: **foundation design**. The documentation in `docs/` is written; no code exists yet. Read `docs/00-overview.md` first, then `docs/02-bot-contract.md`. The stage 1 plan is `docs/08-stage-1-plan.md`.

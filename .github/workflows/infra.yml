@@ -16,9 +16,11 @@ on:
 
 permissions: {}
 
+# One group per pull request so PR plans never evict each other or the main run; one group
+# for main so applies are serialised. Nothing is ever cancelled once started.
 concurrency:
-  group: infra
-  cancel-in-progress: false # never cancel a running apply
+  group: infra-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}
+  cancel-in-progress: false
 
 env:
   TF_IN_AUTOMATION: 'true'
@@ -73,6 +75,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      has_changes: ${{ steps.plan.outputs.has_changes }}
     defaults:
       run:
         working-directory: ${{ env.TF_WORKDIR }}
@@ -98,19 +102,29 @@ jobs:
         run: terraform validate
 
       - name: plan
+        id: plan
         run: |
-          terraform plan -no-color -out=tfplan | tee plan.txt
+          set +e
+          terraform plan -no-color -detailed-exitcode -out=tfplan | tee plan.txt
+          code=${PIPESTATUS[0]}
+          set -e
           {
             echo '## Terraform plan (infra/main)'
             echo '```'
             tail -c 60000 plan.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          case "$code" in
+            0) echo "has_changes=false" >> "$GITHUB_OUTPUT" ;;
+            2) echo "has_changes=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
 
   apply:
     name: apply
     needs: plan
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.GCP_WIF_PROVIDER != ''
+    # Only asks for approval when the plan has something to do; an empty plan skips straight to verify.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.GCP_WIF_PROVIDER != '' && needs.plan.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
     # Requires a reviewer. Configure the environment in Settings > Environments > production.
     environment: production
@@ -155,8 +169,9 @@ jobs:
 
   verify:
     name: verify
-    needs: apply
-    if: vars.VM_NAME != ''
+    needs: [plan, apply]
+    # Runs after a successful apply, or directly after an empty plan on main; never after a failed apply.
+    if: always() && vars.VM_NAME != '' && github.event_name != 'pull_request' && needs.plan.result == 'success' && needs.apply.result != 'failure' && needs.apply.result != 'cancelled'
     runs-on: ubuntu-latest
     permissions:
       contents: read

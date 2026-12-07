@@ -54,10 +54,10 @@ Run from the repository root. Node 26 (`.node-version`) and pnpm 12 (`npm i -g p
 
 ```sh
 pnpm install                 # all workspace packages
-pnpm check                   # lint + format:check + typecheck + test, what CI runs
+pnpm check                   # lint + format:check + build + typecheck + test, what CI runs
 pnpm lint                    # eslint, zero warnings allowed
 pnpm format                  # prettier --write
-pnpm typecheck               # tsc --noEmit in every package
+pnpm typecheck               # tsc --noEmit in every package; run pnpm build first on a fresh clone, bots resolve the SDK's dist/ types
 pnpm test                    # vitest run across all packages
 pnpm test:watch
 pnpm build                   # tsc per package into dist/

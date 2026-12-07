@@ -29,9 +29,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
+      - run: pnpm build # bots typecheck against the SDK's emitted declarations
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm build
       - name: Generated files are current (protocol types, bot config types)
         run: pnpm generate:check
 

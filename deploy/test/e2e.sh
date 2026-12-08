@@ -136,7 +136,8 @@ grep -q 'event: log' /tmp/e2e-logs.txt || fail "log stream carried no log events
 grep -q 'botId' /tmp/e2e-logs.txt || fail "log stream lines are not the bot's JSON logs"
 
 echo "=== stop keeps it stopped, start brings it back"
-api -X POST "$API/api/v1/bots/hello/stop" | grep -q '"desiredState":"stopped"' || fail "POST stop"
+stop_response="$(api -X POST "$API/api/v1/bots/hello/stop")"
+[[ "$stop_response" == *'"desiredState":"stopped"'* ]] || fail "POST stop: $stop_response"
 wait_for 30 "container exited" bash -c "docker inspect -f '{{.State.Status}}' platform-e2e-hello-1 | grep -q exited"
 api -X POST "$API/api/v1/bots/hello/start" | grep -q '"desiredState":"running"' || fail "POST start"
 wait_for 60 "hello running after start" bash -c "api '$API/api/v1/bots/hello' | grep -q '\"state\":\"running\"'"

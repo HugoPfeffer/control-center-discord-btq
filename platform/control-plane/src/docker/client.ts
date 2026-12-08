@@ -147,7 +147,14 @@ export class SocketDockerClient implements DockerClient {
     );
     const out: ContainerSummary[] = [];
     for (const c of raw) {
-      const inspect = await this.json<RawInspect>('GET', `/containers/${c.Id}/json`);
+      const inspect = await this.json<RawInspect>('GET', `/containers/${c.Id}/json`).catch(
+        (err: unknown) => {
+          // A Compose recreation can remove this container between list and inspect.
+          if (err instanceof DockerError && err.status === 404) return null;
+          throw err;
+        },
+      );
+      if (!inspect) continue;
       const name = (c.Names[0] ?? c.Id).replace(/^\//, '');
       const startedAt = new Date(inspect.State.StartedAt);
       out.push({

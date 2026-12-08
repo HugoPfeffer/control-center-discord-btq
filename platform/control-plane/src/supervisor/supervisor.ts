@@ -39,7 +39,8 @@ export class SupervisorError extends Error {
 }
 
 export class Supervisor {
-  private readonly runtimes = new Map<string, BotRuntime>();
+  private runtimes = new Map<string, BotRuntime>();
+  private refreshQueue: Promise<void> = Promise.resolve();
   private readonly dieTimes = new Map<string, number[]>();
   /** Bot id -> time until which exits count as deliberate (stop, restart, crash-loop stop). */
   private readonly deliberateUntil = new Map<string, number>();
@@ -77,40 +78,45 @@ export class Supervisor {
   }
 
   /** Re-reads Docker and the store. Called at startup, on a timer and after events. */
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    // Events, operator actions and the poller can all request discovery at once.
+    // A later request must observe Docker and Postgres after the earlier refresh.
+    const next = this.refreshQueue.then(() => this.refreshOnce());
+    this.refreshQueue = next.catch(() => undefined);
+    return next;
+  }
+
+  private async refreshOnce(): Promise<void> {
     const [containers, rows] = await Promise.all([
       this.o.docker.listBotContainers(),
       this.o.store.listBots(),
     ]);
-    const seen = new Set<string>();
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    this.runtimes.clear();
-    for (const c of containers) {
-      if (!c.botId) continue;
-      seen.add(c.botId);
-      const row = byId.get(c.botId) ?? null;
-      this.runtimes.set(c.botId, { id: c.botId, row, container: c });
-      if (row) {
-        const state = this.stateFor(row, c);
-        const patch: Parameters<Store['updateBot']>[1] = { lastSeenAt: new Date() };
-        if (state !== row.state) patch.state = state;
-        await this.o.store.updateBot(row.id, patch);
-        row.state = state;
-        if (c.state === 'running' && row.manifest === null) await this.fetchManifest(row);
-      }
+    const next = new Map<string, BotRuntime>();
+    for (const row of rows) next.set(row.id, { id: row.id, row, container: null });
+    for (const container of containers) {
+      const id = container.botId;
+      if (id) next.set(id, { id, row: next.get(id)?.row ?? null, container });
     }
-    for (const row of rows) {
-      if (seen.has(row.id)) continue;
-      this.runtimes.set(row.id, { id: row.id, row, container: null });
-      if (row.state !== 'unknown') {
-        await this.o.store.updateBot(row.id, { state: 'unknown' });
-        row.state = 'unknown';
-      }
-      this.clients.delete(row.id);
+    // Publish a complete list before the first asynchronous per-bot operation.
+    this.runtimes = next;
+    for (const id of this.clients.keys()) {
+      if (next.get(id)?.container?.state !== 'running') this.clients.delete(id);
     }
-    for (const id of [...this.clients.keys()]) {
-      const rt = this.runtimes.get(id);
-      if (rt?.container?.state !== 'running') this.clients.delete(id);
+    for (const { row, container } of next.values()) {
+      if (!row) continue;
+      if (!container) {
+        if (row.state !== 'unknown') {
+          await this.o.store.updateBot(row.id, { state: 'unknown' });
+          row.state = 'unknown';
+        }
+        continue;
+      }
+      const state = this.stateFor(row, container);
+      const patch: Parameters<Store['updateBot']>[1] = { lastSeenAt: new Date() };
+      if (state !== row.state) patch.state = state;
+      await this.o.store.updateBot(row.id, patch);
+      row.state = state;
+      if (container.state === 'running' && row.manifest === null) await this.fetchManifest(row);
     }
   }
 

@@ -1,6 +1,7 @@
 // @ts-check
 import eslint from '@eslint/js';
 import prettier from 'eslint-config-prettier';
+import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -14,6 +15,11 @@ export default tseslint.config(
       '**/vitest.config.ts',
       'sdks/typescript/src/generated/',
       'platform/control-plane/src/generated/',
+      'platform/dashboard/src/generated/',
+      '**/vite.config.ts',
+      '**/playwright.config.ts',
+      '**/test-results/',
+      '**/playwright-report/',
     ],
   },
   eslint.configs.recommended,
@@ -38,6 +44,11 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true },
       ],
     },
+  },
+  {
+    files: ['platform/dashboard/**/*.{ts,tsx}'],
+    ...reactHooks.configs.flat.recommended,
+    languageOptions: { globals: globals.browser },
   },
   {
     files: ['tools/scripts/**/*.mjs'],

@@ -5,4 +5,5 @@ packages:
   - sdks/typescript
   - tools/new-bot
   - bots/*
-  # added in later milestones: platform/dashboard (M3), templates/bot-typescript (M5)
+  - platform/dashboard
+  # added in later milestones: templates/bot-typescript (M5)

@@ -22,7 +22,8 @@
     "generate:check": "pnpm generate && git diff --exit-code --stat -- '**/generated/*' '**/*.generated.ts'",
     "contract-test": "pnpm --filter @platform/contract-tests build && node platform/contract-tests/dist/cli.js",
     "new-bot": "node tools/scripts/not-yet.mjs new-bot M5",
-    "check": "pnpm lint && pnpm format:check && pnpm build && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm format:check && pnpm build && pnpm typecheck && pnpm test",
+    "dev:stack": "node tools/dev-stack/stack.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -34,6 +35,7 @@
     "prettier": "^3.10.2",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "eslint-plugin-react-hooks": "^7.1.1"
   }
 }

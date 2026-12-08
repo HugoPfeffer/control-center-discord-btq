@@ -92,14 +92,15 @@ assert_live "$first"
 [[ "$(current exec -T control-plane printenv PUBLIC_URL)" == "https://$public_ip" ]]
 [[ "$(current exec -T control-plane printenv OAUTH_REDIRECT_URL)" == "https://$public_ip/auth/callback" ]]
 
-current run --rm --user "$(id -u):$(id -g)" control-plane provision hello
-sed -i 's/^DISCORD_TOKEN=$/DISCORD_TOKEN=contract-test/;s/^DISCORD_APPLICATION_ID=$/DISCORD_APPLICATION_ID=0/' "$PLATFORM_ROOT/env/hello.env"
-run_release "$good"
-assert_live "$good"
-[[ "$(cat "$PLATFORM_ROOT/.previous-tag")" == "$first" ]]
-container=$(current ps -q control-plane)
-run_release "$good"
-[[ "$(current ps -q control-plane)" == "$container" && "$(cat "$PLATFORM_ROOT/.previous-tag")" == "$first" ]]
+# Use the real GitHub payload format to supply hello's identity. The other
+# identity is kept out of the stack until the separate platform-bot test below.
+mkdir "$work/identities"
+DISCORD_TOKEN=platform-fixture DISCORD_APPLICATION_ID=123 HELLO_DISCORD_TOKEN=contract-test HELLO_DISCORD_APPLICATION_ID=456 \
+  python3 "$deploy/discord_env.py" send | python3 "$deploy/discord_env.py" install "$work/identities"
+mv "$work/identities/hello.env" "$PLATFORM_ROOT/env/hello.env"
+# The prior release did not run hello. Rollback must fetch its uncached image.
+docker image rm "$prefix/hello:$first"
+cp "$bundle/Caddyfile" "$work/healthy.caddy"
 # If a candidate only restored the image tag, this broken Caddyfile would remain live.
 cat > "$bundle/Caddyfile" <<EOF
 {
@@ -111,10 +112,21 @@ $public_ip {
 }
 EOF
 if SMOKE_TIMEOUT_SECONDS=40 run_release "$bad"; then echo "expected smoke failure" >&2; exit 1; fi
-assert_live "$good"
-[[ ! -e "$PLATFORM_ROOT/.deploying" && "$(cat "$PLATFORM_ROOT/.previous-tag")" == "$first" ]]
-grep -Fq "rolled back to $good" "$work/alerts"
+assert_live "$first"
+[[ ! -e "$PLATFORM_ROOT/.deploying" && ! -e "$PLATFORM_ROOT/.previous-tag" ]]
+docker image inspect "$prefix/hello:$first" >/dev/null
+grep -q '^PLATFORM_BOT_TOKEN=.' "$PLATFORM_ROOT/env/hello.env"
+grep -Fxq 'DISCORD_APPLICATION_ID=456' "$PLATFORM_ROOT/env/hello.env"
+grep -Fq "rolled back to $first" "$work/alerts"
 grep -Fq "Caddy: status=degraded" "$work/alerts"
+
+cp "$work/healthy.caddy" "$bundle/Caddyfile"
+run_release "$good"
+assert_live "$good"
+[[ "$(cat "$PLATFORM_ROOT/.previous-tag")" == "$first" ]]
+container=$(current ps -q control-plane)
+run_release "$good"
+[[ "$(current ps -q control-plane)" == "$container" && "$(cat "$PLATFORM_ROOT/.previous-tag")" == "$first" ]]
 if run_release "$missing"; then echo "expected image pull failure" >&2; exit 1; fi
 assert_live "$good"
 grep -Fq "failed during image pull" "$work/alerts"

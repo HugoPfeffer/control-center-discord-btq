@@ -25,7 +25,7 @@ def healthy(body, tag, endpoint):
         raise ValueError(f"{endpoint}: status={body.get('status')} version={body.get('version')}")
 
 
-def check(tag, address, expected, declared, deadline, live_bot=None):
+def check(tag, address, expected, declared, deadline, live_bots=()):
     base = "http://127.0.0.1:8080"
     healthy(fetch(base + "/healthz", deadline), tag, "control plane")
     report = fetch(base + "/internal/smoke", deadline)
@@ -36,7 +36,7 @@ def check(tag, address, expected, declared, deadline, live_bot=None):
         bot = bots.get(bot_id)
         if not bot:
             raise ValueError(f"{bot_id}: missing from discovery")
-        allowed_health = ("ok",) if bot_id == live_bot else ("ok", "degraded")
+        allowed_health = ("ok",) if bot_id in live_bots else ("ok", "degraded")
         if (bot["state"] != "running" or bot["containerState"] != "running"
                 or bot["health"] not in allowed_health):
             raise ValueError(f"{bot_id}: state={bot['state']} container={bot['containerState']} health={bot['health']}")
@@ -55,7 +55,7 @@ def main():
     while time.monotonic() < deadline:
         try:
             check(tag, address, set(selected.split()), set(declared.split()), deadline,
-                  os.environ.get("LIVE_DISCORD_BOT"))
+                  os.environ.get("LIVE_DISCORD_BOTS", os.environ.get("LIVE_DISCORD_BOT", "")).split())
             print(f"Smoke passed for {tag}")
             return 0
         except (ValueError, KeyError, TypeError, AttributeError) as error:

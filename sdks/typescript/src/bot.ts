@@ -96,6 +96,7 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
   const health = new HealthTracker();
   let scheduler: Scheduler;
   let stopping: Promise<void> | null = null;
+  let pendingExitCode = 0;
   let ctx: BotContext<C>;
 
   function snapshotHealth(): Health {
@@ -107,8 +108,9 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
   }
 
   async function registerCommands(): Promise<void> {
-    if (!options.commands) return;
-    await discord.setCommands(options.commands(store.global));
+    // Without a commands option the empty set is registered, which clears
+    // commands an older version of the bot left in each guild.
+    await discord.setCommands(options.commands ? options.commands(store.global) : []);
   }
 
   async function handleInteraction(interaction: Interaction): Promise<void> {
@@ -141,25 +143,38 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
     return stopping;
   }
 
-  function shutdownAndExit(reason: string): void {
-    if (stopping) return;
+  /**
+   * Stops the bot and exits with exitCode. A fatal exit (1) requested while a
+   * normal shutdown is already under way still ends with code 1.
+   */
+  function shutdownAndExit(reason: string, exitCode = 0): void {
+    if (stopping) {
+      if (exitCode !== 0) pendingExitCode = exitCode;
+      return;
+    }
+    pendingExitCode = exitCode;
     logger.info('shutdown requested', { reason });
     const deadline = setTimeout(() => {
       logger.warn('shutdown deadline reached, exiting anyway');
-      exit(0);
+      exit(pendingExitCode);
     }, SHUTDOWN_DEADLINE_MS);
     deadline.unref();
     void stop().then(
       () => {
         clearTimeout(deadline);
-        exit(0);
+        exit(pendingExitCode);
       },
       (err: unknown) => {
         logger.error('shutdown failed', { err });
         clearTimeout(deadline);
-        exit(0);
+        exit(pendingExitCode);
       },
     );
+  }
+
+  function onFatal(error: Error): void {
+    logger.error(`fatal: ${error.message}`);
+    shutdownAndExit('fatal', 1);
   }
 
   async function start(): Promise<void> {
@@ -282,6 +297,7 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
 
     // 5. Gateway, then commands.
     discord.onInteraction(handleInteraction);
+    discord.onFatal(onFatal);
     await discord.connect();
     await registerCommands();
 

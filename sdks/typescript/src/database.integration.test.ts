@@ -30,21 +30,35 @@ function roleUrlFor(adminUrl: string, role: string, password: string): string {
   return url.toString();
 }
 
+/** Returns a connection that beforeAll has created. Throws if setup never got that far. */
+function conn(sql: Sql | undefined, name: string): Sql {
+  if (sql === undefined) throw new Error(`${name} connection was not created in beforeAll`);
+  return sql;
+}
+
+/** Runs one cleanup step and ignores its error, so later steps still run and the original failure stays visible. */
+async function cleanupStep(step: () => Promise<unknown>): Promise<void> {
+  try {
+    await step();
+  } catch {
+    // Cleanup is best effort; a setup failure is what the test run must report.
+  }
+}
+
 describe.skipIf(!ADMIN_URL)('Database.migrate against Postgres', () => {
-  let admin: Sql;
-  let roleSql: Sql;
+  let admin: Sql | undefined;
+  let roleSql: Sql | undefined;
   let roleUrl: string;
-  let schema: string;
-  let role: string;
+  // Fixed when the describe block is collected, so cleanup can always name them.
+  const hex = randomBytes(6).toString('hex');
+  const schema = `sdk_it_${hex}`;
+  const role = `sdk_it_role_${hex}`;
   let db: Database | null = null;
   const tempDirs: string[] = [];
 
   beforeAll(async () => {
     const url = ADMIN_URL ?? '';
-    const hex = randomBytes(6).toString('hex');
     const password = randomBytes(18).toString('hex');
-    schema = `sdk_it_${hex}`;
-    role = `sdk_it_role_${hex}`;
     admin = postgres(url, { max: 1, onnotice: () => undefined });
     // Mirrors createBotRole in platform/control-plane/src/db/pg.ts.
     await admin.unsafe(`create role "${role}" login password '${password}'`); // trufflehog:ignore
@@ -57,19 +71,28 @@ describe.skipIf(!ADMIN_URL)('Database.migrate against Postgres', () => {
   });
 
   afterAll(async () => {
-    await roleSql.end({ timeout: 5 });
-    await admin.unsafe(`drop schema if exists "${schema}" cascade`);
-    await admin.unsafe(`drop owned by "${role}"`);
-    await admin.unsafe(`drop role if exists "${role}"`);
-    await admin.end({ timeout: 5 });
+    // Each step is guarded: if beforeAll failed halfway, the connections or
+    // the schema may not exist, and that error must not replace the real one.
+    const roleConn = roleSql;
+    const adminConn = admin;
+    if (roleConn !== undefined) {
+      await cleanupStep(() => roleConn.end({ timeout: 5 }));
+    }
+    if (adminConn !== undefined) {
+      await cleanupStep(() => adminConn.unsafe(`drop schema if exists "${schema}" cascade`));
+      await cleanupStep(() => adminConn.unsafe(`drop owned by "${role}"`));
+      await cleanupStep(() => adminConn.unsafe(`drop role if exists "${role}"`));
+      await cleanupStep(() => adminConn.end({ timeout: 5 }));
+    }
   });
 
   beforeEach(async () => {
     // Each test starts with an empty schema: drop whatever earlier tests created.
-    const tables = await roleSql<{ tablename: string }[]>`
+    const roleConn = conn(roleSql, 'role');
+    const tables = await roleConn<{ tablename: string }[]>`
       select tablename from pg_tables where schemaname = ${schema}`;
     for (const t of tables) {
-      await roleSql.unsafe(`drop table if exists "${schema}"."${t.tablename}" cascade`);
+      await roleConn.unsafe(`drop table if exists "${schema}"."${t.tablename}" cascade`);
     }
   });
 
@@ -94,11 +117,13 @@ describe.skipIf(!ADMIN_URL)('Database.migrate against Postgres', () => {
   }
 
   async function appliedNames(): Promise<string[]> {
-    const rows = await roleSql<{ name: string }[]>`select name from _migrations order by name`;
+    const rows = await conn(roleSql, 'role')<{ name: string }[]>`
+      select name from _migrations order by name`;
     return rows.map((r) => r.name);
   }
 
   it('applies 0001 and 0002 in order and creates the table in the role schema, not public', async () => {
+    const roleConn = conn(roleSql, 'role');
     const dir = await folderWith({
       '0002_add_column.sql': ADD_COLUMN,
       '0001_create.sql': CREATE,
@@ -106,13 +131,13 @@ describe.skipIf(!ADMIN_URL)('Database.migrate against Postgres', () => {
     const applied = await openDb().migrate(dir);
     expect(applied).toEqual(['0001_create.sql', '0002_add_column.sql']);
 
-    const columns = await roleSql<{ column_name: string }[]>`
+    const columns = await roleConn<{ column_name: string }[]>`
       select column_name from information_schema.columns
       where table_schema = ${schema} and table_name = 'items'
       order by ordinal_position`;
     expect(columns.map((c) => c.column_name)).toEqual(['guild_id', 'value', 'updated_at', 'note']);
 
-    const [inPublic] = await admin<{ r: string | null }[]>`
+    const [inPublic] = await conn(admin, 'admin')<{ r: string | null }[]>`
       select to_regclass('public.items')::text as r`;
     expect(inPublic?.r).toBeNull();
     expect(await appliedNames()).toEqual(['0001_create.sql', '0002_add_column.sql']);
@@ -136,7 +161,7 @@ describe.skipIf(!ADMIN_URL)('Database.migrate against Postgres', () => {
     );
     expect(await database.migrate(dir)).toEqual(['0003_add_index.sql']);
 
-    const indexes = await roleSql<{ indexname: string }[]>`
+    const indexes = await conn(roleSql, 'role')<{ indexname: string }[]>`
       select indexname from pg_indexes where schemaname = ${schema} and tablename = 'items'`;
     expect(indexes.map((i) => i.indexname)).toContain('items_value_idx');
   });
@@ -161,11 +186,11 @@ describe.skipIf(!ADMIN_URL)('Database.migrate against Postgres', () => {
     await expect(openDb().migrate(dir)).rejects.toThrow();
 
     expect(await appliedNames()).toEqual(['0001_ok.sql']);
-    const partial = await roleSql<{ table_name: string }[]>`
+    const partial = await conn(roleSql, 'role')<{ table_name: string }[]>`
       select table_name from information_schema.tables
       where table_schema = ${schema} and table_name = 'partial_table'`;
     expect(partial).toEqual([]);
-    const kept = await roleSql<{ table_name: string }[]>`
+    const kept = await conn(roleSql, 'role')<{ table_name: string }[]>`
       select table_name from information_schema.tables
       where table_schema = ${schema} and table_name = 'part_one'`;
     expect(kept).toHaveLength(1);
@@ -176,8 +201,10 @@ describe.skipIf(!ADMIN_URL)('Database.migrate against Postgres', () => {
   });
 
   it('rejects a statement against another schema for this role', async () => {
-    await expect(roleSql.unsafe('create table public.should_fail (id int)')).rejects.toThrow();
-    const leaked = await admin<{ r: string | null }[]>`
+    await expect(
+      conn(roleSql, 'role').unsafe('create table public.should_fail (id int)'),
+    ).rejects.toThrow();
+    const leaked = await conn(admin, 'admin')<{ r: string | null }[]>`
       select to_regclass('public.should_fail')::text as r`;
     expect(leaked[0]?.r).toBeNull();
   });

@@ -98,7 +98,7 @@ Nothing else is guaranteed. Bot-specific secrets go in the same env file and are
 
 - Startup order: migrations, fetch config, connect to Discord, register commands, become `ok`. If config fetch fails, retry with backoff for up to 60 s, then start with schema defaults and report `degraded`. A bot must not refuse to start because the control plane is down.
 - `SIGTERM` or `POST /v1/shutdown`: stop accepting new work, finish in-flight interactions, disconnect from the gateway cleanly, exit 0 within 10 s.
-- Crash on unrecoverable errors. Do not swallow fatal errors and keep running half-alive. The platform restarts and alerts; a silent zombie never gets noticed.
+- Crash on unrecoverable errors. Do not swallow fatal errors and keep running half-alive. The platform restarts and alerts; a silent zombie never gets noticed. A gateway close that will not reconnect (a reset token, disallowed intents) is such an error: the bot exits 1. A gateway that is reconnecting is not: health reports `discord.connected: false` and `degraded` until it is back.
 
 ### Configuration
 
@@ -163,11 +163,11 @@ What it checks:
 7. `POST /v1/shutdown` leads to exit code 0 within 10 s.
 8. Log lines on stdout are valid JSON with the required fields. No line contains the bot token.
 9. The container does not run as root, and the repository shape in section 4 is complete.
-10. Given a database, the bot stays inside its schema. The runner creates a throwaway role and schema exactly as `control-plane provision` does (role with `USAGE` and `CREATE` on its own schema, `search_path` set to it, nothing on `public`), hands the bot that `DATABASE_URL`, and after the run asserts: health reported `checks.database: ok`; the `_migrations` table exists in the bot's schema; every `migrations/NNNN_*.sql` file is recorded in it exactly once; the role owns no table outside its schema. Then it drops both. Skipped, and reported as skipped, when the runner has no Postgres to provision in.
+10. Given a database, the bot stays inside its schema. The runner creates a throwaway role and schema with the same grants `control-plane provision` gives (role with `USAGE` and `CREATE` on its own schema, `search_path` set to it, nothing on `public`) under a name that is never a production name (`ct_<id>_<random>`), hands the bot that `DATABASE_URL`, and after the run asserts: health reported `checks.database: ok`; the `_migrations` table exists in the bot's schema; every `migrations/NNNN_*.sql` file is recorded in it exactly once; the role owns no table outside its schema. Then it drops both, and only what it created in that run. It refuses to run against a database that holds the real `platform` schema. Skipped, and reported as skipped, when the runner has no Postgres to provision in.
 
 CI runs the suite against every bot on every push. A bot that fails the contract does not merge.
 
-Runner: `pnpm contract-test bots/<id>` builds the image from the repository root and runs the container with host networking. `--local` runs the built TypeScript bot as a child process instead and skips the non-root check; use it where Docker is absent. `--postgres-admin-url` points at a Postgres where the runner may create and drop the throwaway role and schema for check 10; CI passes its service container. `--database-url` hands the bot a ready-made URL instead and skips the provisioning and the schema assertions. In contract-test mode the SDK shortens the config-fetch window to 3 s, and it accepts `PROTOCOL_PORT` so several bots can run on one machine; the platform itself never sets that variable (D-36).
+Runner: `pnpm contract-test bots/<id>` builds the image from the repository root and runs the container with host networking. `--local` runs the built TypeScript bot as a child process instead and skips the non-root check; use it where Docker is absent. `--postgres-admin-url` points at a Postgres where the runner may create and drop the throwaway role and schema for check 10; CI passes its service container; the URL must be a superuser's, since dropping the throwaway role's objects needs more than `CREATEROLE` on Postgres 16. `--database-url` hands the bot a ready-made URL instead and skips the provisioning and the schema assertions. In contract-test mode the SDK shortens the config-fetch window to 3 s, and it accepts `PROTOCOL_PORT` so several bots can run on one machine; the platform itself never sets that variable (D-36).
 
 ## Checking the contract against a real bot
 

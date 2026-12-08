@@ -45,6 +45,7 @@ Each milestone is independently mergeable and leaves `main` green.
 
 - `bots/platform-bot` on the TS SDK. `/help` returns an ephemeral message with the dashboard URL and a one-paragraph how-to. Its Discord application doubles as the OAuth2 app for login.
 - Done when: `/help` works in Hugo's server from a local compose run with a tunnel, or on the VM.
+- Status 2026-12-08: **code complete, pull request open; the done-when needs Hugo's Discord application.** `bots/platform-bot` answers `/help` privately with a per-server help text and the dashboard address, both from configuration (D-40), and passes all ten contract checks in Docker mode in CI. The contract suite gained its tenth check with a provisioned Postgres, and the SDK's live Discord path got unit tests against a fake client, which found and fixed two bugs before it ever met Discord; an Opus pass against the discord.js source then fixed health reporting after a gateway drop and made an unrecoverable close exit 1. No tunnel or Docker is needed for the done-when: `pnpm dev:stack` runs the bot from the desktop against real Discord when `tools/dev-stack/env/platform-bot.env` holds the application's token and id (steps in `bots/platform-bot/README.md`).
 
 ### M5. Template and generator
 

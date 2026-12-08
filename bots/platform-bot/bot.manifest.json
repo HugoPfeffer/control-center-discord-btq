@@ -17,13 +17,14 @@
         "x-scope": "global",
         "type": ["string", "null"],
         "format": "uri",
+        "pattern": "^https?://",
         "maxLength": 300,
         "default": null,
         "description": "Public address of the dashboard, shown by /help.",
         "x-ui": {
           "group": "Help",
           "order": 1,
-          "help": "Leave empty until the dashboard has a public address."
+          "help": "Tick None until the dashboard has a public address."
         }
       },
       "helpText": {

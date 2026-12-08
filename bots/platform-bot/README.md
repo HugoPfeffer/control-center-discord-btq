@@ -10,10 +10,10 @@ The platform's own bot (D-19). It tells a server how its bots are managed and wh
 
 ## Configuration
 
-| Field          | Scope  | Default                               | Meaning                                                               |
-| -------------- | ------ | ------------------------------------- | --------------------------------------------------------------------- |
-| `dashboardUrl` | global | `null`                                | Public address of the dashboard. Empty until the domain exists.       |
-| `helpText`     | guild  | A short paragraph on how bots are run | What `/help` says. Each server can have its own. Max 1500 characters. |
+| Field          | Scope  | Default                               | Meaning                                                                    |
+| -------------- | ------ | ------------------------------------- | -------------------------------------------------------------------------- |
+| `dashboardUrl` | global | `null`                                | Public `http(s)` address of the dashboard. `null` until the domain exists. |
+| `helpText`     | guild  | A short paragraph on how bots are run | What `/help` says. Each server can have its own. Max 1500 characters.      |
 
 Edit both in the dashboard. The change reaches the running bot without a restart. Discord rejects messages over 2000 characters, so the help text is truncated with `…` if the reply would exceed that; the dashboard line is never cut.
 

@@ -38,11 +38,21 @@ function guild(id: string, name: string, iconHash: string | null = null): FakeGu
   };
 }
 
-/** A discord.js Client stand-in: events through node:events, a guild cache, a recording REST put. */
+/**
+ * A discord.js Client stand-in that follows the real client's status rules:
+ * ws.status becomes Ready once, at ready, and never changes afterwards; each
+ * shard has its own status, which the test changes to model reconnects; and
+ * GuildCreate fires only once the client is ready.
+ */
 class FakeDiscordClient implements DiscordClientLike {
   readonly emitter = new EventEmitter();
   readonly guildMap = new Map<string, FakeGuild>();
-  readonly ws: { status: Status; ping: number } = { status: Status.Disconnected, ping: -1 };
+  readonly ws: { status: Status; ping: number; shards: Map<number, { status: Status }> } = {
+    status: Status.Idle,
+    ping: -1,
+    // Real shards exist from login onwards; shard 0 is the only one in these tests.
+    shards: new Map<number, { status: Status }>([[0, { status: Status.Connecting }]]),
+  };
   readonly rest = {
     put: vi.fn((_route: string, _options: { body: unknown }) => Promise.resolve(undefined)),
   };
@@ -52,7 +62,7 @@ class FakeDiscordClient implements DiscordClientLike {
     return this.loginImpl(token);
   });
   readonly destroy = vi.fn(() => {
-    this.ws.status = Status.Disconnected;
+    for (const shard of this.ws.shards.values()) shard.status = Status.Disconnected;
     return Promise.resolve();
   });
   readonly loginCalls: string[] = [];
@@ -81,8 +91,32 @@ class FakeDiscordClient implements DiscordClientLike {
     return Promise.resolve(token);
   }
 
+  /** The real client sets ws.status and marks every shard Ready before it emits ready. */
   emitReady(): void {
+    this.ws.status = Status.Ready;
+    for (const shard of this.ws.shards.values()) shard.status = Status.Ready;
     this.emitter.emit(Events.ClientReady, this);
+  }
+
+  /** Changes one shard's status, as a reconnect or close does in discord.js. ws.status is untouched. */
+  setShardStatus(shardId: number, status: Status): void {
+    const shard = this.ws.shards.get(shardId);
+    if (shard === undefined) throw new Error(`no shard ${String(shardId)}`);
+    shard.status = status;
+  }
+
+  /**
+   * A guild joined. discord.js emits GuildCreate only once the client is ready
+   * (handlers/GUILD_CREATE.js); the guilds of the initial ready sequence are
+   * cached silently. This helper throws before ready so no test relies on the
+   * impossible case.
+   */
+  join(g: FakeGuild): void {
+    if (this.ws.status !== Status.Ready) {
+      throw new Error('discord.js does not emit GuildCreate before ready');
+    }
+    this.guildMap.set(g.id, g);
+    this.emitter.emit(Events.GuildCreate, g);
   }
 
   /** Emits any event; the runtime only listens, so the payload is a plain value. */
@@ -123,7 +157,8 @@ function harness(
 ): Harness {
   const { lines, write } = captureLogger();
   const logger = createLogger({ botId: 'discord-test', level: 'debug', write });
-  const client = new FakeDiscordClient({ readyOnLogin: options.readyOnLogin });
+  const { readyOnLogin, ...runtimeOptions } = options;
+  const client = new FakeDiscordClient({ readyOnLogin });
   const runtime = new DiscordRuntime({
     token: TOKEN,
     applicationId: APP_ID,
@@ -131,7 +166,7 @@ function harness(
     logger,
     offline: false,
     clientFactory: () => client,
-    ...options,
+    ...runtimeOptions,
   });
   return { client, lines, logger, runtime };
 }
@@ -140,8 +175,8 @@ function command(name: string, description = 'A test command'): SlashCommandBuil
   return new SlashCommandBuilder().setName(name).setDescription(description);
 }
 
+/** Logs in; the fake's login emits ready, so the client is ready and every shard is Ready when this resolves. */
 async function connected(h: Harness): Promise<void> {
-  h.client.ws.status = Status.Ready;
   await h.runtime.connect();
 }
 
@@ -195,18 +230,45 @@ describe('DiscordRuntime connection', () => {
     expect(settled).toBe(true);
   });
 
-  it('reports connected only when ready and the socket status is Ready', async () => {
+  it('is connected only when ready, with at least one shard, and every shard Ready', async () => {
     const h = harness();
     expect(h.runtime.connected).toBe(false);
     await connected(h);
     expect(h.runtime.connected).toBe(true);
-    h.client.ws.status = Status.Reconnecting;
+
+    h.client.setShardStatus(0, Status.Reconnecting);
+    expect(h.client.ws.status).toBe(Status.Ready);
     expect(h.runtime.connected).toBe(false);
-    h.client.ws.status = Status.Ready;
+
+    h.client.setShardStatus(0, Status.Disconnected);
+    expect(h.client.ws.status).toBe(Status.Ready);
+    expect(h.runtime.connected).toBe(false);
+
+    h.client.setShardStatus(0, Status.Ready);
     expect(h.runtime.connected).toBe(true);
   });
 
-  it('rounds latency and reports null when disconnected or when ping is negative', async () => {
+  it('is not connected when one of several shards is reconnecting', async () => {
+    const h = harness();
+    h.client.ws.shards.set(1, { status: Status.Connecting });
+    await h.runtime.connect();
+    expect(h.runtime.connected).toBe(true);
+
+    h.client.setShardStatus(1, Status.Resuming);
+    expect(h.runtime.connected).toBe(false);
+  });
+
+  it('is not connected with zero shards, even when ready and ws.status is Ready', async () => {
+    const h = harness();
+    await connected(h);
+    expect(h.runtime.connected).toBe(true);
+
+    h.client.ws.shards.clear();
+    expect(h.client.ws.status).toBe(Status.Ready);
+    expect(h.runtime.connected).toBe(false);
+  });
+
+  it('rounds latency and reports null when not connected or when ping is negative', async () => {
     const h = harness();
     h.client.ws.ping = 42.6;
     expect(h.runtime.latencyMs).toBeNull();
@@ -215,20 +277,73 @@ describe('DiscordRuntime connection', () => {
     h.client.ws.ping = -1;
     expect(h.runtime.latencyMs).toBeNull();
     h.client.ws.ping = 7.2;
-    h.client.ws.status = Status.Disconnected;
+    h.client.setShardStatus(0, Status.Disconnected);
     expect(h.runtime.latencyMs).toBeNull();
   });
 
-  it('logs gateway lifecycle events and lets a failing login reject connect', async () => {
+  it('logs resumes and client errors without treating them as fatal', async () => {
     const h = harness();
+    const fatal = vi.fn((_error: Error): void => undefined);
+    h.runtime.onFatal(fatal);
     await connected(h);
-    h.client.emit(Events.ShardDisconnect);
     h.client.emit(Events.ShardResume);
     h.client.emit(Events.Error, new Error('boom'));
     const msgs = h.lines.map((l) => l['msg']);
-    expect(msgs).toEqual(
-      expect.arrayContaining(['gateway disconnected', 'gateway resumed', 'discord client error']),
+    expect(msgs).toEqual(expect.arrayContaining(['gateway resumed', 'discord client error']));
+    expect(fatal).not.toHaveBeenCalled();
+  });
+
+  it('calls the fatal listener with the close code when the gateway will not reconnect', async () => {
+    const h = harness();
+    const fatal = vi.fn((_error: Error): void => undefined);
+    h.runtime.onFatal(fatal);
+    await connected(h);
+
+    h.client.emit(Events.ShardDisconnect, { code: 4004, reason: '', wasClean: true }, 0);
+
+    expect(fatal).toHaveBeenCalledOnce();
+    const error = fatal.mock.calls[0]?.[0];
+    expect(error).toBeInstanceOf(Error);
+    expect(error?.message).toBe('gateway closed and will not reconnect (code 4004)');
+    expect(h.lines.find((l) => l['msg'] === 'gateway closed and will not reconnect')).toMatchObject(
+      { level: 'error', code: 4004, shardId: 0 },
     );
+    expect(JSON.stringify(h.lines)).not.toContain(TOKEN);
+  });
+
+  it('reports the fatal close once, even when several shards close', async () => {
+    const h = harness();
+    const fatal = vi.fn((_error: Error): void => undefined);
+    h.runtime.onFatal(fatal);
+    await connected(h);
+    h.client.emit(Events.ShardDisconnect, { code: 4013, reason: '', wasClean: true }, 0);
+    h.client.emit(Events.ShardDisconnect, { code: 4014, reason: '', wasClean: true }, 1);
+    expect(fatal).toHaveBeenCalledOnce();
+  });
+
+  it('a close with no code still logs at error and calls the fatal listener', async () => {
+    const h = harness();
+    const fatal = vi.fn((_error: Error): void => undefined);
+    h.runtime.onFatal(fatal);
+    await connected(h);
+    h.client.emit(Events.ShardDisconnect);
+    expect(fatal.mock.calls[0]?.[0]?.message).toBe('gateway closed and will not reconnect');
+  });
+
+  it('does not treat the closes that follow a deliberate destroy as fatal', async () => {
+    const h = harness();
+    const fatal = vi.fn((_error: Error): void => undefined);
+    h.runtime.onFatal(fatal);
+    await connected(h);
+    await h.runtime.destroy();
+    h.client.emit(Events.ShardDisconnect, { code: 1000, reason: '', wasClean: true }, 0);
+    expect(fatal).not.toHaveBeenCalled();
+  });
+
+  it('lets a failing login reject connect', async () => {
+    const h = harness();
+    h.client.login.mockImplementationOnce(() => Promise.reject(new Error('bad token')));
+    await expect(h.runtime.connect()).rejects.toThrow('bad token');
   });
 });
 
@@ -291,8 +406,7 @@ describe('DiscordRuntime command registration', () => {
     await h.runtime.setCommands([command('ping')]);
     expect(h.client.rest.put).not.toHaveBeenCalled();
 
-    h.client.ws.status = Status.Ready;
-    await h.runtime.connect();
+    await connected(h);
     // The runtime does not register on its own at ready time; the caller does.
     expect(h.client.rest.put).not.toHaveBeenCalled();
 
@@ -300,23 +414,32 @@ describe('DiscordRuntime command registration', () => {
     expect(h.client.rest.put).toHaveBeenCalledTimes(1);
   });
 
-  it('does not register guilds seen during login, before ready and before commands are set', async () => {
+  it('throws when a test tries to join a guild before ready', () => {
     const h = harness({ readyOnLogin: false });
+    expect(() => {
+      h.client.join(guild('g1', 'Alpha'));
+    }).toThrow('before ready');
+  });
+
+  it('does not send an empty command list to a guild joined before the first setCommands, and registers it when setCommands runs', async () => {
+    const h = harness();
     h.client.addGuild(guild('g1', 'Alpha'));
-    const promise = h.runtime.connect();
-    // discord.js emits guildCreate for each guild while the gateway is still starting.
-    h.client.emit(Events.GuildCreate, guild('g1', 'Alpha'));
+    await connected(h);
+
+    // Joined after ready, before the bot has set any commands.
+    h.client.join(guild('g2', 'Beta'));
     await flush();
     expect(h.client.rest.put).not.toHaveBeenCalled();
-    h.client.ws.status = Status.Ready;
-    h.client.emitReady();
-    await promise;
 
-    await h.runtime.setCommands([command('ping')]);
-    expect(h.client.rest.put).toHaveBeenCalledTimes(1);
-    expect(h.client.rest.put).toHaveBeenCalledWith(Routes.applicationGuildCommands(APP_ID, 'g1'), {
-      body: [command('ping').toJSON()],
+    const ping = command('ping');
+    await h.runtime.setCommands([ping]);
+    expect(h.client.rest.put).toHaveBeenCalledTimes(2);
+    expect(h.client.rest.put).toHaveBeenCalledWith(Routes.applicationGuildCommands(APP_ID, 'g2'), {
+      body: [ping.toJSON()],
     });
+    for (const call of h.client.rest.put.mock.calls) {
+      expect(call[1].body).not.toEqual([]);
+    }
   });
 
   it('registers the current commands for a joined guild only, and again after a leave and rejoin', async () => {
@@ -328,8 +451,7 @@ describe('DiscordRuntime command registration', () => {
     h.client.rest.put.mockClear();
 
     const joined = guild('g2', 'Beta');
-    h.client.addGuild(joined);
-    h.client.emit(Events.GuildCreate, joined);
+    h.client.join(joined);
     await flush();
     expect(h.client.rest.put).toHaveBeenCalledTimes(1);
     expect(h.client.rest.put).toHaveBeenCalledWith(Routes.applicationGuildCommands(APP_ID, 'g2'), {
@@ -338,9 +460,27 @@ describe('DiscordRuntime command registration', () => {
 
     h.client.emit(Events.GuildDelete, joined);
     h.client.guildMap.delete('g2');
-    h.client.addGuild(joined);
-    h.client.emit(Events.GuildCreate, joined);
+    h.client.join(joined);
     await flush();
+    expect(h.client.rest.put).toHaveBeenCalledTimes(2);
+  });
+
+  it('setCommands([]) after ready clears every guild once and issues nothing on a repeat call', async () => {
+    const h = harness();
+    h.client.addGuild(guild('g1', 'Alpha'));
+    h.client.addGuild(guild('g2', 'Beta'));
+    await connected(h);
+
+    await h.runtime.setCommands([]);
+    expect(h.client.rest.put).toHaveBeenCalledTimes(2);
+    expect(h.client.rest.put).toHaveBeenCalledWith(Routes.applicationGuildCommands(APP_ID, 'g1'), {
+      body: [],
+    });
+    expect(h.client.rest.put).toHaveBeenCalledWith(Routes.applicationGuildCommands(APP_ID, 'g2'), {
+      body: [],
+    });
+
+    await h.runtime.setCommands([]);
     expect(h.client.rest.put).toHaveBeenCalledTimes(2);
   });
 

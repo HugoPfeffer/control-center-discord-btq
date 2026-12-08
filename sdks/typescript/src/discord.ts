@@ -1,7 +1,11 @@
 /**
  * discord.js wiring: gateway connection, guild cache, per-guild command
- * registration. Commands register per guild, never globally; registration
- * happens on ready, on guild join and whenever the command set changes.
+ * registration. Commands register per guild, never globally. Registration
+ * happens when setCommands is called after connect() (bot.ts does this), on
+ * guild join, and whenever the command set changes.
+ *
+ * An unrecoverable gateway close (bad token, bad intents) is reported through
+ * onFatal, so the caller can crash and let the platform restart the bot.
  *
  * With DISCORD_TOKEN=contract-test the gateway is skipped entirely and the
  * runtime reports disconnected, which the contract tests rely on.
@@ -31,14 +35,28 @@ export interface GuildLike {
   iconURL(options: { size: number }): string | null;
 }
 
+/** The shard fields the runtime reads from a discord.js WebSocketShard. */
+export interface ShardLike {
+  readonly status: Status;
+}
+
 /**
  * The slice of discord.js Client that DiscordRuntime uses. The real Client
  * satisfies it structurally; tests substitute a fake.
  */
 export interface DiscordClientLike {
   readonly ws: {
+    /**
+     * Set to Ready once, when the client first becomes ready, and never
+     * changed afterwards. It does not reflect the gateway's current health.
+     */
     readonly status: Status;
     readonly ping: number;
+    /** One entry per shard. Each shard's status changes on every reconnect and close. */
+    readonly shards: {
+      readonly size: number;
+      values(): Iterable<ShardLike>;
+    };
   };
   readonly guilds: {
     readonly cache: {
@@ -80,6 +98,13 @@ function defaultClientFactory(intents: GatewayIntentBits[]): DiscordClientLike {
 }
 
 export type InteractionHandler = (interaction: Interaction) => Promise<void>;
+export type FatalListener = (error: Error) => void;
+
+/** The close code from a discord.js ShardDisconnect event, if the event carries one. */
+function closeCodeOf(event: unknown): number | null {
+  if (typeof event !== 'object' || event === null || !('code' in event)) return null;
+  return typeof event.code === 'number' ? event.code : null;
+}
 
 export class DiscordRuntime {
   private readonly client: DiscordClientLike | null;
@@ -87,10 +112,14 @@ export class DiscordRuntime {
   private readonly applicationId: string;
   private readonly token: string;
   private readonly registered = new Map<string, string>();
+  private readonly fatalListeners: FatalListener[] = [];
   private currentCommands: RESTPostAPIApplicationCommandsJSONBody[] = [];
   /** False until setCommands is first called; nothing is registered before that. */
   private commandsSet = false;
   private ready = false;
+  /** Set by destroy() so the shard closes that follow a deliberate disconnect are not fatal. */
+  private closing = false;
+  private fatalReported = false;
 
   constructor(options: DiscordRuntimeOptions) {
     this.logger = options.logger;
@@ -106,8 +135,19 @@ export class DiscordRuntime {
     return this.client === null;
   }
 
+  /**
+   * True when the client is ready, has at least one shard, and every shard is
+   * Ready. A shard that is reconnecting or disconnected makes this false, even
+   * though ws.status stays Ready after the first ready.
+   */
   get connected(): boolean {
-    return this.client !== null && this.ready && this.client.ws.status === Status.Ready;
+    if (this.client === null || !this.ready) return false;
+    let shards = 0;
+    for (const shard of this.client.ws.shards.values()) {
+      shards += 1;
+      if (shard.status !== Status.Ready) return false;
+    }
+    return shards > 0;
   }
 
   get latencyMs(): number | null {
@@ -133,6 +173,14 @@ export class DiscordRuntime {
     });
   }
 
+  /**
+   * Called once, when the gateway closes with a code that discord.js will not
+   * reconnect from. The listener receives an Error naming the close code.
+   */
+  onFatal(listener: FatalListener): void {
+    this.fatalListeners.push(listener);
+  }
+
   /** Connects and resolves once the client is ready. Resolves at once when offline. */
   async connect(): Promise<void> {
     const client = this.client;
@@ -153,8 +201,8 @@ export class DiscordRuntime {
       this.logger.info('left guild', { guildId: guild.id });
       this.registered.delete(guild.id);
     });
-    client.on(Events.ShardDisconnect, () => {
-      this.logger.warn('gateway disconnected');
+    client.on(Events.ShardDisconnect, (event: unknown, shardId: unknown) => {
+      this.handleUnrecoverableClose(closeCodeOf(event), shardId);
     });
     client.on(Events.ShardResume, () => {
       this.logger.info('gateway resumed');
@@ -168,9 +216,22 @@ export class DiscordRuntime {
     this.logger.info('gateway connected', { guildCount: client.guilds.cache.size });
   }
 
+  private handleUnrecoverableClose(code: number | null, shardId: unknown): void {
+    if (this.closing) {
+      this.logger.info('gateway closed during shutdown', { code, shardId });
+      return;
+    }
+    this.logger.error('gateway closed and will not reconnect', { code, shardId });
+    if (this.fatalReported) return;
+    this.fatalReported = true;
+    const suffix = code === null ? '' : ` (code ${String(code)})`;
+    const error = new Error(`gateway closed and will not reconnect${suffix}`);
+    for (const listener of this.fatalListeners) listener(error);
+  }
+
   /**
    * Sets the command set and registers it in every guild where it differs
-   * from what was last registered there.
+   * from what was last registered there. An empty set clears a guild's commands.
    */
   async setCommands(commands: readonly CommandDefinition[]): Promise<void> {
     this.currentCommands = commands.map((c) => c.toJSON());
@@ -180,9 +241,10 @@ export class DiscordRuntime {
   }
 
   private async registerForGuild(guildId: string): Promise<void> {
-    // Guild events fire during login, before ready and before the bot has set
-    // its commands. Registering then would PUT an empty set and wipe the guild's
-    // commands; connect() and bot.ts's setCommands call cover those guilds later.
+    // Guild joins after ready but before the first setCommands have no command
+    // set to register yet. Registering an empty set there would wipe the
+    // guild's commands, so the guard skips it; the setCommands call that
+    // follows registers the guild.
     if (this.client === null || !this.ready || !this.commandsSet) return;
     const body = this.currentCommands;
     const fingerprint = JSON.stringify(body);
@@ -200,6 +262,7 @@ export class DiscordRuntime {
 
   async destroy(): Promise<void> {
     if (this.client === null) return;
+    this.closing = true;
     this.ready = false;
     await this.client.destroy();
   }

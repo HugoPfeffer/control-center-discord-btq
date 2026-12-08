@@ -20,10 +20,11 @@ import {
   connect,
   dropThrowaway,
   inspectBotSchema,
+  looksLikePlatformDatabase,
   migrationFiles,
   provisionThrowaway,
-  roleFor,
   type SqlClient,
+  type Throwaway,
 } from './database.js';
 import { ProtocolValidators } from './openapi.js';
 import { formatReport, runCheck, SkipCheck, type CheckResult, type Report } from './report.js';
@@ -95,8 +96,8 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
   let target: BotTarget | null = null;
   const port = options.mode === 'docker' ? 8080 : (options.port ?? (await freePort()));
   const repoRoot = findRepoRoot(botDir);
-  const botRole = roleFor(botId);
   let admin: SqlClient | null = null;
+  let throwaway: Throwaway | null = null;
 
   try {
     if (options.mode === 'docker') {
@@ -164,7 +165,16 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
     let databaseUrl: string | null = options.databaseUrl ?? null;
     if (options.postgresAdminUrl !== undefined) {
       admin = connect(options.postgresAdminUrl);
-      const throwaway = await provisionThrowaway(admin, botId, options.postgresAdminUrl);
+      if (await looksLikePlatformDatabase(admin)) {
+        // Nothing is created. The check is failed, not skipped, and the run ends here.
+        results.push(
+          await runCheck('database-schema-and-migrations', (ctx) => {
+            ctx.fail(PLATFORM_DATABASE_REFUSAL);
+          }),
+        );
+        return finish(botId, options.mode, results);
+      }
+      throwaway = await provisionThrowaway(admin, botId, options.postgresAdminUrl);
       databaseUrl = throwaway.databaseUrl;
       log(`provisioned role ${throwaway.role} and schema ${throwaway.schema}`);
     }
@@ -219,17 +229,19 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
     );
     // The bot has exited by now (shutdown check), so its migrations are done.
     const schemaAdmin = admin;
+    const schemaThrowaway = throwaway;
     results.push(
       await runCheck('database-schema-and-migrations', async (ctx) => {
-        if (schemaAdmin === null) {
+        if (schemaAdmin === null || schemaThrowaway === null) {
           throw new SkipCheck('no Postgres to provision in; pass --postgres-admin-url');
         }
         if (start.outcome === 'fail') throw new SkipCheck('bot never became healthy');
-        const inspection = await inspectBotSchema(schemaAdmin, botRole, botRole);
+        const { role, schema } = schemaThrowaway;
+        const inspection = await inspectBotSchema(schemaAdmin, role, schema);
         checkDatabaseSchema(ctx, {
           lastHealth: session.lastHealth,
-          role: botRole,
-          schema: botRole,
+          role,
+          schema,
           inspection,
           files: migrationFiles(botDir),
         });
@@ -248,11 +260,14 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
     }
     if (admin !== null) {
       // A cleanup failure is reported on stderr and never replaces the report.
-      await dropThrowaway(admin, botRole, botRole).catch((err: unknown) => {
-        process.stderr.write(
-          `cleanup: could not drop role and schema ${botRole}: ${errorText(err)}\n`,
-        );
-      });
+      if (throwaway !== null) {
+        const { role, schema } = throwaway;
+        await dropThrowaway(admin, role, schema).catch((err: unknown) => {
+          process.stderr.write(
+            `cleanup: could not drop role ${role} and schema ${schema}: ${errorText(err)}\n`,
+          );
+        });
+      }
       await admin.end().catch((err: unknown) => {
         process.stderr.write(`cleanup: could not close the admin connection: ${errorText(err)}\n`);
       });
@@ -261,6 +276,9 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
 
   return finish(botId, options.mode, results);
 }
+
+const PLATFORM_DATABASE_REFUSAL =
+  'refusing to provision in what looks like the real platform database';
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

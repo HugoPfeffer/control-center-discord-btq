@@ -55,9 +55,22 @@ export function connect(url: string): SqlClient {
   };
 }
 
-/** Same rule as the control plane: bot ids with dashes become underscores. */
+/** Same rule as the control plane: bot ids with dashes become underscores. Production names only; never used for provisioning. */
 export function roleFor(botId: string): string {
   return `bot_${botId.replaceAll('-', '_')}`;
+}
+
+/** Prefix every throwaway role and schema carries. Production names never start with it. */
+const THROWAWAY_PREFIX = 'ct_';
+
+/**
+ * Role and schema name for one contract-test run: `ct_<id>_<8 hex>`. The random
+ * suffix makes each run's names unique, so nothing is ever dropped that this run
+ * did not create. The optional suffix exists so tests can be deterministic.
+ */
+export function throwawayName(botId: string, suffix?: string): string {
+  const hex = suffix ?? randomBytes(4).toString('hex');
+  return `${THROWAWAY_PREFIX}${botId.replaceAll('-', '_')}_${hex}`;
 }
 
 /** Quotes an identifier after checking it; throws before anything reaches SQL. */
@@ -78,8 +91,17 @@ async function roleExists(admin: SqlClient, role: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Removes the schema, then the role and what it owns. Safe when either is already gone. */
+/**
+ * Removes the schema, then the role and what it owns. Safe when either is already gone.
+ * Refuses, before any statement, a role or schema whose name lacks the `ct_` prefix,
+ * so it can never drop a production bot's data.
+ */
 export async function dropThrowaway(admin: SqlClient, role: string, schema: string): Promise<void> {
+  if (!role.startsWith(THROWAWAY_PREFIX) || !schema.startsWith(THROWAWAY_PREFIX)) {
+    throw new Error(
+      `refusing to drop "${role}" / "${schema}": only names starting with "${THROWAWAY_PREFIX}" are throwaway`,
+    );
+  }
   const r = ident(role);
   const s = ident(schema);
   await admin.query(`drop schema if exists ${s} cascade`);
@@ -89,18 +111,33 @@ export async function dropThrowaway(admin: SqlClient, role: string, schema: stri
   }
 }
 
+/**
+ * True when the admin database already holds the platform's own `platform.bots` table.
+ * Check ten refuses to provision there.
+ */
+export async function looksLikePlatformDatabase(admin: SqlClient): Promise<boolean> {
+  const rows = await admin.query(
+    'select table_name from information_schema.tables where table_schema = $1 and table_name = $2',
+    ['platform', 'bots'],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Creates a fresh throwaway role and schema for one run. Issues no drop statements:
+ * names are unique per run, so there is nothing of ours to clear.
+ */
 export async function provisionThrowaway(
   admin: SqlClient,
   botId: string,
   adminUrl: string,
+  suffix?: string,
 ): Promise<Throwaway> {
-  const role = roleFor(botId);
+  const role = throwawayName(botId, suffix);
   const schema = role;
   // Validate every identifier before the first statement.
   const r = ident(role);
   const s = ident(schema);
-
-  await dropThrowaway(admin, role, schema);
 
   const password = randomBytes(18).toString('base64url');
   await admin.query('begin');

@@ -4,7 +4,7 @@
 export interface BotConfig {
   /**
    * Public address of the dashboard, shown by /help.
-   * Leave empty until the dashboard has a public address.
+   * Tick None until the dashboard has a public address.
    * @scope global
    * @default null
    */

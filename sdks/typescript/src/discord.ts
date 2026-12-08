@@ -112,12 +112,13 @@ export class DiscordRuntime {
   private readonly applicationId: string;
   private readonly token: string;
   private readonly registered = new Map<string, string>();
+  private readonly inFlightInteractions = new Set<Promise<void>>();
   private readonly fatalListeners: FatalListener[] = [];
   private currentCommands: RESTPostAPIApplicationCommandsJSONBody[] = [];
   /** False until setCommands is first called; nothing is registered before that. */
   private commandsSet = false;
   private ready = false;
-  /** Set by destroy() so the shard closes that follow a deliberate disconnect are not fatal. */
+  /** Stops new interactions and suppresses fatal disconnects during shutdown. */
   private closing = false;
   private fatalReported = false;
 
@@ -167,9 +168,12 @@ export class DiscordRuntime {
 
   onInteraction(handler: InteractionHandler): void {
     this.client?.on(Events.InteractionCreate, (interaction) => {
-      handler(interaction).catch((err: unknown) => {
+      if (this.closing) return;
+      const work = handler(interaction).catch((err: unknown) => {
         this.logger.error('interaction handler failed', { err });
       });
+      this.inFlightInteractions.add(work);
+      void work.then(() => this.inFlightInteractions.delete(work));
     });
   }
 
@@ -263,6 +267,7 @@ export class DiscordRuntime {
   async destroy(): Promise<void> {
     if (this.client === null) return;
     this.closing = true;
+    await Promise.all(this.inFlightInteractions);
     this.ready = false;
     await this.client.destroy();
   }

@@ -77,7 +77,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - Platform env file created, platform bot and `hello` provisioned with real Discord applications, Caddy serving a publicly trusted certificate for the external IP.
 - Done when: the acceptance checklist passes.
 - On 2026-12-08, the [main deployment](https://github.com/HugoPfeffer/control-center-discord-btq/actions/runs/48129781375) published and deployed `f5aded9`. Public HTTPS returned that SHA and status `ok`. The VM reported a healthy platform bot, running Caddy, control plane and Postgres, and the completed dashboard container. The release directory had no Git checkout. The [infrastructure run](https://github.com/HugoPfeffer/control-center-discord-btq/actions/runs/48129781325) reported an empty plan and verified the VM.
-- The next live check is `/hello` from the separate hello application. Its [deployment settings](13-deploy-pipeline.md#build-and-publish) are optional. The public dashboard returned HTTP 200, its signed-out account endpoint returned 401, and login redirected to Discord with the expected HTTPS callback. The live control plane reported no alert webhook on this check. Configure `ALERT_WEBHOOK_URL` before the production crash and rollback exercises.
+- The operator confirmed the hello bot works. On release `85f8bda`, both bots registered commands, reported healthy Discord connections and had zero container restarts. The [deployment rerun](https://github.com/HugoPfeffer/control-center-discord-btq/actions/runs/48136555615/attempts/3) timed out during hello’s initial configuration fetch. A later read-only run of the installed smoke test passed for both bots. The public dashboard returned HTTP 200, its signed-out account endpoint returned 401, and login redirected to Discord with the expected HTTPS callback. The live control plane reported no alert webhook on this check. Configure `ALERT_WEBHOOK_URL` before the production crash and rollback exercises.
 
 Suggested order is M0, then M6 and M1 in parallel, then M2, M3, M4, M5, M7, M8. M4 can be done any time after M1. M5 can start after M1 and finish after M3. M7 needs M2 for the smoke endpoints and M6 for the VM.
 
@@ -91,8 +91,8 @@ Suggested order is M0, then M6 and M1 in parallel, then M2, M3, M4, M5, M7, M8. 
 - [ ] Logs page tails `hello` live.
 - [ ] Changing `greeting` for one guild in the dashboard changes `/hello` output in that guild and not another, without a restart, within 5 seconds.
 - [ ] Killing `hello` with `docker kill` produces a Discord alert with logs attached and the bot returns on its own.
-- [ ] `docker compose ps` on the VM shows every service from a single `compose.yaml`, and no git checkout exists on the VM.
-- [x] CI is green on `main` and includes the contract tests for both bots.
+- [x] `docker compose ps` on the VM shows every service from a single `compose.yaml`, and no git checkout exists on the VM.
+- [ ] CI is green on `main` and includes the contract tests for both bots. Both contract suites passed on `85f8bda`. The latest rerun failed the deployment smoke check.
 - [ ] Every GCP resource the platform uses is in Terraform state; `terraform plan` on `infra/main` is empty.
 - [x] A push to `main` deploys to the VM with no manual step, and the run's external `/healthz` check passes.
 - [ ] A deliberate commit that makes `/healthz` return `degraded` is rolled back automatically, the previous version is live within 3 minutes, and Discord receives the failure alert with the smoke output.

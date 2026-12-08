@@ -12,6 +12,12 @@ export type { Sql };
 
 const MIGRATION_FILE = /^\d{4}_[a-z0-9_-]+\.sql$/;
 
+/** The Node system error code (ENOENT, EACCES, ...) of a thrown value, if it has one. */
+function errorCode(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
+  return typeof err.code === 'string' ? err.code : undefined;
+}
+
 export class Database {
   constructor(
     readonly sql: Sql,
@@ -43,9 +49,14 @@ export class Database {
     let entries: string[];
     try {
       entries = await readdir(dir);
-    } catch {
-      this.logger.info('no migrations folder, skipping', { dir });
-      return [];
+    } catch (err) {
+      // Only a missing folder means "no migrations". Anything else, such as
+      // EACCES or ENOTDIR, must stop the bot: it must not run on an unknown schema.
+      if (errorCode(err) === 'ENOENT') {
+        this.logger.info('no migrations folder, skipping', { dir });
+        return [];
+      }
+      throw err;
     }
     const files = entries.filter((f) => MIGRATION_FILE.test(f)).sort();
     await this.sql`

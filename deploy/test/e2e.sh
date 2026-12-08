@@ -22,6 +22,8 @@ cleanup() {
   docker compose logs --no-color --tail=40 control-plane || true
   echo "--- hello logs (tail)"
   docker compose logs --no-color --tail=20 hello || true
+  echo "--- platform-bot logs (tail)"
+  docker compose logs --no-color --tail=20 platform-bot || true
   echo "--- dashboard logs (tail)"
   docker compose logs --no-color --tail=20 dashboard || true
   echo "--- caddy logs (tail)"
@@ -55,6 +57,8 @@ LOG_LEVEL=debug
 ENV
 # hello.env must exist before compose can create the container; provision fills it in.
 : > "$ENV_DIR/hello.env"
+# compose validates every env_file, so platform-bot.env must exist too; provision fills it in.
+: > "$ENV_DIR/platform-bot.env"
 
 echo "=== build and start postgres + control plane"
 docker compose build --quiet
@@ -116,6 +120,21 @@ wait_for 60 "hello running after start" bash -c "api '$API/api/v1/bots/hello' | 
 
 echo "=== smoke endpoint"
 curl -fsS "$API/internal/smoke" | grep -q '"id":"hello"' || fail "/internal/smoke"
+
+echo "=== platform-bot"
+docker compose run --rm control-plane provision platform-bot
+grep -q '^PLATFORM_BOT_TOKEN=[0-9a-f]\{64\}$' "$ENV_DIR/platform-bot.env" || fail "provision did not write PLATFORM_BOT_TOKEN for platform-bot"
+grep -q '^DATABASE_URL=postgres://bot_platform_bot:' "$ENV_DIR/platform-bot.env" || fail "provision did not write DATABASE_URL for platform-bot"
+sed -i 's/^DISCORD_TOKEN=.*/DISCORD_TOKEN=contract-test/; s/^DISCORD_APPLICATION_ID=.*/DISCORD_APPLICATION_ID=000000000000000000/' "$ENV_DIR/platform-bot.env"
+grep -q '^DISCORD_TOKEN=contract-test$' "$ENV_DIR/platform-bot.env" || fail "could not set DISCORD_TOKEN in platform-bot.env"
+docker compose up -d platform-bot
+wait_for 60 "platform-bot discovered as running with its manifest" bash -c \
+  "api '$API/api/v1/bots/platform-bot' | grep -q '\"state\":\"running\"' && api '$API/api/v1/bots/platform-bot' | grep -q '\"name\":\"Control Center\"'"
+# Global config: versions are per bot, so this does not touch hello's configuration or versions.
+api -X PUT -H 'content-type: application/json' -d '{"dashboardUrl":"https://cc.example.test"}' "$API/api/v1/bots/platform-bot/config/global" | grep -q '"version":1' || fail "PUT platform-bot global config"
+wait_for 30 "platform-bot applied version 1" bash -c "api '$API/api/v1/bots/platform-bot/config' | grep -q '\"appliedVersion\":1'"
+# An address that is not a URI is rejected before anything changes.
+api -o /dev/null -w '%{http_code}' -X PUT -H 'content-type: application/json' -d '{"dashboardUrl":"not a url"}' "$API/api/v1/bots/platform-bot/config/global" | grep -q 400 || fail "invalid dashboardUrl should be 400"
 
 echo "=== dashboard through caddy"
 wait_for 30 "caddy serving the dashboard" curl -fsS "$WEB/"

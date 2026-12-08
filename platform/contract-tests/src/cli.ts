@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 /**
- * contract-test <bots/id> [--local] [--image TAG] [--database-url URL] [--no-build] [--port N]
+ * contract-test <bots/id> [--local] [--image TAG] [--postgres-admin-url URL | --database-url URL] [--no-build] [--port N]
  *
  * Default mode builds the bot image and runs the checks against the container.
  * --local runs the built TypeScript bot as a child process instead (no Docker,
- * non-root check skipped). Exits 1 on any failed check.
+ * non-root check skipped). --postgres-admin-url (or CONTRACT_TEST_POSTGRES_ADMIN_URL)
+ * lets check 10 provision a throwaway role and schema. Exits 1 on any failed check.
  */
 import { formatReport, runContractTests, type RunOptions } from './runner.js';
 
 function usage(): never {
   process.stderr.write(
-    'usage: contract-test <bots/<id>> [--local] [--image TAG] [--database-url URL] [--no-build] [--port N]\n',
+    'usage: contract-test <bots/<id>> [--local] [--image TAG] [--postgres-admin-url URL | --database-url URL] [--no-build] [--port N]\n',
   );
   process.exit(2);
 }
@@ -30,6 +31,9 @@ for (let i = 0; i < args.length; i += 1) {
     case '--database-url':
       options.databaseUrl = args[++i] ?? usage();
       break;
+    case '--postgres-admin-url':
+      options.postgresAdminUrl = args[++i] ?? usage();
+      break;
     case '--no-build':
       options.noBuild = true;
       break;
@@ -46,6 +50,10 @@ for (let i = 0; i < args.length; i += 1) {
   }
 }
 if (botDir === undefined) usage();
+const envAdminUrl = process.env['CONTRACT_TEST_POSTGRES_ADMIN_URL'];
+if (options.postgresAdminUrl === undefined && envAdminUrl !== undefined && envAdminUrl !== '') {
+  options.postgresAdminUrl = envAdminUrl;
+}
 
 runContractTests({ botDir, ...options }).then(
   (report) => {

@@ -1,5 +1,5 @@
 /**
- * Bot contract test suite. See docs/02-bot-contract.md section 5 for the nine checks.
+ * Bot contract test suite. See docs/02-bot-contract.md section 5 for the ten checks.
  * Run with `pnpm contract-test bots/<id>`; this module is the programmatic entry.
  */
 export const CONTRACT_VERSION = '1';
@@ -14,6 +14,7 @@ export const CHECKS = [
   'graceful-shutdown',
   'log-lines-json-no-secrets',
   'image-non-root-and-folder-shape',
+  'database-schema-and-migrations',
 ] as const;
 
 export { runContractTests, findRepoRoot, formatReport } from './runner.js';

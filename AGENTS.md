@@ -62,7 +62,7 @@ pnpm typecheck               # tsc --noEmit in every package; run pnpm build fir
 pnpm test                    # vitest run across all packages
 pnpm test:watch
 pnpm build                   # tsc per package into dist/
-pnpm contract-test bots/<id> # builds the image, runs the nine checks; add --local without Docker
+pnpm contract-test bots/<id> # builds the image, runs the ten checks; add --local without Docker (the database check then skips)
 pnpm generate                # regenerate protocol types and every bot's config type
 pnpm generate:check          # same, then fail if anything changed (CI runs this)
 deploy/test/e2e.sh           # compose up from source, provision hello, drive the API and Caddy; needs Docker

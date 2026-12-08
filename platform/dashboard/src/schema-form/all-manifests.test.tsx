@@ -97,7 +97,10 @@ describe('every bot config schema renders', () => {
         for (const textarea of container.querySelectorAll('textarea')) {
           expect(textarea).toHaveAttribute('data-widget', 'textarea');
         }
-        expect(container.innerHTML).toMatchSnapshot(`${target.id}-${variant}`);
+        // React's useId prefix is a counter shared by every render in the file, so it shifts when
+        // a bot is added. Normalize it: the snapshot is about the markup, not the counter.
+        const markup = container.innerHTML.replace(/_r_[0-9a-z]+_/g, '_r_');
+        expect(markup).toMatchSnapshot(`${target.id}-${variant}`);
       });
     }
   }

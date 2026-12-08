@@ -24,6 +24,7 @@
     "@platform/protocol": "workspace:*",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
+    "postgres": "^4.2.0",
     "yaml": "^2.9.1"
   }
 }

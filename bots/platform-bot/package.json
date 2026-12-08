@@ -1,0 +1,22 @@
+{
+  "name": "@platform/bot-platform-bot",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The platform's own bot: /help points operators and members at the dashboard.",
+  "type": "module",
+  "files": [
+    "dist",
+    "bot.manifest.json",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "generate": "platform-sdk generate-config bot.manifest.json src/config.generated.ts",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@platform/sdk": "workspace:*"
+  }
+}

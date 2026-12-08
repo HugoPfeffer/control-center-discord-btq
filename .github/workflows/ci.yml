@@ -17,6 +17,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: sdk-test-admin # trufflehog:ignore
+          POSTGRES_DB: platform
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d platform" --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,7 +41,10 @@ jobs:
       - run: pnpm format:check
       - run: pnpm build # bots typecheck against the SDK's emitted declarations
       - run: pnpm typecheck
-      - run: pnpm test
+      - name: Unit tests (SDK integration tests use the Postgres service)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:sdk-test-admin@127.0.0.1:5432/platform # trufflehog:ignore
+        run: pnpm test
       - name: Generated files are current (protocol types, bot config types)
         run: pnpm generate:check
 
@@ -41,6 +54,16 @@ jobs:
     needs: check
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: contract-test-admin # trufflehog:ignore
+          POSTGRES_DB: platform
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d platform" --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +74,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build each bot image and run the nine contract checks against it
+      - name: Build each bot image and run the ten contract checks against it
+        env:
+          CONTRACT_TEST_POSTGRES_ADMIN_URL: postgres://postgres:contract-test-admin@127.0.0.1:5432/platform # trufflehog:ignore
         run: |
           set -euo pipefail
           found=0

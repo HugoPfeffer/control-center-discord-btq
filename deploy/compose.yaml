@@ -71,6 +71,22 @@ services:
     networks: [platform]
 
   # ---- bots: one block per bot, appended by `pnpm new-bot` ----------------
+  platform-bot:
+    image: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/platform-bot:${TAG:-main}
+    restart: unless-stopped
+    labels:
+      platform.bot.id: platform-bot
+    env_file: ./env/platform-bot.env
+    environment:
+      BOT_ID: platform-bot
+      PLATFORM_URL: http://control-plane:8080
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
+    networks: [platform]
+
   hello:
     image: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/hello:${TAG:-main}
     restart: unless-stopped

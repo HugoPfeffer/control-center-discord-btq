@@ -1,6 +1,6 @@
 # What the VM runs. Deployed by ci.yml; the VM never builds anything.
 # Images: ${IMAGE_PREFIX}/<name>:${TAG}, both from the .env next to this file.
-# Caddy and the dashboard are here now. TLS with a real domain is M7.
+# SITE_ADDRESS is the public hostname for production TLS.
 
 name: platform
 
@@ -76,7 +76,9 @@ services:
     restart: unless-stopped
     labels:
       platform.bot.id: platform-bot
-    env_file: ./env/platform-bot.env
+    env_file:
+      - path: ./env/platform-bot.env
+        required: false
     environment:
       BOT_ID: platform-bot
       PLATFORM_URL: http://control-plane:8080
@@ -92,7 +94,9 @@ services:
     restart: unless-stopped
     labels:
       platform.bot.id: hello
-    env_file: ./env/hello.env
+    env_file:
+      - path: ./env/hello.env
+        required: false
     environment:
       BOT_ID: hello
       PLATFORM_URL: http://control-plane:8080

@@ -53,7 +53,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - `tools/new-bot`: copies the template, substitutes the id, appends the compose block, adds the workspace entry.
 - Skills and playbooks from [11-coding-assistants.md](11-coding-assistants.md).
 - Done when: `pnpm new-bot demo` followed by `docker compose -f compose.yaml -f compose.dev.yaml up -d --build demo` locally yields a bot that appears in the dashboard with no other edits. Then delete `demo`.
-- Implementation: the TypeScript template, generator and [authoring playbooks](playbooks/README.md) are available. CI generates a disposable bot for the image contract tests and the Compose end-to-end flow. The latter checks discovery in the dashboard before provisioning and delivery of a config edit after provisioning.
+- Merged in PR #7. The TypeScript template, generator and [authoring playbooks](playbooks/README.md) are available. CI generates a disposable bot for the image contract tests and the Compose end-to-end flow. The latter checks discovery in the dashboard before provisioning and delivery of a config edit after provisioning.
 
 ### M6. Infrastructure as code
 
@@ -62,7 +62,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - `.claude/rules/infra.md` and `infra/README.md` with the bring-up procedure.
 - Needs `gcloud` and `terraform` locally for the one-time bootstrap only. Does not need Docker. Independent of M1 to M5, so it can start now.
 - Done when: `infra.yml` apply and verify are green, the VM exists with Docker active and an empty `/opt/platform`, and the decision log records OD-01, OD-02 and OD-05 as decided or explicitly defaulted.
-- Status 2026-12-07: both modules, `infra.yml`, `.tflint.hcl`, the infra rule and `infra/README.md` are written; fmt, validate and tflint pass locally. Bootstrap applied and state migrated 2026-12-07, GitHub variables set, first `infra/main` pull request open. Remaining: Hugo adds himself as required reviewer on the `production` environment, merges and approves. The domain (OD-05) is no longer required for M6; it is required before M7.
+- M6 infrastructure has been applied and verified. The VM and Docker are ready. DNS (OD-05) is deferred until the first live deploy.
 
 ### M7. Deploy pipeline
 
@@ -70,6 +70,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - Control plane gains `GET /healthz` (public, via Caddy) and `GET /internal/smoke` (loopback only), and publishes `127.0.0.1:8080`.
 - `ci.yml` gains `images` (build and contract test on every push), `publish` and `deploy` (main only) per [13-deploy-pipeline.md](13-deploy-pipeline.md).
 - Done when: a push to `main` reaches the VM with the platform services up and `/healthz` green from the runner, and a deliberate commit that breaks `/healthz` is rolled back automatically with an alert in Discord.
+- The release workflow and disposable rollback test are implemented. Live HTTPS, rollback and Discord alert acceptance remain pending DNS, public images and VM secrets.
 
 ### M8. Production bring-up and acceptance
 

@@ -60,6 +60,17 @@ describe('control plane http', () => {
     expect(outside.statusCode).toBe(404);
   });
 
+  it('waits for a health sample from the current container during deploy smoke', async () => {
+    const h = await harness();
+    ({ app } = await appFor(h));
+    const url = '/internal/smoke';
+    const sample = { botId: 'hello', status: 'ok' as const, configVersion: 0, payload: {} };
+    await h.store.insertHealth({ ...sample, checkedAt: new Date(0) });
+    expect((await app.inject({ url })).json()).toMatchObject({ bots: [{ health: null }] });
+    await h.store.insertHealth({ ...sample, checkedAt: new Date() });
+    expect((await app.inject({ url })).json()).toMatchObject({ bots: [{ health: 'ok' }] });
+  });
+
   it('serves the bot-facing config endpoint only to the bot holding the token', async () => {
     const h = await harness();
     ({ app } = await appFor(h));

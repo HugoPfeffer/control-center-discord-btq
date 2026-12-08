@@ -1,0 +1,66 @@
+"""Verify one release from the VM. curl --resolve retains the real TLS hostname."""
+
+import json
+import subprocess
+import sys
+import time
+
+
+def fetch(url, deadline, resolve=None):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise ValueError("smoke deadline reached")
+    args = ["curl", "-fsS", "--noproxy", "*", "--max-time", str(min(4, remaining))]
+    if resolve:
+        args.extend(["--resolve", resolve])
+    result = subprocess.run([*args, url], capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError(f"{url}: curl exit {result.returncode}")
+    return json.loads(result.stdout)
+
+
+def healthy(body, tag, endpoint):
+    if body.get("status") != "ok" or body.get("version") != tag:
+        raise ValueError(f"{endpoint}: status={body.get('status')} version={body.get('version')}")
+
+
+def check(tag, domain, expected, declared, deadline):
+    base = "http://127.0.0.1:8080"
+    healthy(fetch(base + "/healthz", deadline), tag, "control plane")
+    report = fetch(base + "/internal/smoke", deadline)
+    if report["version"] != tag:
+        raise ValueError("internal smoke returned a different release")
+    bots = {bot["id"]: bot for bot in report["bots"]}
+    for bot_id in sorted(expected):
+        bot = bots.get(bot_id)
+        if not bot:
+            raise ValueError(f"{bot_id}: missing from discovery")
+        if (bot["state"] != "running" or bot["containerState"] != "running"
+                or bot["health"] not in ("ok", "degraded")):
+            raise ValueError(f"{bot_id}: state={bot['state']} container={bot['containerState']} health={bot['health']}")
+    for bot_id in bots.keys() - expected:
+        # Removed bots retain database rows. A live container or a declared bot
+        # with an existing row must still be accounted for.
+        if bot_id in declared or bots[bot_id]["containerState"] is not None:
+            raise ValueError(f"{bot_id}: discovered but absent from configured services")
+    healthy(fetch(f"https://{domain}/healthz", deadline, f"{domain}:443:127.0.0.1"), tag, "Caddy")
+
+
+def main():
+    tag, domain, timeout, selected, declared = sys.argv[1:]
+    deadline = time.monotonic() + int(timeout)
+    reason = "no response"
+    while time.monotonic() < deadline:
+        try:
+            check(tag, domain, set(selected.split()), set(declared.split()), deadline)
+            print(f"Smoke passed for {tag}")
+            return 0
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            reason = str(error)
+        time.sleep(max(0, min(2, deadline - time.monotonic())))
+    print(f"Smoke failed for {tag}: {reason}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

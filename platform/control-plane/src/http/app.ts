@@ -92,11 +92,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     for (const rt of supervisor.list()) {
       const health = await store.latestHealth(rt.id);
       const delivery = await store.getDelivery(rt.id);
+      const containerStarted = rt.container?.startedAt;
       bots.push({
         id: rt.id,
         state: rt.row ? rt.row.state : 'unprovisioned',
         containerState: rt.container?.state ?? null,
-        health: health?.status ?? null,
+        health:
+          health && containerStarted && health.checkedAt >= containerStarted ? health.status : null,
         appliedConfigVersion: delivery?.appliedVersion ?? null,
       });
     }

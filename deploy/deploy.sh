@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Called over IAP with the release bundle alongside this script.
+set -euo pipefail
+umask 077
+root=${PLATFORM_ROOT:-/opt/platform}
+source_dir=$(cd "$(dirname "$0")" && pwd)
+tag=${1:-}
+[[ "$tag" =~ ^[0-9a-f]{40}$ && ( $# == 1 || $# == 3 ) ]] || {
+  echo "Usage: deploy.sh <commit-sha> [image-prefix domain]" >&2; exit 2;
+}
+mkdir -p "$root/releases" "$root/env"
+exec 9>"$root/.deploy.lock"
+flock -x 9
+
+# Stage complete release-specific bind mounts and Compose definitions before changing services.
+release="$root/releases/$tag"
+if [[ ! -d "$release" ]]; then
+  [[ $# == 3 ]] || { echo "Release $tag has not been staged" >&2; exit 1; }
+  [[ "$2" =~ ^[a-z0-9][a-z0-9./:-]+$ && "$3" =~ ^[a-z0-9][a-z0-9.-]*[a-z0-9]$ ]] || {
+    echo "Invalid image prefix or TLS hostname" >&2; exit 2;
+  }
+  stage=$(mktemp -d "$root/releases/.stage.XXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -a "$source_dir"/{compose.yaml,Caddyfile,deploy.sh,smoke.py,env.example,postgres} "$stage/"
+  ln -s ../../env "$stage/env"
+  printf 'IMAGE_PREFIX=%s\nTAG=%s\nSITE_ADDRESS=%s\n' "$2" "$tag" "$3" > "$stage/.env"
+  mv -T "$stage" "$release"
+elif [[ $# == 3 ]]; then
+  # A staged SHA always names the same set of public settings.
+  grep -Fxq "IMAGE_PREFIX=$2" "$release/.env" && grep -Fxq "SITE_ADDRESS=$3" "$release/.env" || {
+    echo "Staged settings differ for $tag. Deploy a new commit for new settings." >&2; exit 1;
+  }
+fi
+for file in platform.env postgres_password; do
+  [[ -s "$root/env/$file" ]] || {
+    echo "Prepare $root/env/$file using $release/env.example before retrying." >&2; exit 1;
+  }
+done
+
+# Compose loads the release's .env and anchors mounts to that release. Secrets
+# and project-named volumes are shared across versions.
+compose() (
+  cd "$root/releases/$1"
+  shift
+  unset TAG IMAGE_PREFIX SITE_ADDRESS COMPOSE_FILE COMPOSE_PROJECT_NAME
+  docker compose --env-file .env -f compose.yaml "$@"
+)
+
+select_services() {
+  local services service
+  services=$(compose "$1" config --no-env-resolution --services) || return 1
+  selected=()
+  bots=()
+  declared=()
+  while IFS= read -r service; do
+    case "$service" in
+      postgres|control-plane|dashboard|caddy) selected+=("$service");;
+      *) declared+=("$service")
+         if [[ -f "$root/env/$service.env" ]]; then
+           selected+=("$service")
+           bots+=("$service")
+         fi;;
+    esac
+  done <<< "$services"
+}
+
+smoke() {
+  local domain
+  domain=$(sed -n 's/^SITE_ADDRESS=//p' "$root/releases/$1/.env")
+  python3 "$root/releases/$1/smoke.py" "$1" "$domain" "${SMOKE_TIMEOUT_SECONDS:-120}" "${bots[*]}" "${declared[*]}"
+}
+
+activate() {
+  select_services "$1" || return 1
+  compose "$1" up -d --no-build --pull never --remove-orphans "${selected[@]}" || return 1
+  smoke "$1"
+}
+
+notify() {
+  # Read only the webhook setting. Never source the secrets file or log the URL.
+  python3 - "$root/env/platform.env" "$1" "${2:-}" <<'PY' || echo "Deploy alert delivery failed" >&2
+import json, sys, urllib.request
+from pathlib import Path
+env, message, details = sys.argv[1:]
+for line in Path(env).read_text().splitlines():
+    key, _, value = line.partition("=")
+    if key.strip() == "ALERT_WEBHOOK_URL":
+        url = value.strip().strip("\"'")
+        if url:
+            body = {"content": (message + "\n" + details)[:1950], "allowed_mentions": {"parse": []}}
+            try:
+                request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "User-Agent": "Control-Center-Deploy"})
+                with urllib.request.urlopen(request, timeout=5):
+                    pass
+            except OSError:
+                sys.exit(1)
+        break
+PY
+}
+
+previous=''
+if [[ -L "$root/current" ]]; then previous=$(basename "$(readlink "$root/current")"); fi
+if [[ -f "$root/.deploying" ]]; then
+  interrupted=$(cat "$root/.deploying")
+  echo "Reconciling interrupted release $interrupted"
+  if [[ -n "$previous" ]]; then
+    activate "$previous" || { notify "Recovery of $previous failed"; exit 1; }
+  else
+    compose "$interrupted" stop
+  fi
+  rm -f "$root/.deploying"
+fi
+select_services "$tag"
+if [[ "$previous" == "$tag" ]]; then
+  if smoke "$tag"; then exit 0; fi
+  notify "Health check failed for the current release $tag"
+  exit 1
+fi
+if ! compose "$tag" pull "${selected[@]}"; then
+  notify "Deploy $tag failed during image pull"
+  exit 1
+fi
+
+# Keep current pointing to the last healthy release until the candidate passes.
+printf '%s\n' "$tag" > "$root/.deploying.new"
+mv -T "$root/.deploying.new" "$root/.deploying"
+report=$(mktemp "$root/.smoke.XXXXXX")
+if activate "$tag" > "$report" 2>&1; then
+  cat "$report"
+  if [[ -n "$previous" ]]; then
+    printf '%s\n' "$previous" > "$root/.previous-tag.new"
+    mv -T "$root/.previous-tag.new" "$root/.previous-tag"
+  fi
+  ln -sfn "releases/$tag" "$root/.current.new"
+  mv -Tf "$root/.current.new" "$root/current"
+  rm -f "$root/.deploying" "$report"
+  notify "Deploy OK $tag"
+  exit 0
+fi
+cat "$report" >&2
+# Smoke diagnostics contain only public versions, ids and states. Compose error
+# messages may refer to env files, so keep their raw output on the VM.
+details=$(grep '^Smoke failed for ' "$report" | tail -1 || true)
+rm -f "$report"
+if [[ -n "$previous" ]]; then
+  if activate "$previous"; then
+    rm -f "$root/.deploying"
+    notify "Deploy FAILED $tag, rolled back to $previous" "$details"
+  else
+    notify "Deploy FAILED $tag; rollback to $previous also failed" "$details"
+  fi
+else
+  compose "$tag" stop && rm -f "$root/.deploying"
+  notify "First deploy FAILED $tag, no previous release" "$details"
+fi
+exit 1

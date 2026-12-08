@@ -89,6 +89,27 @@ wait_for 60 "hello discovered as running with a manifest" bash -c \
 wait_for 60 "hello health recorded" bash -c "api '$API/api/v1/bots/hello' | grep -q '\"health\":{\"status\":\"degraded\"'"
 echo "bot view: $(api "$API/api/v1/bots/hello")"
 
+if [[ -n "${GENERATED_BOT_ID:-}" ]]; then
+  echo "=== discover a freshly generated bot through the dashboard API"
+  docker compose up -d --build "$GENERATED_BOT_ID"
+  generated_status() {
+    api "$WEB/api/v1/bots/$GENERATED_BOT_ID" | grep -Fq "\"state\":\"$1\""
+  }
+  wait_for 60 "unprovisioned starter visible through Caddy" generated_status unprovisioned
+  docker compose run --rm control-plane provision "$GENERATED_BOT_ID"
+  docker compose up -d --force-recreate --no-deps "$GENERATED_BOT_ID"
+  generated_manifest() {
+    api "$WEB/api/v1/bots/$GENERATED_BOT_ID" | grep -q '"intents":\["Guilds"\]'
+  }
+  wait_for 60 "provisioned starter serving its manifest" generated_manifest
+  api -X PUT -H 'content-type: application/json' -d '{"greeting":"Howdy"}' \
+    "$WEB/api/v1/bots/$GENERATED_BOT_ID/config/global" | grep -q '"version":1' || fail "starter config write"
+  generated_applied() {
+    api "$WEB/api/v1/bots/$GENERATED_BOT_ID/config" | grep -q '"appliedVersion":1'
+  }
+  wait_for 30 "starter applied its dashboard config" generated_applied
+fi
+
 echo "=== config push reaches the bot"
 api -X PUT -H 'content-type: application/json' -d '{"greeting":"Howdy"}' "$API/api/v1/bots/hello/config/global" | grep -q '"version":1' || fail "PUT global config"
 wait_for 30 "bot applied version 1" bash -c "api '$API/api/v1/bots/hello/config' | grep -q '\"appliedVersion\":1'"

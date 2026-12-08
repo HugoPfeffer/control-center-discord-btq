@@ -1,0 +1,22 @@
+{
+  "name": "@platform/template-typescript",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A Discord bot with a configurable /hello command.",
+  "type": "module",
+  "files": [
+    "dist",
+    "bot.manifest.json",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "generate": "platform-sdk generate-config bot.manifest.json src/config.generated.ts",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@platform/sdk": "workspace:*"
+  }
+}

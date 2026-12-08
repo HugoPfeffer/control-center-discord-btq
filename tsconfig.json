@@ -5,6 +5,7 @@
     { "path": "platform/contract-tests" },
     { "path": "sdks/typescript" },
     { "path": "tools/new-bot" },
+    { "path": "templates/bot-typescript" },
     { "path": "bots/hello" },
     { "path": "bots/platform-bot" }
   ]

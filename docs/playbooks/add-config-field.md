@@ -1,0 +1,5 @@
+# Add a config field
+
+1. Read the bot’s `AGENTS.md` and [configuration model](../03-config-model.md). Add the property to `bot.manifest.json` under `configSchema.properties`. Set its type, default and `x-scope` (`global` or `guild`). Describe it for the operator and use `x-ui` for widget, order, group or help when useful. Set `capabilities.guildOverrides` if this introduces a guild-scoped field.
+2. Run `pnpm --filter @platform/bot-<id> generate` with the actual package name. Read the field through `ctx.config.forGuild(guildId)`. When slash-command choices depend on a global field, derive them inside `commands(config)`. The SDK re-evaluates command definitions on updates. Use `onConfigChange` for additional bot-specific work.
+3. Test the default, a live edit, and inheritance for a guild-scoped field. Update the README and the bot-specific invariants. Run `pnpm exec vitest run platform/dashboard/src/schema-form/all-manifests.test.tsx -u` and review the snapshot diff. Run `pnpm generate:check` and `pnpm contract-test bots/<id>`.

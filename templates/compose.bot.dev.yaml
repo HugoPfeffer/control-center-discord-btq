@@ -1,0 +1,11 @@
+'starter-id':
+  build:
+    context: ..
+    dockerfile: bots/starter-id/Dockerfile
+  image: platform/starter-id:dev
+  env_file: !override
+    - path: ./env/starter-id.env
+      required: false
+  volumes:
+    - ./dev-bot.mjs:/opt/dev-bot.mjs:ro
+  command: ['node', '--import', '/opt/dev-bot.mjs', 'dist/index.js']

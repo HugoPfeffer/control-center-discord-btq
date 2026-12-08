@@ -122,7 +122,7 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
       log(`building ${botId} and its dependencies`);
       const build = await run(
         'pnpm',
-        ['--filter', `./${relativeTo(repoRoot, botDir)}...`, 'build'],
+        ['--filter', `{./${relativeTo(repoRoot, botDir)}}...`, 'build'],
         repoRoot,
       );
       if (build.code !== 0)

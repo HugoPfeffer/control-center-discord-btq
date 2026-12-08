@@ -6,6 +6,7 @@ export default defineConfig({
       'platform/*/vitest.config.ts',
       'sdks/typescript',
       'tools/new-bot',
+      'templates/bot-typescript',
       'bots/*/vitest.config.ts',
     ],
     coverage: {

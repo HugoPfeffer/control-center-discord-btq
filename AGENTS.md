@@ -69,12 +69,14 @@ deploy/test/e2e.sh           # compose up from source, provision hello, drive th
 pnpm dev:stack               # control plane + hello + demo bot on :8080, no Docker; open /dev/login
 pnpm --filter @platform/dashboard dev   # Vite on :5173 proxying to the dev stack
 pnpm --filter @platform/dashboard e2e   # Playwright browser flow against the dev stack (CI runs it)
-pnpm new-bot <id>            # arrives in M5; exits 1 with a pointer until then
+pnpm new-bot <id>            # create a TypeScript bot and wire it into Compose
 pre-commit install           # TruffleHog on staged changes (needs pre-commit from pip or your distro)
 terraform fmt -recursive infra
 terraform -chdir=infra/main init -backend=false && terraform -chdir=infra/main validate
 tflint --config "$PWD/.tflint.hcl" --chdir infra/main
 ```
+
+See the [bot development playbooks](docs/playbooks/README.md) for scaffolding, configuration fields, commands, migrations and protocol changes.
 
 Workspace packages: `platform/protocol` (files only), `platform/control-plane`, `platform/dashboard` (React + Vite; its README is the UI spec), `platform/contract-tests`, `sdks/typescript`, `tools/new-bot`, `bots/*`. Each code package has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.
 

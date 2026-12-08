@@ -77,7 +77,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - Platform env file created, platform bot and `hello` provisioned with real Discord applications, Caddy serving a publicly trusted certificate for the external IP.
 - Done when: the acceptance checklist passes.
 - On 2026-12-08, the [main deployment](https://github.com/HugoPfeffer/control-center-discord-btq/actions/runs/48129781375) published and deployed `f5aded9`. Public HTTPS returned that SHA and status `ok`. The VM reported a healthy platform bot, running Caddy, control plane and Postgres, and the completed dashboard container. The release directory had no Git checkout. The [infrastructure run](https://github.com/HugoPfeffer/control-center-discord-btq/actions/runs/48129781325) reported an empty plan and verified the VM.
-- The next live check is `/hello` from the separate hello application. Its [deployment settings](13-deploy-pipeline.md#build-and-publish) are optional. The remaining dashboard, crash-alert and rollback items require production observations.
+- The next live check is `/hello` from the separate hello application. Its [deployment settings](13-deploy-pipeline.md#build-and-publish) are optional. The public dashboard returned HTTP 200, its signed-out account endpoint returned 401, and login redirected to Discord with the expected HTTPS callback. The live control plane reported no alert webhook on this check. Configure `ALERT_WEBHOOK_URL` before the production crash and rollback exercises.
 
 Suggested order is M0, then M6 and M1 in parallel, then M2, M3, M4, M5, M7, M8. M4 can be done any time after M1. M5 can start after M1 and finish after M3. M7 needs M2 for the smoke endpoints and M6 for the VM.
 

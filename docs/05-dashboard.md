@@ -26,9 +26,9 @@ There is no page for adding a bot. Bots are added through the repository and com
 
 ## Form rendering
 
-The form is generated from JSON Schema with the `x-ui` hints described in [03-config-model.md](03-config-model.md). Candidate libraries are evaluated in stage 1 milestone 3; the requirement is support for arrays of objects, custom widgets and 2020-12 schemas. Whatever is chosen, the dashboard must never contain bot-specific code. The contract test for the dashboard is a snapshot test that renders every bot's schema in the repository and fails if any field falls back to a raw JSON editor.
+The form is generated from JSON Schema with the `x-ui` hints described in [03-config-model.md](03-config-model.md). The renderer is the dashboard's own (`platform/dashboard/src/schema-form/`, decision D-38): it supports exactly the subset the config-schema rules allow, including arrays of objects and nullable fields, and throws on anything else. The dashboard must never contain bot-specific code. The contract test for the dashboard is a snapshot test that renders every bot's schema in the repository and fails if any field falls back to a raw JSON editor.
 
-Discord-aware widgets (`channel`, `role`) are populated by asking the control plane for the bot's guild data, which the control plane fetches from the bot. If the bot is down, the widgets degrade to a text input for the ID.
+Discord-aware widgets (`channel`, `role`) are text inputs for the id in stage 1. Real pickers need channel and role lists from the bot, which the protocol does not carry yet; see OD-14.
 
 ## API
 

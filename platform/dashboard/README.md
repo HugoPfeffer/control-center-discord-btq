@@ -1,3 +1,206 @@
 # Dashboard
 
-React + Vite SPA. Scaffolded in milestone M3.
+React + Vite single page app, title "Control Center". It talks only to the control plane's dashboard API (`platform/control-plane/openapi/dashboard.openapi.yaml`) and contains **no bot-specific code, ever**: a bot's configuration UI is generated from the `configSchema` in its manifest. This file is the architecture and the component contracts; keep it current when either changes.
+
+## Stack
+
+| Concern   | Choice                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| UI        | React 19, function components, hooks. No UI component library, no CSS framework: one `src/styles.css` with CSS variables, light and dark.   |
+| Routing   | `react-router-dom` 7, `BrowserRouter`. Caddy (production) and Vite (dev) fall back to `index.html`.                                         |
+| Data      | `fetch` through `src/api/client.ts`. Types generated from the OpenAPI file by `openapi-typescript` into `src/generated/api.ts` (committed). |
+| Forms     | A hand-written renderer, `src/schema-form/`, over the config-schema subset. No form library (decision D-38).                                |
+| Live data | `usePolling` for lists and status; `EventSource` for the log stream.                                                                        |
+| Tests     | Vitest + jsdom + Testing Library. Colocated `*.test.tsx`. Playwright for the browser flow, in `e2e/`, run in CI against `tools/dev-stack`.  |
+
+## Layout
+
+```
+platform/dashboard/
+  index.html
+  vite.config.ts            # dev proxy: /api, /auth, /dev, /healthz -> http://127.0.0.1:8080
+  vitest.config.ts          # jsdom, setup file src/test/setup.ts
+  playwright.config.ts
+  Dockerfile                # build context = repository root; final image only holds /dist
+  e2e/                      # Playwright specs
+  src/
+    main.tsx                # createRoot, BrowserRouter, <App/>
+    App.tsx                 # auth gate + routes
+    styles.css
+    generated/api.ts        # openapi-typescript output. Never edit.
+    api/
+      types.ts              # named aliases over generated types (Bot, ConfigView, ...)
+      client.ts             # one function per endpoint, ApiError, onUnauthorized
+    hooks/
+      usePolling.ts
+      useAsyncAction.ts
+    components/             # Layout, StatusBadge, Spinner, ErrorNote, ConfirmButton, TimeAgo
+    schema-form/
+      types.ts              # ConfigSchema, PropertySchema, FieldError
+      SchemaForm.tsx        # the public component
+      fields.tsx            # one field renderer per supported shape
+      model.ts              # pure helpers: ordering, grouping, defaults, error lookup
+      UnsupportedSchemaError.ts
+      fixtures/cs2-tracker.schema.json
+      SchemaForm.test.tsx
+      all-manifests.test.tsx  # the snapshot test over every bots/*/bot.manifest.json
+    pages/
+      LoginPage.tsx
+      BotsPage.tsx
+      BotDetailPage.tsx
+      ConfigPage.tsx
+      LogsPage.tsx
+      PlatformPage.tsx
+    test/setup.ts
+```
+
+## Routes
+
+| Path               | Page          | Data                                                                             |
+| ------------------ | ------------- | -------------------------------------------------------------------------------- |
+| `/`                | BotsPage      | `GET /api/v1/bots`, polled every 5 s.                                            |
+| `/bots/:id`        | BotDetailPage | `GET /bots/:id` (5 s), `/health` (30 s), `/guilds`, `/events`.                   |
+| `/bots/:id/config` | ConfigPage    | `GET /bots/:id/config`, `/guilds`, `/config/revisions`; PUT/DELETE/POST restore. |
+| `/bots/:id/logs`   | LogsPage      | `EventSource('/api/v1/bots/:id/logs/stream?tail=500')`.                          |
+| `/platform`        | PlatformPage  | `GET /platform/status` (10 s), `/platform/events`, `POST /platform/alerts/test`. |
+
+Auth gate (`App.tsx`): on mount call `GET /api/v1/me`. While loading show a spinner. On 401 render `LoginPage`, whose only action is a link to `/auth/login` (a full page navigation, not fetch). Any later 401 from any call flips the app back to `LoginPage` through `onUnauthorized`. Logout is `POST /auth/logout` followed by `window.location.assign('/')`.
+
+## API client contract (`src/api/client.ts`)
+
+- Every function returns the parsed JSON typed with the aliases in `src/api/types.ts`; no `any`.
+- Non-2xx throws `ApiError` with `status: number`, `message: string` (the body's `error`), and `details: FieldError[]` (the body's `details`, empty when absent).
+- `credentials: 'same-origin'` on every call; JSON bodies send `content-type: application/json`.
+- `onUnauthorized(listener): () => void` registers a listener called on any 401.
+- `GET /bots/:id/guilds` answers 503 with `{ error, guilds: [] }` when the bot is down: `getGuilds` returns `{ guilds: [], unavailable: true }` in that case instead of throwing.
+
+### Client functions
+
+```ts
+getMe(): Promise<Me>
+logout(): Promise<void>
+listBots(): Promise<Bot[]>
+getBot(id: string): Promise<Bot>
+startBot(id: string): Promise<Bot>
+stopBot(id: string): Promise<Bot>
+restartBot(id: string): Promise<Bot>
+getHealth(id: string, since?: string): Promise<HealthSample[]>
+getGuilds(id: string): Promise<{ guilds: Guild[]; unavailable: boolean }>
+getBotEvents(id: string, limit?: number): Promise<PlatformEvent[]>
+getConfig(id: string): Promise<ConfigView>
+putGlobalConfig(id: string, document: Record<string, unknown>): Promise<number>      // resolves to the new version
+putGuildConfig(id: string, guildId: string, document: Record<string, unknown>): Promise<number>
+deleteGuildConfig(id: string, guildId: string): Promise<number>
+listRevisions(id: string): Promise<Revision[]>
+restoreRevision(id: string, version: number): Promise<number>
+logStreamUrl(id: string, tail?: number): string
+getPlatformStatus(): Promise<PlatformStatus>
+sendTestAlert(): Promise<boolean>                                                    // resolves to `sent`
+getPlatformEvents(limit?: number): Promise<PlatformEvent[]>
+onUnauthorized(listener: () => void): () => void
+```
+
+`src/api/types.ts` exports `Me`, `Bot`, `HealthSample`, `Guild`, `PlatformEvent`, `ConfigView`, `Revision`, `PlatformStatus`, all derived from `src/generated/api.ts`, plus `FieldError` re-exported from the schema-form types.
+
+## Shared components and hooks
+
+```ts
+// components/
+Layout(props: { user: Me; onLogout: () => void; children: ReactNode })       // header: title, nav (Bots "/", Platform "/platform"), username, Logout
+Badge(props: { tone: 'good' | 'warn' | 'bad' | 'neutral'; title?: string; children: ReactNode })
+StatusBadge(props: { value: string })    // tone by value: ok, running -> good; degraded, starting, stopping, stale -> warn;
+                                         // unreachable, crash_looping -> bad; anything else -> neutral. Text is the value with "_" -> " ".
+Spinner(props: { label?: string })       // role="status"
+ErrorNote(props: { error: unknown })     // role="alert"; renders nothing for null/undefined; ApiError and Error show .message
+ConfirmButton(props: { confirm: string; onConfirm: () => void; disabled?: boolean; className?: string; children: ReactNode })  // window.confirm
+TimeAgo(props: { iso: string | null })   // "just now", "12 s ago", "3 min ago", "2 h ago", "4 d ago"; title = the ISO string; "never" for null
+
+// hooks/
+usePolling<T>(load: () => Promise<T>, intervalMs: number, deps: readonly unknown[]):
+  { data: T | undefined; error: unknown; loading: boolean; refresh: () => Promise<void> }
+  // loads at once and every intervalMs; keeps the last data when a later load fails; ignores results after unmount or deps change
+
+useAsyncAction<A extends unknown[]>(action: (...args: A) => Promise<void>):
+  { run: (...args: A) => Promise<void>; pending: boolean; error: unknown; clearError: () => void }
+  // run never rejects; the failure lands in `error`
+```
+
+CSS class names available from `src/styles.css`: `page`, `page-header`, `card`, `table`, `badge badge-good|warn|bad|neutral`, `btn`, `btn-primary`, `btn-danger`, `btn-small`, `tabs`, `tab`, `tab-active`, `field`, `field-help`, `field-error`, `muted`, `mono`, `row`, `stack`, `log-view`, `log-line`, `log-debug|info|warn|error`, `health-strip`, `health-cell`, `notice`, `notice-warn`, `notice-error`.
+
+## SchemaForm contract (`src/schema-form/`)
+
+```ts
+export interface FieldError {
+  path: string;
+  message: string;
+} // path is a JSON pointer into the document, e.g. "/mapPool/0/slug"
+
+export interface SchemaFormProps {
+  schema: ConfigSchema; // the bot's configSchema, verbatim from GET /bots/:id/config
+  mode: 'global' | 'guild';
+  value: Record<string, unknown>; // global: the full document. guild: the override document (only overridden keys)
+  inherited?: Record<string, unknown>; // guild mode: effective global values, shown read-only for fields not overridden
+  errors?: FieldError[]; // server-side validation details from a 400
+  disabled?: boolean;
+  onChange: (next: Record<string, unknown>) => void; // always a new object; never mutate value
+}
+```
+
+Rules:
+
+1. **Controlled.** SchemaForm holds no document state. Every edit calls `onChange` with a new document.
+2. **Which fields.** Global mode renders every top-level property. Guild mode renders only properties with `x-scope: "guild"`.
+3. **Order and groups.** Properties are grouped by `x-ui.group` (no group = a first, untitled group), groups in order of first appearance, fields inside a group by `x-ui.order` ascending then declaration order. Each group is a `<fieldset>` with a `<legend>`.
+4. **Labels and help.** Label is the property name turned from camelCase to words ("announceChannelId" -> "Announce channel id"). `description` and `x-ui.help` render as help text under the field. `x-restartRequired: true` renders a "restart required" badge. Every input has an associated `<label>` (use `htmlFor`/`id` built from the JSON pointer) so tests can find fields with `getByLabelText`.
+5. **Global mode extras.** Each top-level field has a "Reset to default" button, enabled when the value differs from `default`; it sets the field to a deep copy of the default.
+6. **Guild mode extras.** Each field has an "Override for this server" checkbox. Unchecked: the key is absent from `value`, the control shows `inherited[name]` and is disabled. Checking it copies `inherited[name]` (or the schema default) into `value`; unchecking deletes the key.
+7. **Supported shapes** (exactly the subset `platform/protocol/config-schema.rules.json` allows):
+
+   | Schema                                               | Control                                                                                     |
+   | ---------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+   | `enum`                                               | `<select>`                                                                                  |
+   | `type: "boolean"`                                    | checkbox                                                                                    |
+   | `type: "string"`                                     | text input; `x-ui.widget: "textarea"` -> `<textarea>`; `"color"` -> `<input type="color">`  |
+   | `type: "string"` with widget `channel`, `role`       | text input for the Discord id, `inputMode="numeric"`, `data-widget="channel"` or `"role"`   |
+   | `type: "string"` with widget `duration`, or `format` | text input, `data-widget`/`data-format` attribute, placeholder naming the format            |
+   | `type: "integer"` / `"number"`                       | `<input type="number">` with `min`, `max`, `step` from `minimum`, `maximum`, integer -> 1   |
+   | `type: [T, "null"]`                                  | the control for `T` plus a "none" checkbox; checked means the value is `null`               |
+   | `type: "object"` with `properties`                   | nested `<fieldset>`, recursive                                                              |
+   | `type: "array"` of primitives or objects             | list of items, each with "Remove", "Up", "Down"; an "Add" button appending the item default |
+
+   String `minLength`/`maxLength`/`pattern` map to the matching HTML attributes. Array `minItems`/`maxItems` disable Remove/Add at the bounds. A new array item is: the item schema's `default`, else for an object the object built from its properties' defaults (missing default: `""` for string, `0` for number, `false` for boolean, `null` if the type allows null), else the same primitive fallbacks.
+
+8. **No raw JSON fallback.** Any other shape throws `UnsupportedSchemaError` (message names the JSON pointer and the reason) during render. There is no generic JSON textarea and no element with a `data-fallback` attribute may ever be rendered. `all-manifests.test.tsx` renders every `bots/*/bot.manifest.json` in both modes plus `fixtures/cs2-tracker.schema.json`, asserts nothing throws and nothing has `data-fallback`, and snapshots the markup. A bot whose schema the dashboard cannot render fails CI.
+9. **Errors.** A `FieldError` whose `path` equals a field's pointer renders under that field with `role="alert"`. Errors with an empty path or a path that matches no field render in a summary block at the top of the form.
+
+Known gap: the `channel` and `role` widgets are id inputs, because the bot protocol's `/v1/guilds` carries no channel or role lists. Tracked as OD-14 in `docs/10-open-decisions.md`.
+
+## Page behaviour
+
+**BotsPage.** A table: name (link to detail) and id, version, state badge, health badge with "x s ago", config delivery ("v3 applied", "v4 pending", or "stale" in a warning colour, with `lastError` as a title), guild count, intents (privileged ones `GuildMembers`, `GuildPresences`, `MessageContent` get a badge), and Start / Stop / Restart buttons. Stop and Restart ask for confirmation. Buttons are disabled while a request for that bot is in flight and when the action makes no sense (Start while running, Stop while stopped, anything while `unprovisioned`). An `unprovisioned` bot shows the hint `docker compose run --rm control-plane provision <id>`.
+
+**BotDetailPage.** Header with the same badges and actions, links to Config and Logs. Sections: Health (last 24 h as a row of small coloured cells, one per sample, newest right, with a legend; plus the latest raw checks), Guilds (name and id; note when unavailable), Manifest (pretty-printed JSON in `<pre>`), Recent events (time, kind, payload summary).
+
+**ConfigPage.** Tabs: "Global", then one tab per guild (live guilds from `/guilds` merged with the guild ids that have stored overrides; a stored override for a guild the bot is not in shows the id), then "History". Global tab: SchemaForm in global mode, Save (disabled when unchanged), Discard. Guild tab: SchemaForm in guild mode with `inherited` = the global values; Save sends `PUT .../guilds/:guildId`, or `DELETE` when the override document is empty; "Remove all overrides" deletes. When the bot has no guild-scoped field (`capabilities.guildOverrides` false) there are no guild tabs. If guilds are unavailable and none are stored, a small form adds a tab by guild id. A status line always shows "stored vN · bot runs vM" and a warning with `delivery.lastError` when `stale`. After a successful save, refetch the config and show "Saved as vN". On a 400, pass `ApiError.details` to SchemaForm as `errors`. If any edited field has `x-restartRequired`, show "Restart required for some changes" with a Restart button. History tab: revisions table (version, scope: Global or guild id, changed by, when) with "Restore" per row (confirm), which calls restore and refetches.
+
+**LogsPage.** Connects on mount, reconnects on error with a 2 s delay, shows connection state. Keeps the last 2000 lines in memory. Each line is parsed as JSON when possible: show `ts` (time only), `level` (coloured), `msg`, and the remaining fields as dimmed `key=value`; non-JSON lines render raw. Controls: level filter (all, debug, info, warn, error: minimum level), text search over the raw line, Pause/Resume (paused buffers silently), Clear, Download (the buffer as a `.log` file via a Blob), and "Follow" auto-scroll that turns off when the user scrolls up.
+
+**PlatformPage.** Version, started at, Postgres ok, Docker ok with server version and running containers, bot count, alert webhook configured yes/no, the allowlist (read only), a "Send test alert" button showing whether it was sent, and recent platform events.
+
+## Conventions
+
+- TypeScript strict; the repository ESLint config applies (`strictTypeChecked`): no non-null assertions, no `any`, no floating promises (use `void` or `await`), explicit return types on exported functions.
+- Components are named exports, one main component per file. No default exports except where a tool requires one.
+- No `dangerouslySetInnerHTML`. Log lines and manifest values are untrusted text.
+- Accessibility: buttons are `<button type="button">`, inputs have labels, status is not conveyed by colour alone (badges carry text).
+- Tests query by role and label, not by class name.
+
+## Develop
+
+```sh
+pnpm dev:stack                              # real control plane + real hello bot, fake Docker, in-memory store, on :8080
+pnpm --filter @platform/dashboard dev       # Vite on :5173, proxies to :8080; open http://localhost:5173/dev/login first
+pnpm --filter @platform/dashboard test
+pnpm --filter @platform/dashboard generate  # after editing dashboard.openapi.yaml
+pnpm --filter @platform/dashboard e2e       # Playwright against dev:stack (CI runs this)
+```

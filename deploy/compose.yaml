@@ -1,0 +1,71 @@
+# What the VM runs. Deployed by ci.yml; the VM never builds anything.
+# Images: ${IMAGE_PREFIX}/<name>:${TAG}, both from the .env next to this file.
+# Caddy and the dashboard service arrive in M3 and M7.
+
+name: platform
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    secrets:
+      - postgres_password
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d platform']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [platform]
+
+  control-plane:
+    image: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/control-plane:${TAG:-main}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: ./env/platform.env
+    environment:
+      PLATFORM_VERSION: ${TAG:-dev}
+      ENV_DIR: /opt/platform/env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./env:/opt/platform/env
+    ports:
+      # Loopback only: smoke test and operator access over SSH. Caddy fronts the public side.
+      - '127.0.0.1:8080:8080'
+    networks: [platform]
+
+  # ---- bots: one block per bot, appended by `pnpm new-bot` ----------------
+  hello:
+    image: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/hello:${TAG:-main}
+    restart: unless-stopped
+    labels:
+      platform.bot.id: hello
+    env_file: ./env/hello.env
+    environment:
+      BOT_ID: hello
+      PLATFORM_URL: http://control-plane:8080
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
+    networks: [platform]
+
+networks:
+  platform:
+    name: platform
+
+volumes:
+  pgdata:
+
+secrets:
+  postgres_password:
+    file: ./env/postgres_password

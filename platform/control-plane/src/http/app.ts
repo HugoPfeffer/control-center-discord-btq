@@ -1,0 +1,445 @@
+/**
+ * The HTTP surface: the bot-facing contract endpoint, the loopback smoke
+ * endpoints, Discord login, and the dashboard API under /api/v1
+ * (openapi/dashboard.openapi.yaml). Every mutating API call writes an event
+ * row with the acting user.
+ */
+import { createHash, timingSafeEqual } from 'node:crypto';
+import cookie from '@fastify/cookie';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import type { Alerter } from '../alerts/webhook.js';
+import type { DiscordOAuth } from '../auth/oauth.js';
+import { SESSION_COOKIE, type Sessions } from '../auth/sessions.js';
+import { ConfigError, type ConfigService } from '../config/service.js';
+import type { DockerClient } from '../docker/client.js';
+import type { SessionRow, Store } from '../db/types.js';
+import type { ControlPlaneEnv } from '../env.js';
+import type { Logger } from '../logger.js';
+import { SupervisorError, type Supervisor } from '../supervisor/supervisor.js';
+import { botView } from './views.js';
+
+export interface AppDeps {
+  env: ControlPlaneEnv;
+  store: Store;
+  docker: DockerClient;
+  supervisor: Supervisor;
+  config: ConfigService;
+  alerter: Alerter;
+  sessions: Sessions;
+  oauth: DiscordOAuth | null;
+  logger: Logger;
+  startedAt?: Date;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    session: SessionRow | null;
+  }
+}
+
+const STATE_COOKIE = 'platform_oauth';
+const BOT_ID = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+
+function digest(s: string): Buffer {
+  return createHash('sha256').update(s).digest();
+}
+
+function isLocalOrPrivate(ip: string): boolean {
+  const v4 = ip.replace(/^::ffff:/, '');
+  if (v4 === '127.0.0.1' || ip === '::1') return true;
+  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(v4);
+}
+
+export function buildApp(deps: AppDeps): FastifyInstance {
+  const { env, store, supervisor, config, alerter, sessions, logger } = deps;
+  const startedAt = deps.startedAt ?? new Date();
+  const secure = env.publicUrl.startsWith('https://');
+  const app = Fastify({ logger: false, trustProxy: true, forceCloseConnections: 'idle' });
+  void app.register(cookie);
+  app.decorateRequest('session', null);
+
+  app.setErrorHandler(
+    async (error: Error & { statusCode?: number; validation?: unknown }, request, reply) => {
+      if (error instanceof ConfigError) {
+        return reply.code(error.status).send({ error: error.message, details: error.errors });
+      }
+      if (error instanceof SupervisorError)
+        return reply.code(error.status).send({ error: error.message });
+      const status = typeof error.statusCode === 'number' ? error.statusCode : 500;
+      if (status >= 500)
+        logger.error('request failed', { method: request.method, url: request.url, err: error });
+      return reply.code(status).send({ error: status >= 500 ? 'internal error' : error.message });
+    },
+  );
+  app.setNotFoundHandler(async (_req, reply) => reply.code(404).send({ error: 'not found' }));
+
+  // ---- Public and loopback -------------------------------------------------
+
+  app.get('/healthz', async () => {
+    const dbOk = await store.ping();
+    let dockerOk = true;
+    try {
+      await deps.docker.info();
+    } catch {
+      dockerOk = false;
+    }
+    return { status: dbOk && dockerOk ? 'ok' : 'degraded', version: env.version };
+  });
+
+  app.get('/internal/smoke', async (request, reply) => {
+    if (!isLocalOrPrivate(request.ip)) return reply.code(404).send({ error: 'not found' });
+    const bots = [];
+    for (const rt of supervisor.list()) {
+      const health = await store.latestHealth(rt.id);
+      const delivery = await store.getDelivery(rt.id);
+      bots.push({
+        id: rt.id,
+        state: rt.row ? rt.row.state : 'unprovisioned',
+        containerState: rt.container?.state ?? null,
+        health: health?.status ?? null,
+        appliedConfigVersion: delivery?.appliedVersion ?? null,
+      });
+    }
+    return {
+      version: env.version,
+      uptimeSeconds: Math.floor((Date.now() - startedAt.getTime()) / 1000),
+      bots,
+    };
+  });
+
+  // ---- Bot-facing contract endpoint -----------------------------------------
+
+  app.get<{ Params: { id: string } }>('/v1/bots/:id/config', async (request, reply) => {
+    const header = request.headers.authorization;
+    const match = header === undefined ? null : /^Bearer\s+(\S+)$/i.exec(header);
+    const bot = BOT_ID.test(request.params.id) ? await store.getBot(request.params.id) : null;
+    if (!bot) return reply.code(404).send({ error: 'not found' });
+    const given = match?.[1] ?? '';
+    if (!timingSafeEqual(digest(given), digest(bot.protocolToken))) {
+      return reply.code(401).send({ error: 'unauthorized' });
+    }
+    try {
+      return await config.effectivePayload(bot.id);
+    } catch (err) {
+      if (err instanceof ConfigError && err.status === 409) {
+        // Manifest not seen yet: nothing stored can exist either, so there is no config to serve.
+        return reply.code(404).send({ error: 'no configuration yet' });
+      }
+      throw err;
+    }
+  });
+
+  // ---- Login ---------------------------------------------------------------
+
+  const login = async (_request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    if (!deps.oauth) {
+      await reply.code(503).send({ error: 'login is not configured (DISCORD_CLIENT_ID/SECRET)' });
+      return;
+    }
+    const nonce = deps.oauth.newNonce();
+    void reply.setCookie(STATE_COOKIE, nonce, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure,
+      path: '/auth',
+      maxAge: 600,
+    });
+    await reply.redirect(deps.oauth.authorizeUrl(deps.oauth.stateFor(nonce)), 302);
+  };
+  app.get('/auth/login', login);
+  app.post('/auth/login', login);
+
+  app.get<{ Querystring: { code?: string; state?: string; error?: string } }>(
+    '/auth/callback',
+    async (request, reply) => {
+      if (!deps.oauth) return reply.code(503).send({ error: 'login is not configured' });
+      const nonce = request.cookies[STATE_COOKIE];
+      void reply.clearCookie(STATE_COOKIE, { path: '/auth' });
+      if (request.query.error)
+        return reply.code(400).send({ error: `discord: ${request.query.error}` });
+      if (!request.query.code || !deps.oauth.stateMatches(nonce, request.query.state)) {
+        return reply.code(400).send({ error: 'invalid oauth state' });
+      }
+      const user = await deps.oauth.exchangeCode(request.query.code);
+      if (!env.adminDiscordIds.has(user.id)) {
+        await store.insertEvent(null, 'login.denied', {
+          discordUserId: user.id,
+          username: user.username,
+        });
+        logger.warn('login denied', { discordUserId: user.id });
+        return reply
+          .code(403)
+          .type('text/html')
+          .send(
+            `<!doctype html><title>Control Center</title><h1>403</h1><p>Discord user ${user.id} is not on the operator allowlist.</p>`,
+          );
+      }
+      const session = await sessions.create(user);
+      await store.insertEvent(null, 'login', { discordUserId: user.id, username: user.username });
+      void reply.setCookie(SESSION_COOKIE, session.id, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure,
+        path: '/',
+        expires: session.expiresAt,
+      });
+      return reply.redirect('/', 302);
+    },
+  );
+
+  app.post('/auth/logout', async (request, reply) => {
+    await sessions.destroy(request.cookies[SESSION_COOKIE]);
+    void reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    return reply.code(204).send();
+  });
+
+  // ---- Dashboard API -------------------------------------------------------
+
+  app.register(
+    // eslint-disable-next-line @typescript-eslint/require-await -- fastify plugins are async by convention
+    async (api) => {
+      api.addHook('onRequest', async (request, reply) => {
+        request.session = await sessions.resolve(request.cookies[SESSION_COOKIE]);
+        if (!request.session) await reply.code(401).send({ error: 'unauthorized' });
+      });
+      const actor = (request: FastifyRequest): string =>
+        request.session?.discordUserId ?? 'unknown';
+      const requireBot = (id: string): string => {
+        if (!BOT_ID.test(id) || !supervisor.get(id))
+          throw new SupervisorError(404, `unknown bot "${id}"`);
+        return id;
+      };
+      const view = async (id: string): Promise<ReturnType<typeof botView>> => {
+        const rt = supervisor.get(id);
+        if (!rt) throw new SupervisorError(404, `unknown bot "${id}"`);
+        const [health, delivery, version] = await Promise.all([
+          store.latestHealth(id),
+          store.getDelivery(id),
+          rt.row ? config.latestVersion(id) : Promise.resolve(0),
+        ]);
+        return botView(rt, health, delivery, version);
+      };
+
+      api.get('/me', (request) => ({
+        discordUserId: request.session?.discordUserId,
+        username: request.session?.discordUsername,
+        expiresAt: request.session?.expiresAt.toISOString(),
+      }));
+
+      api.get('/bots', async () => ({
+        bots: await Promise.all(supervisor.list().map((rt) => view(rt.id))),
+      }));
+      api.get<{ Params: { id: string } }>('/bots/:id', async (request) =>
+        view(requireBot(request.params.id)),
+      );
+
+      for (const action of ['start', 'stop', 'restart'] as const) {
+        api.post<{ Params: { id: string } }>(`/bots/:id/${action}`, async (request) => {
+          const id = requireBot(request.params.id);
+          await supervisor[action](id, actor(request));
+          return view(id);
+        });
+      }
+
+      api.get<{ Params: { id: string }; Querystring: { since?: string } }>(
+        '/bots/:id/health',
+        async (request) => {
+          const id = requireBot(request.params.id);
+          const since = request.query.since
+            ? new Date(request.query.since)
+            : new Date(Date.now() - 24 * 60 * 60_000);
+          if (Number.isNaN(since.getTime()))
+            throw new ConfigError(400, 'since must be an ISO date');
+          const rows = await store.listHealth(id, since);
+          return {
+            health: rows.map((r) => ({
+              checkedAt: r.checkedAt.toISOString(),
+              status: r.status,
+              configVersion: r.configVersion,
+              payload: r.payload,
+            })),
+          };
+        },
+      );
+
+      api.get<{ Params: { id: string } }>('/bots/:id/guilds', async (request, reply) => {
+        const id = requireBot(request.params.id);
+        const rt = supervisor.get(id);
+        const client = rt?.row ? supervisor.clientFor(rt.row) : null;
+        if (!client) return reply.code(503).send({ error: 'bot is not running', guilds: [] });
+        try {
+          return await client.guilds();
+        } catch (err) {
+          return reply
+            .code(503)
+            .send({ error: err instanceof Error ? err.message : String(err), guilds: [] });
+        }
+      });
+
+      api.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
+        '/bots/:id/events',
+        async (request) => {
+          const id = requireBot(request.params.id);
+          const limit = Math.min(500, Math.max(1, Number(request.query.limit ?? '100') || 100));
+          const rows = await store.listEvents(id, limit);
+          return {
+            events: rows.map((e) => ({
+              id: e.id,
+              kind: e.kind,
+              payload: e.payload,
+              occurredAt: e.occurredAt.toISOString(),
+            })),
+          };
+        },
+      );
+
+      api.get<{ Params: { id: string } }>('/bots/:id/config', async (request) =>
+        config.view(requireBot(request.params.id)),
+      );
+      api.put<{ Params: { id: string }; Body: unknown }>(
+        '/bots/:id/config/global',
+        async (request) => {
+          const id = requireBot(request.params.id);
+          const version = await config.putGlobal(id, request.body, actor(request));
+          return { version };
+        },
+      );
+      api.put<{ Params: { id: string; guildId: string }; Body: unknown }>(
+        '/bots/:id/config/guilds/:guildId',
+        async (request) => {
+          const id = requireBot(request.params.id);
+          const version = await config.putGuild(
+            id,
+            request.params.guildId,
+            request.body,
+            actor(request),
+          );
+          return { version };
+        },
+      );
+      api.delete<{ Params: { id: string; guildId: string } }>(
+        '/bots/:id/config/guilds/:guildId',
+        async (request) => {
+          const id = requireBot(request.params.id);
+          const version = await config.deleteGuild(id, request.params.guildId, actor(request));
+          return { version };
+        },
+      );
+      api.get<{ Params: { id: string } }>('/bots/:id/config/revisions', async (request) => {
+        const id = requireBot(request.params.id);
+        const rows = await config.revisions(id);
+        return {
+          revisions: rows.map((r) => ({
+            version: r.version,
+            guildId: r.guildId,
+            document: r.document,
+            changedBy: r.changedBy,
+            changedAt: r.changedAt.toISOString(),
+          })),
+        };
+      });
+      api.post<{ Params: { id: string; version: string } }>(
+        '/bots/:id/config/revisions/:version/restore',
+        async (request) => {
+          const id = requireBot(request.params.id);
+          const from = Number(request.params.version);
+          if (!Number.isInteger(from) || from < 1)
+            throw new ConfigError(400, 'version must be a positive integer');
+          const version = await config.restore(id, from, actor(request));
+          return { version };
+        },
+      );
+
+      api.get<{ Params: { id: string }; Querystring: { tail?: string } }>(
+        '/bots/:id/logs/stream',
+        async (request, reply) => {
+          const id = requireBot(request.params.id);
+          const rt = supervisor.get(id);
+          if (!rt?.container) throw new SupervisorError(409, 'bot has no container');
+          const tail = Math.min(2000, Math.max(0, Number(request.query.tail ?? '200') || 200));
+          reply.hijack();
+          const raw = reply.raw;
+          raw.writeHead(200, {
+            'content-type': 'text/event-stream',
+            'cache-control': 'no-cache',
+            connection: 'keep-alive',
+            'x-accel-buffering': 'no',
+          });
+          raw.write(': connected\n\n');
+          const abort = new AbortController();
+          const keepalive = setInterval(() => {
+            raw.write(': ping\n\n');
+          }, 15_000);
+          request.raw.on('close', () => {
+            clearInterval(keepalive);
+            abort.abort();
+          });
+          try {
+            await deps.docker.followLogs(
+              rt.container.id,
+              tail,
+              (line) => {
+                raw.write(`event: log\ndata: ${JSON.stringify(line)}\n\n`);
+              },
+              abort.signal,
+            );
+          } catch (err) {
+            raw.write(
+              `event: error\ndata: ${JSON.stringify({ error: err instanceof Error ? err.message : String(err) })}\n\n`,
+            );
+          } finally {
+            clearInterval(keepalive);
+            raw.end();
+          }
+        },
+      );
+
+      api.get('/platform/status', async () => {
+        const dbOk = await store.ping();
+        let docker: { ok: boolean; serverVersion?: string; containersRunning?: number } = {
+          ok: false,
+        };
+        try {
+          docker = { ok: true, ...(await deps.docker.info()) };
+        } catch {
+          // reported as not ok
+        }
+        return {
+          version: env.version,
+          startedAt: startedAt.toISOString(),
+          postgres: { ok: dbOk },
+          docker,
+          alertWebhookConfigured: env.alertWebhookUrl !== null,
+          adminDiscordIds: [...env.adminDiscordIds],
+          bots: supervisor.list().length,
+        };
+      });
+      api.post('/platform/alerts/test', async (request) => {
+        const sent = await alerter.send({
+          kind: 'test',
+          botId: null,
+          title: 'Test alert',
+          lines: [`sent by ${actor(request)} from Control Center`],
+        });
+        await store.insertEvent(null, 'alert.test', { actor: actor(request), sent });
+        return { sent };
+      });
+      api.get<{ Querystring: { limit?: string } }>('/platform/events', async (request) => {
+        const limit = Math.min(500, Math.max(1, Number(request.query.limit ?? '100') || 100));
+        const rows = await store.listEvents(null, limit);
+        return {
+          events: rows.map((e) => ({
+            id: e.id,
+            botId: e.botId,
+            kind: e.kind,
+            payload: e.payload,
+            occurredAt: e.occurredAt.toISOString(),
+          })),
+        };
+      });
+    },
+    { prefix: '/api/v1' },
+  );
+
+  return app;
+}

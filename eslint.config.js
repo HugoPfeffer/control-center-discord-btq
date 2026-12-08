@@ -13,6 +13,7 @@ export default tseslint.config(
       'eslint.config.js',
       '**/vitest.config.ts',
       'sdks/typescript/src/generated/',
+      'platform/control-plane/src/generated/',
     ],
   },
   eslint.configs.recommended,

@@ -220,3 +220,9 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 
 **Decided 2026-12-07.** With `DISCORD_TOKEN=contract-test` the SDK also shortens the startup config-fetch window from 60 s to 3 s, so the suite stays fast while still exercising the degraded-on-defaults path. The SDK honours `PROTOCOL_PORT` to listen on a port other than 8080; the platform never sets it, the contract-test runner's `--local` mode does. `pnpm contract-test bots/<id> --local` runs the built TypeScript bot as a child process when Docker is unavailable and reports the non-root image check as skipped; CI always runs the Docker mode.
 **Why:** Hugo's desktop has no Docker. Without a local mode the contract tests would only ever run in CI, which makes them a late gate instead of a tool. The two knobs are confined to the contract-test sentinel and to a variable the platform does not set, so production behaviour is unchanged.
+
+### D-37. Dashboard API spec lives with the control plane, sessions can be minted from the CLI
+
+**Decided 2026-12-08.** The dashboard API is described in `platform/control-plane/openapi/dashboard.openapi.yaml`, not in `platform/protocol`. `control-plane session create --user <id>` writes a session row for an allowlisted Discord user and prints the cookie.
+**Considered:** keeping every OpenAPI file under `platform/protocol` as 05-dashboard.md first said; a static API token for scripted access.
+**Why:** `platform/protocol` is the bot contract and every change there is a contract change with two SDKs to update. The dashboard API has one client and will change often in M3. A static token would be a second authentication path to protect; a CLI that needs database access the operator already has keeps one path and makes the M2 acceptance test (`curl` through the API) scriptable. The control plane also talks to Docker through a small client over the socket rather than a library, so the fake used in tests implements the same six calls.

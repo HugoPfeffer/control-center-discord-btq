@@ -1,0 +1,289 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { Sessions, SESSION_COOKIE } from '../auth/sessions.js';
+import { readEnv } from '../env.js';
+import { memoryLogger } from '../logger.js';
+import { GUILD, harness, TOKEN, type Harness } from '../test-helpers.js';
+import { buildApp } from './app.js';
+
+const ENV = {
+  PLATFORM_DB_URL: 'postgres://x:y@localhost/platform', // trufflehog:ignore
+  SESSION_SECRET: 'unit-test-session-secret-0123456789',
+  PLATFORM_ADMIN_DISCORD_IDS: '42, 43',
+  PLATFORM_VERSION: 'test-sha',
+};
+
+async function appFor(h: Harness): Promise<{ app: FastifyInstance; cookie: string }> {
+  const sessions = new Sessions(h.store);
+  const session = await sessions.create({ id: '42', username: 'hugo' });
+  const app = buildApp({
+    env: readEnv(ENV),
+    store: h.store,
+    docker: h.docker,
+    supervisor: h.supervisor,
+    config: h.config,
+    alerter: h.alerter,
+    sessions,
+    oauth: null,
+    logger: memoryLogger().logger,
+  });
+  await app.ready();
+  return { app, cookie: `${SESSION_COOKIE}=${session.id}` };
+}
+
+let app: FastifyInstance | null = null;
+afterEach(async () => {
+  await app?.close();
+  app = null;
+});
+
+describe('control plane http', () => {
+  it('serves healthz and the loopback smoke summary', async () => {
+    const h = await harness();
+    ({ app } = await appFor(h));
+    const hz = await app.inject({ method: 'GET', url: '/healthz' });
+    expect(hz.json()).toEqual({ status: 'ok', version: 'test-sha' });
+    const smoke = await app.inject({
+      method: 'GET',
+      url: '/internal/smoke',
+      remoteAddress: '127.0.0.1',
+    });
+    expect(smoke.json()).toMatchObject({
+      version: 'test-sha',
+      bots: [{ id: 'hello', state: 'running', containerState: 'running' }],
+    });
+    const outside = await app.inject({
+      method: 'GET',
+      url: '/internal/smoke',
+      remoteAddress: '8.8.8.8',
+    });
+    expect(outside.statusCode).toBe(404);
+  });
+
+  it('serves the bot-facing config endpoint only to the bot holding the token', async () => {
+    const h = await harness();
+    ({ app } = await appFor(h));
+    const noToken = await app.inject({ method: 'GET', url: '/v1/bots/hello/config' });
+    expect(noToken.statusCode).toBe(401);
+    const wrong = await app.inject({
+      method: 'GET',
+      url: '/v1/bots/hello/config',
+      headers: { authorization: 'Bearer nope' },
+    });
+    expect(wrong.statusCode).toBe(401);
+    const unknown = await app.inject({
+      method: 'GET',
+      url: '/v1/bots/nope/config',
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(unknown.statusCode).toBe(404);
+    const ok = await app.inject({
+      method: 'GET',
+      url: '/v1/bots/hello/config',
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({
+      version: 1,
+      global: { greeting: 'Hello', mode: 'quiet' },
+      guilds: {},
+    });
+  });
+
+  it('requires a session on the dashboard api and reports who is logged in', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    expect((await app.inject({ method: 'GET', url: '/api/v1/bots' })).statusCode).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/api/v1/bots',
+          headers: { cookie: `${SESSION_COOKIE}=bogus-bogus-bogus-bogus` },
+        })
+      ).statusCode,
+    ).toBe(401);
+    const me = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me',
+      headers: { cookie: built.cookie },
+    });
+    expect(me.json()).toMatchObject({ discordUserId: '42', username: 'hugo' });
+    const login = await app.inject({ method: 'GET', url: '/auth/login' });
+    expect(login.statusCode).toBe(503);
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { cookie: built.cookie },
+    });
+    expect(logout.statusCode).toBe(204);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/v1/me', headers: { cookie: built.cookie } }))
+        .statusCode,
+    ).toBe(401);
+  });
+
+  it('lists bots, drives start/stop/restart and records the acting user', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const headers = { cookie: built.cookie };
+    const list = await app.inject({ method: 'GET', url: '/api/v1/bots', headers });
+    expect(list.json()).toMatchObject({
+      bots: [
+        {
+          id: 'hello',
+          name: 'hello',
+          state: 'running',
+          intents: ['Guilds'],
+          config: { storedVersion: 0, stale: false },
+        },
+      ],
+    });
+
+    const stopped = await app.inject({ method: 'POST', url: '/api/v1/bots/hello/stop', headers });
+    expect(stopped.json()).toMatchObject({ state: 'stopped', desiredState: 'stopped' });
+    const started = await app.inject({ method: 'POST', url: '/api/v1/bots/hello/start', headers });
+    expect(started.json()).toMatchObject({ state: 'running' });
+    const restarted = await app.inject({
+      method: 'POST',
+      url: '/api/v1/bots/hello/restart',
+      headers,
+    });
+    expect(restarted.statusCode).toBe(200);
+    const events = await app.inject({ method: 'GET', url: '/api/v1/bots/hello/events', headers });
+    const kinds = events.json<{ events: { kind: string; payload: { actor?: string } }[] }>().events;
+    expect(kinds.find((e) => e.kind === 'bot.stop')?.payload.actor).toBe('42');
+    expect(
+      (await app.inject({ method: 'POST', url: '/api/v1/bots/nope/start', headers })).statusCode,
+    ).toBe(404);
+  });
+
+  it('edits configuration through the api and the bot receives it', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const headers = { cookie: built.cookie };
+    const before = await app.inject({ method: 'GET', url: '/api/v1/bots/hello/config', headers });
+    expect(before.json()).toMatchObject({
+      version: 0,
+      global: { greeting: 'Hello' },
+      guilds: {},
+      delivery: { stale: false },
+    });
+
+    const put = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/bots/hello/config/global',
+      headers,
+      payload: { greeting: 'Howdy', mode: 'loud' },
+    });
+    expect(put.json()).toEqual({ version: 1 });
+    const guild = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/bots/hello/config/guilds/${GUILD}`,
+      headers,
+      payload: { greeting: 'Oi' },
+    });
+    expect(guild.json()).toEqual({ version: 2 });
+    await h.config.settled('hello');
+    expect(h.bot.pushes.at(-1)).toEqual({
+      version: 2,
+      global: { greeting: 'Howdy', mode: 'loud' },
+      guilds: { [GUILD]: { greeting: 'Oi' } },
+    });
+
+    const bad = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/bots/hello/config/global',
+      headers,
+      payload: { greeting: '' },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toMatchObject({ details: [{ path: '/greeting' }] });
+
+    const del = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/bots/hello/config/guilds/${GUILD}`,
+      headers,
+    });
+    expect(del.json()).toEqual({ version: 3 });
+    const revisions = await app.inject({
+      method: 'GET',
+      url: '/api/v1/bots/hello/config/revisions',
+      headers,
+    });
+    expect(revisions.json<{ revisions: unknown[] }>().revisions).toHaveLength(3);
+    const restore = await app.inject({
+      method: 'POST',
+      url: '/api/v1/bots/hello/config/revisions/2/restore',
+      headers,
+    });
+    expect(restore.json()).toEqual({ version: 4 });
+    await h.config.settled('hello');
+    const after = await app.inject({ method: 'GET', url: '/api/v1/bots/hello/config', headers });
+    expect(after.json()).toMatchObject({
+      version: 4,
+      guilds: { [GUILD]: { greeting: 'Oi' } },
+      delivery: { appliedVersion: 4, stale: false },
+    });
+  });
+
+  it('exposes guilds, health history, platform status and the test alert', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const headers = { cookie: built.cookie };
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/v1/bots/hello/guilds', headers })).json(),
+    ).toEqual({ guilds: [{ id: GUILD, name: 'Test', iconUrl: null }] });
+    await h.store.insertHealth({
+      botId: 'hello',
+      checkedAt: new Date(),
+      status: 'ok',
+      configVersion: null,
+      payload: {},
+    });
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/v1/bots/hello/health', headers })).json<{
+        health: unknown[];
+      }>().health,
+    ).toHaveLength(1);
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/v1/platform/status', headers })).json(),
+    ).toMatchObject({ version: 'test-sha', postgres: { ok: true }, docker: { ok: true }, bots: 1 });
+    expect(
+      (await app.inject({ method: 'POST', url: '/api/v1/platform/alerts/test', headers })).json(),
+    ).toEqual({ sent: false });
+    expect(h.alerter.sent.at(-1)?.kind).toBe('test');
+  });
+
+  it('streams container logs as server-sent events', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    h.docker.logLines.set('ctr-hello', [{ stream: 'stdout', line: '{"msg":"hi"}' }]);
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const controller = new AbortController();
+    const res = await fetch(
+      `http://127.0.0.1:${String(port)}/api/v1/bots/hello/logs/stream?tail=10`,
+      {
+        headers: { cookie: built.cookie },
+        signal: controller.signal,
+      },
+    );
+    expect(res.headers.get('content-type')).toBe('text/event-stream');
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    let text = '';
+    while (!text.includes('event: log')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += new TextDecoder().decode(value);
+    }
+    expect(text).toContain('data: {"stream":"stdout","line":"{\\"msg\\":\\"hi\\"}"}');
+    controller.abort();
+  });
+});

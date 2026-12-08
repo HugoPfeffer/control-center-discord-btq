@@ -62,4 +62,17 @@ jobs:
           done
           [ "$found" = 1 ] || { echo "no bots found"; exit 1; }
 
+  e2e:
+    name: end-to-end (compose)
+    runs-on: ubuntu-latest
+    needs: check
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bring the stack up from source, provision hello, drive the API
+        run: deploy/test/e2e.sh
+
   # Image publish and deploy are added in M7; the dashboard schema snapshot in M3.

@@ -1,101 +1,67 @@
 # Deploy pipeline
 
-Last updated 2026-12-07. A push to `main` that passes every check is built, pushed to GitHub Container Registry, deployed to the VM, smoke tested, and rolled back automatically if the smoke test fails. There are no hand deploys and no long-lived cloud credentials in GitHub. Decisions D-29 and D-31 in [09-decision-log.md](09-decision-log.md).
+A push to `main` publishes the tested release images to GitHub Container Registry. Setting the repository variable `PLATFORM_DOMAIN` enables the live deploy job. While DNS is deferred, builds, contract tests, release tests and publication can all run. See [decision log D-29, D-31 and D-34](09-decision-log.md).
 
-## Workflows
+## Build and publish
 
-| Workflow         | Trigger                                                     | Jobs                                                                                                                                                                                                |
-| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`         | every push and pull request                                 | `check` (lint, format, typecheck, unit tests), `images` (build every image, run contract tests against every bot image), then on `main` only: `publish` (push images to the registry) and `deploy`. |
-| `infra.yml`      | pull requests and pushes to `main` touching `infra/main/**` | `plan` on pull requests, `apply` on `main` behind the `production` environment approval, `verify` after apply. See [12-infrastructure.md](12-infrastructure.md).                                    |
-| `trufflehog.yml` | every push, pull request, weekly                            | secret scan.                                                                                                                                                                                        |
+On pull requests and pushes to `main`, `.github/workflows/ci.yml` runs the workspace checks, Playwright and the Compose end-to-end test. A matrix builds each `platform/*/Dockerfile` and `bots/*/Dockerfile` for Linux amd64 with Buildx and the Actions cache. Each bot image runs the contract suite against a disposable Postgres instance. CI also generates a bot from the template and runs its contract suite.
 
-`deploy` runs only when `check` and `images` are green on the same commit. A failing contract test on any bot blocks the whole deploy, including the control plane. That is intentional: the VM runs one compose file and it is deployed as a unit.
+The real release images travel between jobs as saved Docker archives. The release test loads them and drives the VM deploy script against a disposable Compose project with a local registry, trusted test certificate and webhook receiver. It covers a first deploy without bots, a provisioned bot, a repeat deploy, a failed image pull and a broken Caddy response that forces rollback. The generated bot is a test fixture and is excluded from the archives. See [Docker's workflow for sharing built images](https://docs.docker.com/build/ci/github-actions/share-image-jobs/).
 
-## Images
+On pushes to `main`, the tested platform-bot image authenticates with Discord and checks its application ID and membership in at least one server. Before `PLATFORM_DOMAIN` is set, it also opens a brief SDK gateway session using the bot manifest's intents and disconnects. The check leaves slash commands and messages alone. Once deployment is enabled, the VM checks the running bot's gateway health. Pull requests exercise the contract and Compose suites with test credentials.
 
-Every service under `platform/` and every bot under `bots/` has a Dockerfile and becomes `ghcr.io/hugopfeffer/control-center-discord-btq/<name>:<tag>`. The prefix is derived in the workflow from `github.repository`, lowercased, so no variable holds it. Two tags per build: the full commit SHA, and `main` as a moving pointer for convenience. Deploys always reference the SHA.
+Set the following under **Settings → Secrets and variables → Actions** on the repository.
 
-The registry is GitHub Container Registry, not a GCP service (D-34). The repository is public, so the packages are public: anyone can pull them, storage is free with no limit, and the VM pulls without credentials. Images contain compiled code and never secrets; the contract test that greps logs for tokens runs against these same images. Packages must be linked to the repository on first push, which the workflow does with the `org.opencontainers.image.source` label, so their visibility follows the repository.
+| GitHub setting               | Kind     | Used by                                                                                     |
+| ---------------------------- | -------- | ------------------------------------------------------------------------------------------- |
+| `PLATFORM_BOT_DISCORD_TOKEN` | Secret   | Required for the live check and the deployed platform bot.                                  |
+| `DISCORD_APPLICATION_ID`     | Variable | Required for the live check. Supplies the bot application ID and dashboard OAuth client ID. |
+| `DISCORD_CLIENT_SECRET`      | Secret   | Dashboard OAuth login.                                                                      |
+| `PLATFORM_ADMIN_DISCORD_IDS` | Variable | Dashboard allowlist of comma-separated Discord user IDs.                                    |
+| `ALERT_WEBHOOK_URL`          | Secret   | Optional Discord alert destination.                                                         |
 
-Builds run with `docker/build-push-action` and the GitHub Actions cache. Pull requests build and test images without pushing. Multi-arch is not needed; the VM and the runner are both amd64.
+After these jobs pass on `main`, `publish` loads the same archives and pushes `ghcr.io/<lowercase-owner>/<repository>/<service>:<full-commit-sha>` and the moving tag `main`. The VM uses the SHA for every application service. The publish job has `packages: write` and logs in with its job token.
 
-The `images` job is also where `platform/contract-tests` runs, against each bot image with a throwaway Postgres service container, so a contract failure is reported once with the image that failed.
+**Before the first live deploy**, set the visibility of each published service package to **Public** so the VM can pull it anonymously. Repeat for a newly added service before enabling its bot. New GHCR packages default to private. The OCI source label links each package to the repository. See [GitHub Container Registry visibility and authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
 
-No retention policy is configured. SHA-tagged images accumulate at no cost. If the package list ever becomes noisy, a scheduled `actions/delete-package-versions` run can prune untagged and old versions; it is not needed for correctness.
+## Live deployment
 
-## Authentication
+The deploy job exchanges its GitHub OIDC token for the bootstrap deployer identity through Workload Identity Federation. It uses the repository variables `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `VM_NAME` and `VM_ZONE`. Set `PLATFORM_DOMAIN` to the bare public hostname once its DNS record points to the VM and ports 80 and 443 are reachable.
 
-The `publish` job logs in to `ghcr.io` with the job's own `GITHUB_TOKEN` and needs `packages: write`; no external credential is involved. The `deploy` job authenticates to GCP with `google-github-actions/auth` using Workload Identity Federation, impersonating the `deployer` service account created in bootstrap. GitHub's OIDC token is exchanged for a short-lived GCP token. It needs `id-token: write` and `contents: read`, nothing else. Repository variables, not secrets, hold the non-sensitive identifiers:
+The job sends a bundle containing Compose, Caddy, the deploy and smoke scripts, Postgres initialization and env examples through IAP to the OS Login user's home directory. Over IAP SSH it invokes the deploy script with sudo, the commit SHA, the image prefix and the hostname. The VM stores each complete bundle in `/opt/platform/releases/<sha>`. Its `.env` supplies the image prefix, tag and Caddy hostname. The shared secrets directory is `/opt/platform/env`.
 
-| Variable                                                | From                 |
-| ------------------------------------------------------- | -------------------- |
-| `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA` | bootstrap outputs    |
-| `VM_NAME`, `VM_ZONE`, `PLATFORM_DOMAIN`                 | `infra/main` outputs |
+CI streams the Discord settings over SSH standard input. The VM writes mode-0600 Compose overrides in the shared secrets directory. The platform bot receives its token and application ID. The control plane receives the OAuth and alert settings. Its database URL, session secret and the bot's provisioned credentials stay in their existing files. A deploy retry at the same SHA applies rotated settings.
 
-## Deploy job
+The script takes a host lock. It pulls the four core services, the GitHub-configured platform bot and each additional bot with a shared env file, then applies that release's Compose definition. A healthy release becomes `/opt/platform/current` by an atomic symlink change. The previous healthy SHA is saved in `/opt/platform/.previous-tag`. Retrying the current SHA runs the health checks again. A retry after an interrupted rollout reconciles the stack to the last confirmed release before proceeding.
 
-```
-1. auth to GCP via WIF as deployer
-2. gcloud compute scp deploy/compose.yaml deploy/Caddyfile deploy/deploy.sh  --tunnel-through-iap  ->  VM:/opt/platform/
-3. gcloud compute ssh --tunnel-through-iap VM -- sudo /opt/platform/deploy.sh <sha>
-4. curl -fsS https://PLATFORM_DOMAIN/healthz   (external smoke, from the runner)
-```
+If candidate activation or smoke fails, the script restores the previous bundle, including its Caddyfile, and checks its health. It reports the outcome to `ALERT_WEBHOOK_URL` when configured and exits with an error. A first deploy with no healthy predecessor stops the candidate. A failed image pull leaves the active services running. Rollback keeps named volumes and bot data, so migrations must stay compatible with the previous release.
 
-Step 3 is where the work happens, on the VM, in `deploy.sh`:
+## Smoke checks
 
-```
-deploy.sh <tag>
-  1. no registry login: the packages are public
-  2. record current TAG from /opt/platform/.env as PREVIOUS_TAG
-  3. write /opt/platform/.env with IMAGE_PREFIX and TAG=<tag>
-  4. docker compose pull
-  5. docker compose up -d --remove-orphans
-  6. smoke test (below), up to 120 s
-  7. on success: write .previous-tag = PREVIOUS_TAG, post "deploy ok <tag>" to the alert webhook, exit 0
-  8. on failure: write TAG=PREVIOUS_TAG, compose up -d, post "deploy FAILED, rolled back to <prev>" with the smoke output, exit 1
-```
+The on-VM check allows 120 seconds for all three conditions.
 
-The `.env` next to the compose file holds only `IMAGE_PREFIX` and `TAG`. Secrets stay in `/opt/platform/env/*.env`, untouched by deploys. Bot env files are provisioned once, as in [06-operations.md](06-operations.md).
+1. The control plane at `127.0.0.1:8080/healthz` reports `ok` and the candidate SHA. It checks Postgres and Docker.
+2. `/internal/smoke` reports the candidate SHA and every configured bot. Each expected container must be running with a health sample from its current start. The GitHub-configured platform bot must report `ok`, which requires a connected gateway. Other bots may also report `degraded`. Missing or unexpected live bots fail the check. A removed bot can retain its database row. Caddy blocks this endpoint from the public internet.
+3. Caddy serves the same healthy SHA over HTTPS. The check connects to loopback with the configured hostname for SNI, certificate verification and routing.
 
-`deploy.sh` is idempotent. Re-running it with the tag that is already live is a no-op apart from the smoke test, which is how a rollback is also a deploy: `deploy.sh $(cat .previous-tag)`.
+After on-VM success, the GitHub runner independently checks the SHA and status at the public HTTPS URL using public DNS. An external failure marks the job failed and leaves the locally verified release active for diagnosis.
 
-## Smoke test
+## First deploy and recovery
 
-The control plane publishes port 8080 on the VM loopback only (`127.0.0.1:8080`), so the smoke test and an operator over SSH can reach it without going through Caddy or auth. Two unauthenticated endpoints exist for this purpose:
+1. Publish the images on `main`, make the packages public and configure DNS. Set `PLATFORM_DOMAIN`, then push the next release to `main`.
+2. On a new VM the deploy script stages the bundle and reports the paths of missing secrets. Connect over IAP, enter a root shell with `sudo -i` and prepare the files below. Replace `<sha>` with the SHA from the job. Run these setup commands once on the empty installation.
 
-| Endpoint              | Returns                                                                                                                | Exposed by Caddy                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `GET /healthz`        | `{ "status": "ok" \| "degraded", "version": "<sha>" }`. `ok` when Postgres is reachable and the Docker socket answers. | Yes, publicly, for the external check and uptime monitors. Contains nothing sensitive. |
-| `GET /internal/smoke` | Per-bot summary: id, container state, last health status, applied config version.                                      | No. Loopback only.                                                                     |
+   ```bash
+   cd /opt/platform
+   install -m 0600 releases/<sha>/env.example/platform.env env/platform.env
+   openssl rand -hex 32 > env/postgres_password
+   chmod 0444 env/postgres_password
+   editor env/platform.env
+   ```
 
-`deploy.sh` passes when, within 120 seconds:
+   Use that generated password in `PLATFORM_DB_URL`. Set `PUBLIC_URL` to the HTTPS origin and generate a separate session secret. Supply the Discord settings through GitHub as described above. The host directory `env/` is root-owned and mode 0700. Postgres must be able to read its individually mounted password file as the container's postgres user.
 
-1. `/healthz` reports `ok` and the `version` equals the deployed tag, proving the new control plane is the one answering.
-2. Every bot in `/internal/smoke` is `running` with health `ok` or `degraded`. `degraded` is accepted because a bot with a placeholder Discord token in a fresh environment reports it; a bot that is `unreachable`, `crash_looping` or missing fails the deploy.
-3. Caddy answers `https://localhost/healthz` with the host header set to the domain, proving TLS and routing.
+3. Re-run the failed deploy job. It provisions and starts the platform bot alongside the core services. Provision additional bots using the [operations procedure](06-operations.md#deploying).
+4. To restore a previously healthy version manually, enter a root shell and run `/opt/platform/current/deploy.sh "$(cat /opt/platform/.previous-tag)"`. The script uses the recorded release settings and the same lock and smoke checks.
 
-The runner then repeats the `/healthz` check from outside. If that fails after the on-VM test passed, the problem is DNS or firewall, the deploy is not rolled back, and the job fails with that message.
-
-## First deploy
-
-The pipeline assumes `/opt/platform/env/platform.env` exists. On a fresh VM it does not, so the first deploy is prepared by hand once:
-
-```bash
-gcloud compute ssh platform-vm --tunnel-through-iap --zone <zone>
-sudo mkdir -p /opt/platform/env && sudo chmod 700 /opt/platform/env
-sudo cp /opt/platform/env.example/platform.env /opt/platform/env/platform.env   # shipped by the first deploy's scp step
-sudo $EDITOR /opt/platform/env/platform.env
-```
-
-Then re-run the deploy workflow. Bots are provisioned afterwards with `docker compose run --rm control-plane provision <id>` and their env files, exactly as in the operations doc.
-
-## Testing the pipeline itself
-
-- Pull requests exercise everything except `publish` and `deploy`, including the image builds and contract tests.
-- `deploy.sh` has a bash test under `deploy/test/` that runs it against a local compose project with fake images, and asserts the rollback path by making the smoke endpoint return a failure.
-- The acceptance checklist in [08-stage-1-plan.md](08-stage-1-plan.md) includes a deliberate failed deploy: a commit that makes `/healthz` return `degraded` must roll back automatically and alert.
-
-## Manual fallback
-
-If GitHub Actions is unavailable, an operator with `gcloud` and a GitHub token with `write:packages` can run the same three steps by hand: push images with `docker buildx build --push`, `scp` the three files, `ssh` and run `deploy.sh <tag>`. The script does not know or care who invoked it.
+Live M7 acceptance includes a successful runner HTTPS check and a deliberate failed release with a confirmed rollback and Discord alert. See the [stage 1 checklist](08-stage-1-plan.md).

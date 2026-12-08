@@ -3,7 +3,9 @@
   restart: unless-stopped
   labels:
     platform.bot.id: 'starter-id'
-  env_file: ./env/starter-id.env
+  env_file:
+    - path: ./env/starter-id.env
+      required: false
   environment:
     BOT_ID: 'starter-id'
     PLATFORM_URL: http://control-plane:8080

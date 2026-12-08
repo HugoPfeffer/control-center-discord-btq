@@ -1,6 +1,6 @@
 # Operations
 
-Last updated 2026-12-07. Several values below are marked TBD and tracked in [10-open-decisions.md](10-open-decisions.md).
+Last updated 2026-12-08. Several values below are marked TBD and tracked in [10-open-decisions.md](10-open-decisions.md).
 
 ## The VM
 
@@ -21,21 +21,22 @@ Last updated 2026-12-07. Several values below are marked TBD and tracked in [10-
 | Service         | Image                               | Ports             | Notes                                                                                                                                               |
 | --------------- | ----------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `caddy`         | `caddy:2`                           | 80, 443 published | Auto TLS via Let's Encrypt. Serves `dashboard` static files from a volume built by the dashboard image. Proxies `/api`, `/auth` to `control-plane`. |
-| `control-plane` | built from `platform/control-plane` | none published    | Mounts `/var/run/docker.sock` read-write and `./env`, the latter used only by the `provision` command.                                              |
+| `control-plane` | built from `platform/control-plane` | 127.0.0.1:8080    | Mounts `/var/run/docker.sock` read-write and `./env`, the latter used only by the `provision` command.                                              |
 | `dashboard`     | built from `platform/dashboard`     | none              | Build-only container that copies `dist/` into the volume Caddy serves.                                                                              |
 | `postgres`      | `postgres:16`                       | none published    | Named volume `pgdata`. Init script creates `platform_cp`.                                                                                           |
 | `<bot-id>` × N  | built from `bots/<id>`              | none published    | Label `platform.bot.id=<id>`, `env_file: ./env/<id>.env`, `restart: unless-stopped`, `mem_limit: 256m`. Added by the generator.                     |
 
-One network, `platform`, internal. Only Caddy publishes ports.
+All networked services use the `platform` bridge. Caddy publishes the public ports. The control plane also publishes its smoke endpoints on VM loopback.
 
 ## Secrets
 
-Stage 1: env files on the VM under `deploy/env/`, mode `0600`, owned by the deploy user, excluded from git by `.gitignore`. Templates with every variable name and no values live in `deploy/env.example/`.
+Stage 1: env files on the VM under `/opt/platform/env/`, mode `0600`, owned by root, excluded from git by `.gitignore`. Templates with every variable name and no values live in `deploy/env.example/`.
 
-| File           | Contents                                                                                                                                                                                      |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform.env` | `POSTGRES_PASSWORD`, `PLATFORM_DB_URL`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `OAUTH_REDIRECT_URL`, `PLATFORM_ADMIN_DISCORD_IDS`, `SESSION_SECRET`, `ALERT_WEBHOOK_URL`, `PUBLIC_URL` |
-| `<bot-id>.env` | `DISCORD_TOKEN`, `DISCORD_APPLICATION_ID`, `DATABASE_URL`, `PLATFORM_BOT_TOKEN`, plus bot-specific secrets                                                                                    |
+| File                | Contents                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `postgres_password` | Postgres initialization password, mounted as a file readable by the container inside the root-only host directory.                                                       |
+| `platform.env`      | `PLATFORM_DB_URL`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `OAUTH_REDIRECT_URL`, `PLATFORM_ADMIN_DISCORD_IDS`, `SESSION_SECRET`, `ALERT_WEBHOOK_URL`, `PUBLIC_URL` |
+| `<bot-id>.env`      | `DISCORD_TOKEN`, `DISCORD_APPLICATION_ID`, `DATABASE_URL`, `PLATFORM_BOT_TOKEN`, plus bot-specific secrets                                                               |
 
 `DATABASE_URL` and `PLATFORM_BOT_TOKEN` in a bot's file are written by `docker compose run --rm control-plane provision <id>`. Hugo writes the Discord values by hand.
 
@@ -65,32 +66,18 @@ Alerts are rate limited to one per bot per event kind per 15 minutes.
 
 ## Deploying
 
-Deploys are done by the pipeline, see [13-deploy-pipeline.md](13-deploy-pipeline.md). A push to `main` builds the images, pushes them to GitHub Container Registry, copies `compose.yaml`, `Caddyfile` and `deploy.sh` to `/opt/platform` on the VM over IAP SSH, and runs `deploy.sh <sha>`, which pulls, restarts, smoke tests and rolls back on failure. The VM never has a git checkout and nothing is built on it.
+A green push to `main` publishes SHA-tagged images. Once DNS and `PLATFORM_DOMAIN` are configured, the pipeline installs the release over IAP, checks it through Caddy and restores the previous healthy release on activation failure. For package visibility, first-time secrets and recovery, follow the [deploy pipeline runbook](13-deploy-pipeline.md#first-deploy-and-recovery).
 
-What stays manual, each done once:
-
-```bash
-# first deploy only: create the platform env file, then re-run the workflow
-gcloud compute ssh platform-vm --tunnel-through-iap --zone <zone>
-sudo cp /opt/platform/env.example/platform.env /opt/platform/env/platform.env
-sudo $EDITOR /opt/platform/env/platform.env
-```
+For the platform bot, set the Discord credentials in GitHub Actions. CI provisions it during live deployment. For each additional bot, open an IAP SSH session after the core services are healthy, enter a root shell and run the following with its actual id.
 
 ```bash
-# per bot, first time only: provision, then fill in the Discord values
-cd /opt/platform
-sudo docker compose run --rm control-plane provision <id>
-sudo $EDITOR env/<id>.env                 # DISCORD_TOKEN and DISCORD_APPLICATION_ID
-sudo docker compose up -d <id>
+cd /opt/platform/current
+docker compose run --rm control-plane provision <id>
+editor env/<id>.env                        # fill in DISCORD_TOKEN and DISCORD_APPLICATION_ID
+docker compose up -d <id>
 ```
 
-Rolling back by hand, if ever needed:
-
-```bash
-cd /opt/platform && sudo ./deploy.sh "$(cat .previous-tag)"
-```
-
-Bots keep running while the control plane restarts. They notice nothing except a brief gap in health polling.
+Subsequent deploys include the bot when its env file exists. Run Compose operations from `/opt/platform/current` in the root shell. To roll back to the preceding healthy release, run `./deploy.sh "$(cat /opt/platform/.previous-tag)"` from there.
 
 Local development uses `deploy/compose.dev.yaml` as an override that replaces image references with build contexts, so `docker compose -f compose.yaml -f compose.dev.yaml up --build` runs the same topology from source.
 

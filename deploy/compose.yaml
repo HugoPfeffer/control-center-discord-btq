@@ -1,6 +1,6 @@
 # What the VM runs. Deployed by ci.yml; the VM never builds anything.
 # Images: ${IMAGE_PREFIX}/<name>:${TAG}, both from the .env next to this file.
-# Caddy and the dashboard service arrive in M3 and M7.
+# Caddy and the dashboard are here now. TLS with a real domain is M7.
 
 name: platform
 
@@ -42,6 +42,34 @@ services:
       - '127.0.0.1:8080:8080'
     networks: [platform]
 
+  # Build-only: copies the dashboard's static files into the dashboard_dist volume, then exits 0.
+  dashboard:
+    image: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/dashboard:${TAG:-main}
+    restart: 'no'
+    network_mode: none
+    volumes:
+      - dashboard_dist:/srv
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      dashboard:
+        condition: service_completed_successfully
+      control-plane:
+        condition: service_started
+    environment:
+      SITE_ADDRESS: '${SITE_ADDRESS:-:80}'
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - dashboard_dist:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [platform]
+
   # ---- bots: one block per bot, appended by `pnpm new-bot` ----------------
   hello:
     image: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/hello:${TAG:-main}
@@ -65,6 +93,9 @@ networks:
 
 volumes:
   pgdata:
+  dashboard_dist:
+  caddy_data:
+  caddy_config:
 
 secrets:
   postgres_password:

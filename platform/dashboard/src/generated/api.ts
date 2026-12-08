@@ -384,7 +384,9 @@ export interface paths {
                 /** @enum {string} */
                 status: 'ok' | 'degraded' | 'starting' | 'stopping' | 'unreachable';
                 configVersion: number | null;
-                payload: Record<string, never>;
+                payload: {
+                  [key: string]: unknown;
+                };
               }[];
             };
           };
@@ -549,7 +551,9 @@ export interface paths {
       };
       requestBody: {
         content: {
-          'application/json': Record<string, never>;
+          'application/json': {
+            [key: string]: unknown;
+          };
         };
       };
       responses: {
@@ -591,7 +595,9 @@ export interface paths {
       };
       requestBody: {
         content: {
-          'application/json': Record<string, never>;
+          'application/json': {
+            [key: string]: unknown;
+          };
         };
       };
       responses: {
@@ -662,7 +668,9 @@ export interface paths {
                 version: number;
                 /** @description '*' for the global document. */
                 guildId: string;
-                document: Record<string, never>;
+                document: {
+                  [key: string]: unknown;
+                };
                 changedBy: string;
                 /** Format: date-time */
                 changedAt: string;
@@ -908,7 +916,9 @@ export interface components {
         checkedAt: string;
         configVersion: number | null;
         /** @description The bot's raw /v1/health response. */
-        payload: Record<string, never>;
+        payload: {
+          [key: string]: unknown;
+        };
       } | null;
       config: {
         storedVersion: number;
@@ -926,11 +936,17 @@ export interface components {
     };
     ConfigView: {
       /** @description The bot's configSchema from its manifest. */
-      schema: Record<string, never>;
-      /** @description Effective global document */
-      global: Record<string, never>;
+      schema: {
+        [key: string]: unknown;
+      };
+      /** @description Effective global document, defaults applied. */
+      global: {
+        [key: string]: unknown;
+      };
       guilds: {
-        [key: string]: Record<string, never>;
+        [key: string]: {
+          [key: string]: unknown;
+        };
       };
       /** @description 0 before the first write. */
       version: number;
@@ -948,7 +964,9 @@ export interface components {
         id: number;
         botId?: string | null;
         kind: string;
-        payload: Record<string, never> | null;
+        payload: {
+          [key: string]: unknown;
+        } | null;
         /** Format: date-time */
         occurredAt: string;
       }[];

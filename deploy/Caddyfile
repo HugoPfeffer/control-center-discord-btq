@@ -1,0 +1,27 @@
+# Edge proxy for compose.yaml. Compose sets SITE_ADDRESS from the environment.
+# In production SITE_ADDRESS is the domain and Caddy obtains a certificate on its own.
+# The default :80 is plain HTTP for local runs and CI (TLS and the domain are milestone M7).
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# Loopback-only and bot-facing endpoints: never public.
+	@internal path /internal/* /v1/*
+	handle @internal {
+		respond 404
+	}
+
+	# Control plane API, auth and the public health check. No buffering, so SSE streams flow.
+	@api path /api/* /auth/* /healthz
+	handle @api {
+		reverse_proxy control-plane:8080 {
+			flush_interval -1
+		}
+	}
+
+	# The dashboard SPA, with deep links falling back to index.html.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -9,10 +9,12 @@ cd "$(dirname "$0")/.."
 export COMPOSE_FILE=compose.yaml:compose.dev.yaml
 export COMPOSE_PROJECT_NAME=platform-e2e
 export IMAGE_PREFIX=platform TAG=dev
+export HTTP_PORT=8088 HTTPS_PORT=8443
 
 ENV_DIR="$(pwd)/env"
 ADMIN_ID=100000000000000001
 API=http://127.0.0.1:8080
+WEB=http://127.0.0.1:8088
 PASS="e2e-postgres-password-$(date +%s)"
 
 cleanup() {
@@ -20,6 +22,8 @@ cleanup() {
   docker compose logs --no-color --tail=40 control-plane || true
   echo "--- hello logs (tail)"
   docker compose logs --no-color --tail=20 hello || true
+  echo "--- caddy logs (tail)"
+  docker compose logs --no-color --tail=20 caddy || true
   docker compose down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$ENV_DIR"
 }
@@ -42,7 +46,7 @@ printf '%s\n' "$PASS" > "$ENV_DIR/postgres_password"
 DB_URL="postgres://platform_cp:${PASS}@postgres:5432/platform" # trufflehog:ignore
 cat > "$ENV_DIR/platform.env" <<ENV
 PLATFORM_DB_URL=${DB_URL}
-PUBLIC_URL=http://127.0.0.1:8080
+PUBLIC_URL=http://127.0.0.1:8088
 PLATFORM_ADMIN_DISCORD_IDS=${ADMIN_ID}
 SESSION_SECRET=e2e-session-secret-0123456789abcdef
 LOG_LEVEL=debug
@@ -52,7 +56,7 @@ ENV
 
 echo "=== build and start postgres + control plane"
 docker compose build --quiet
-docker compose up -d postgres control-plane
+docker compose up -d postgres control-plane dashboard caddy
 wait_for 60 "control plane /healthz" curl -fsS "$API/healthz"
 curl -fsS "$API/healthz" | grep -q '"status":"ok"' || fail "/healthz not ok: $(curl -s "$API/healthz")"
 
@@ -110,5 +114,24 @@ wait_for 60 "hello running after start" bash -c "api '$API/api/v1/bots/hello' | 
 
 echo "=== smoke endpoint"
 curl -fsS "$API/internal/smoke" | grep -q '"id":"hello"' || fail "/internal/smoke"
+
+echo "=== dashboard through caddy"
+wait_for 30 "caddy serving the dashboard" curl -fsS "$WEB/"
+curl -fsS "$WEB/" > /tmp/e2e-index.html || fail "GET / through caddy"
+grep -q '<div id="root">' /tmp/e2e-index.html || fail "index.html has no root element"
+grep -q '<title>Control Center</title>' /tmp/e2e-index.html || fail "index.html title is not Control Center"
+curl -fsS "$WEB/bots/hello/config" | grep -q '<div id="root">' || fail "deep link did not fall back to index.html"
+ASSET="$(grep -o 'src="/assets/[^"]*\.js"' /tmp/e2e-index.html | sed -n '1p' | sed 's/^src="//; s/"$//' || true)"
+[[ -n "$ASSET" ]] || fail "index.html references no /assets/*.js script"
+CONTENT_TYPE="$(curl -fsS -o /dev/null -w '%{content_type}' "$WEB$ASSET")" || fail "GET $ASSET through caddy"
+[[ "$CONTENT_TYPE" == *javascript* ]] || fail "$ASSET served as '$CONTENT_TYPE', not JavaScript"
+curl -fsS "$WEB/healthz" | grep -q '"status":"ok"' || fail "/healthz through caddy not ok"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/api/v1/me")" == 401 ]] || fail "/api/v1/me without cookie must be 401"
+api "$WEB/api/v1/me" | grep -q '"username":"e2e"' || fail "/api/v1/me through caddy with cookie"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/internal/smoke")" == 404 ]] || fail "/internal/smoke must not be public"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/v1/bots/hello/config")" == 404 ]] || fail "/v1/bots/hello/config must not be public"
+# The proxy must not buffer the event stream: the log events arrive within the 5 second window.
+timeout 5 curl -sN -H "Cookie: $COOKIE" "$WEB/api/v1/bots/hello/logs/stream?tail=20" > /tmp/e2e-logs-caddy.txt || true
+grep -q 'event: log' /tmp/e2e-logs-caddy.txt || fail "log stream through caddy carried no log events"
 
 echo "E2E OK"

@@ -537,3 +537,16 @@ a {
     overflow-x: auto;
   }
 }
+
+/* Health strip cells by status (BotDetailPage). */
+.health-ok {
+  background: var(--good, #2e9e5b);
+}
+.health-degraded,
+.health-starting,
+.health-stopping {
+  background: var(--warn, #d9a100);
+}
+.health-unreachable {
+  background: var(--bad, #d64545);
+}

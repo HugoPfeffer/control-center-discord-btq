@@ -30,7 +30,12 @@ export default tseslint.config(
       parserOptions: {
         projectService: {
           // Plain scripts with no tsconfig of their own.
-          allowDefaultProject: ['tools/scripts/*.mjs', 'bots/*/test/*.ts'],
+          allowDefaultProject: [
+            'tools/scripts/*.mjs',
+            'tools/dev-stack/*.mjs',
+            'tools/dev-stack/demo-bot/*.mjs',
+            'bots/*/test/*.ts',
+          ],
         },
         tsconfigRootDir: import.meta.dirname,
       },
@@ -51,7 +56,7 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['tools/scripts/**/*.mjs'],
+    files: ['tools/scripts/**/*.mjs', 'tools/dev-stack/**/*.mjs'],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: { globals: globals.node },
   },

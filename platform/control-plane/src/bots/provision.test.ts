@@ -10,8 +10,8 @@ describe('provision', () => {
   it('derives role and database url', () => {
     expect(roleFor('cs2-tracker')).toBe('bot_cs2_tracker');
     expect(
-      botDatabaseUrl('postgres://platform_cp:secret@postgres:5432/platform', 'bot_x', 'p w'),
-    ).toBe('postgres://bot_x:p%20w@postgres:5432/platform');
+      botDatabaseUrl('postgres://platform_cp:secret@postgres:5432/platform', 'bot_x', 'p w'), // trufflehog:ignore
+    ).toBe('postgres://bot_x:p%20w@postgres:5432/platform'); // trufflehog:ignore
   });
 
   it('upserts env lines without touching other keys', () => {
@@ -30,7 +30,7 @@ describe('provision', () => {
     const base = {
       store,
       logger,
-      platformDatabaseUrl: 'postgres://platform_cp:s@postgres:5432/platform',
+      platformDatabaseUrl: 'postgres://platform_cp:s@postgres:5432/platform', // trufflehog:ignore
       envDir,
     };
 
@@ -67,7 +67,7 @@ describe('provision', () => {
         id: '-bad',
         store,
         logger,
-        platformDatabaseUrl: 'postgres://a:b@c/d',
+        platformDatabaseUrl: 'postgres://a:b@c/d', // trufflehog:ignore
         envDir: tmpdir(),
       }),
     ).rejects.toThrow(/invalid bot id/);

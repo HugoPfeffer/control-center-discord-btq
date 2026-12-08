@@ -39,8 +39,9 @@ wait_for() { # <seconds> <description> <command...>
 mkdir -p "$ENV_DIR"
 chmod 700 "$ENV_DIR"
 printf '%s\n' "$PASS" > "$ENV_DIR/postgres_password"
+DB_URL="postgres://platform_cp:${PASS}@postgres:5432/platform" # trufflehog:ignore
 cat > "$ENV_DIR/platform.env" <<ENV
-PLATFORM_DB_URL=postgres://platform_cp:${PASS}@postgres:5432/platform
+PLATFORM_DB_URL=${DB_URL}
 PUBLIC_URL=http://127.0.0.1:8080
 PLATFORM_ADMIN_DISCORD_IDS=${ADMIN_ID}
 SESSION_SECRET=e2e-session-secret-0123456789abcdef

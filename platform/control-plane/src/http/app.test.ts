@@ -7,7 +7,7 @@ import { GUILD, harness, TOKEN, type Harness } from '../test-helpers.js';
 import { buildApp } from './app.js';
 
 const ENV = {
-  PLATFORM_DB_URL: 'postgres://x:y@localhost/platform',
+  PLATFORM_DB_URL: 'postgres://x:y@localhost/platform', // trufflehog:ignore
   SESSION_SECRET: 'unit-test-session-secret-0123456789',
   PLATFORM_ADMIN_DISCORD_IDS: '42, 43',
   PLATFORM_VERSION: 'test-sha',

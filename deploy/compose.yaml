@@ -1,6 +1,6 @@
 # What the VM runs. Deployed by ci.yml; the VM never builds anything.
 # Images: ${IMAGE_PREFIX}/<name>:${TAG}, both from the .env next to this file.
-# SITE_ADDRESS is the public hostname for production TLS.
+# SITE_ADDRESS is the reserved external IPv4 address for production TLS.
 
 name: platform
 
@@ -32,6 +32,8 @@ services:
         condition: service_healthy
     env_file:
       - ./env/platform.env
+      - path: ./public-origin.env
+        required: false
       - path: ./env/platform.discord.env
         required: false
         format: raw
@@ -55,7 +57,7 @@ services:
       - dashboard_dist:/srv
 
   caddy:
-    image: caddy:2
+    image: caddy:2.11.9
     restart: unless-stopped
     depends_on:
       dashboard:
@@ -63,12 +65,13 @@ services:
       control-plane:
         condition: service_started
     environment:
-      SITE_ADDRESS: '${SITE_ADDRESS:-:80}'
+      SITE_ADDRESS: '${SITE_ADDRESS:-127.0.0.1}'
     ports:
       - '${HTTP_PORT:-80}:80'
       - '${HTTPS_PORT:-443}:443'
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./routes.caddy:/etc/caddy/routes.caddy:ro
       - dashboard_dist:/srv:ro
       - caddy_data:/data
       - caddy_config:/config

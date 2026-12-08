@@ -1,6 +1,6 @@
 # Deploy pipeline
 
-A push to `main` publishes the tested release images to GitHub Container Registry. Setting the repository variable `PLATFORM_DOMAIN` enables the live deploy job. While DNS is deferred, builds, contract tests, release tests and publication can all run. See [decision log D-29, D-31 and D-34](09-decision-log.md).
+A green push to `main` publishes the tested images to GitHub Container Registry and deploys to the reserved external IPv4 address of the GCP VM. See [decision log D-29, D-31, D-34 and D-41](09-decision-log.md).
 
 ## Build and publish
 
@@ -8,7 +8,7 @@ On pull requests and pushes to `main`, `.github/workflows/ci.yml` runs the works
 
 The real release images travel between jobs as saved Docker archives. The release test loads them and drives the VM deploy script against a disposable Compose project with a local registry, trusted test certificate and webhook receiver. It covers a first deploy without bots, a provisioned bot, a repeat deploy, a failed image pull and a broken Caddy response that forces rollback. The generated bot is a test fixture and is excluded from the archives. See [Docker's workflow for sharing built images](https://docs.docker.com/build/ci/github-actions/share-image-jobs/).
 
-On pushes to `main`, the tested platform-bot image authenticates with Discord and checks its application ID and membership in at least one server. Before `PLATFORM_DOMAIN` is set, it also opens a brief SDK gateway session using the bot manifest's intents and disconnects. The check leaves slash commands and messages alone. Once deployment is enabled, the VM checks the running bot's gateway health. Pull requests exercise the contract and Compose suites with test credentials.
+On pushes to `main`, the tested platform-bot image authenticates with Discord and checks its application ID and membership in at least one server. The on-VM smoke check verifies the deployed bot’s gateway connection. Pull requests exercise the contract and Compose suites with test credentials.
 
 Set the following under **Settings → Secrets and variables → Actions** on the repository.
 
@@ -26,9 +26,9 @@ After these jobs pass on `main`, `publish` loads the same archives and pushes `g
 
 ## Live deployment
 
-The deploy job exchanges its GitHub OIDC token for the bootstrap deployer identity through Workload Identity Federation. It uses the repository variables `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `VM_NAME` and `VM_ZONE`. Set `PLATFORM_DOMAIN` to the bare public hostname once its DNS record points to the VM and ports 80 and 443 are reachable.
+The deploy job exchanges its GitHub OIDC token for the bootstrap deployer identity through Workload Identity Federation. It uses the repository variables `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `VM_NAME` and `VM_ZONE`. The workflow reads the selected VM's external IPv4 address with `gcloud compute instances describe`. Terraform reserves this address. Ports 80 and 443 must be reachable for certificate issuance and public HTTPS.
 
-The job sends a bundle containing Compose, Caddy, the deploy and smoke scripts, Postgres initialization and env examples through IAP to the OS Login user's home directory. Over IAP SSH it invokes the deploy script with sudo, the commit SHA, the image prefix and the hostname. The VM stores each complete bundle in `/opt/platform/releases/<sha>`. Its `.env` supplies the image prefix, tag and Caddy hostname. The shared secrets directory is `/opt/platform/env`.
+The job sends a bundle containing Compose, Caddy, the deploy and smoke scripts, Postgres initialization and env examples through IAP to the OS Login user's home directory. Over IAP SSH it invokes the deploy script with sudo, the commit SHA, the image prefix and the external IPv4. The VM stores each complete bundle in `/opt/platform/releases/<sha>`. Its `.env` supplies the image prefix, tag and Caddy address. The release's `public-origin.env` sets `PUBLIC_URL=https://<external-ip>` and `OAUTH_REDIRECT_URL=https://<external-ip>/auth/callback`. The shared secrets directory is `/opt/platform/env`.
 
 CI streams the Discord settings over SSH standard input. The VM writes mode-0600 Compose overrides in the shared secrets directory. The platform bot receives its token and application ID. The control plane receives the OAuth and alert settings. Its database URL, session secret and the bot's provisioned credentials stay in their existing files. A deploy retry at the same SHA applies rotated settings.
 
@@ -42,13 +42,13 @@ The on-VM check allows 120 seconds for all three conditions.
 
 1. The control plane at `127.0.0.1:8080/healthz` reports `ok` and the candidate SHA. It checks Postgres and Docker.
 2. `/internal/smoke` reports the candidate SHA and every configured bot. Each expected container must be running with a health sample from its current start. The GitHub-configured platform bot must report `ok`, which requires a connected gateway. Other bots may also report `degraded`. Missing or unexpected live bots fail the check. A removed bot can retain its database row. Caddy blocks this endpoint from the public internet.
-3. Caddy serves the same healthy SHA over HTTPS. The check connects to loopback with the configured hostname for SNI, certificate verification and routing.
+3. Caddy serves the same healthy SHA over HTTPS. The check connects to loopback while verifying the certificate against the public IP in the URL. Caddy selects that certificate for clients that omit SNI on IP-literal connections.
 
-After on-VM success, the GitHub runner independently checks the SHA and status at the public HTTPS URL using public DNS. An external failure marks the job failed and leaves the locally verified release active for diagnosis.
+After on-VM success, the GitHub runner independently checks the SHA and status at `https://<external-ip>/healthz` with the runner’s public CA trust store. An external failure marks the job failed and leaves the locally verified release active for diagnosis.
 
 ## First deploy and recovery
 
-1. Publish the images on `main`, make the packages public and configure DNS. Set `PLATFORM_DOMAIN`, then push the next release to `main`.
+1. Make the published packages public and register `https://<external-ip>/auth/callback` in the platform bot’s Discord OAuth2 redirects. Caddy requests and renews a public IP certificate using the Let’s Encrypt `shortlived` ACME profile. [Let’s Encrypt IP certificates](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability/)
 2. On a new VM the deploy script stages the bundle and reports the paths of missing secrets. Connect over IAP, enter a root shell with `sudo -i` and prepare the files below. Replace `<sha>` with the SHA from the job. Run these setup commands once on the empty installation.
 
    ```bash
@@ -59,7 +59,7 @@ After on-VM success, the GitHub runner independently checks the SHA and status a
    editor env/platform.env
    ```
 
-   Use that generated password in `PLATFORM_DB_URL`. Set `PUBLIC_URL` to the HTTPS origin and generate a separate session secret. Supply the Discord settings through GitHub as described above. The host directory `env/` is root-owned and mode 0700. Postgres must be able to read its individually mounted password file as the container's postgres user.
+   Use that generated password in `PLATFORM_DB_URL`. Generate a separate session secret. The release supplies the HTTPS origin and callback. Supply the Discord settings through GitHub as described above. The host directory `env/` is root-owned and mode 0700. Postgres must be able to read its individually mounted password file as the container's postgres user.
 
 3. Re-run the failed deploy job. It provisions and starts the platform bot alongside the core services. Provision additional bots using the [operations procedure](06-operations.md#deploying).
 4. To restore a previously healthy version manually, enter a root shell and run `/opt/platform/current/deploy.sh "$(cat /opt/platform/.previous-tag)"`. The script uses the recorded release settings and the same lock and smoke checks.

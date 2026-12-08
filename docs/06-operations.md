@@ -12,7 +12,7 @@ Last updated 2026-12-08. Several values below are marked TBD and tracked in [10-
 | Disk            | 30 GB balanced persistent disk. Postgres volume and Docker images live here.                                                    |
 | Firewall        | Inbound 22 only from the IAP TCP forwarding range, 80 and 443 from anywhere. Nothing else.                                      |
 | Service account | Dedicated VM service account with no roles in stage 1. Secret Manager access is added when secrets move there.                  |
-| Domain          | Required for TLS and OAuth redirect. See OD-05.                                                                                 |
+| Public endpoint | HTTPS on the reserved external IPv4 address. Register `https://<external-ip>/auth/callback` in Discord. See D-41.               |
 
 ## What runs
 
@@ -66,7 +66,7 @@ Alerts are rate limited to one per bot per event kind per 15 minutes.
 
 ## Deploying
 
-A green push to `main` publishes SHA-tagged images. Once DNS and `PLATFORM_DOMAIN` are configured, the pipeline installs the release over IAP, checks it through Caddy and restores the previous healthy release on activation failure. For package visibility, first-time secrets and recovery, follow the [deploy pipeline runbook](13-deploy-pipeline.md#first-deploy-and-recovery).
+A green push to `main` publishes SHA-tagged images. The pipeline installs the release over IAP, checks it through Caddy and restores the previous healthy release on activation failure. For package visibility, first-time secrets and recovery, follow the [deploy pipeline runbook](13-deploy-pipeline.md#first-deploy-and-recovery).
 
 For the platform bot, set the Discord credentials in GitHub Actions. CI provisions it during live deployment. For each additional bot, open an IAP SSH session after the core services are healthy, enter a root shell and run the following with its actual id.
 
@@ -88,7 +88,7 @@ Local development uses `deploy/compose.dev.yaml` as an override that replaces im
 | Bot shows `crash-looping`      | Open logs page, read the last lines before each restart. Fix, redeploy, then press Start. The state clears when the bot reaches `ok`.                                              |
 | Bot shows `config stale`       | Check bot health. If `degraded` with a database check failing, the bot is up but cannot apply. Restart it; it fetches current config on boot.                                      |
 | Dashboard login fails with 403 | Your Discord user ID is not in `PLATFORM_ADMIN_DISCORD_IDS`. Edit `env/platform.env` and restart `control-plane`.                                                                  |
-| Caddy cannot get a certificate | DNS does not point at the VM or port 80 is blocked. Fix DNS or firewall; Caddy retries on its own.                                                                                 |
+| Caddy cannot get a certificate | Check the assigned external IPv4, ingress on 80/443 and Caddy’s ACME logs. Caddy retries issuance automatically.                                                                   |
 | Deploy failed and rolled back  | The alert carries the smoke output. The previous tag is live. Fix forward on `main`; nothing on the VM needs touching.                                                             |
 | Disk full                      | `docker image prune -af` removes images from previous deploys. Every SHA-tagged image stays on GitHub Container Registry, so any of them can be pulled again. Check `pgdata` size. |
 | Postgres down                  | Bots go `degraded` with `database: fail` and keep answering interactions that do not need it. `docker compose restart postgres`.                                                   |

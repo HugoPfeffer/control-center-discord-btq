@@ -6,7 +6,7 @@ root=${PLATFORM_ROOT:-/opt/platform}
 source_dir=$(cd "$(dirname "$0")" && pwd)
 tag=${1:-}
 [[ "$tag" =~ ^[0-9a-f]{40}$ && ( $# == 1 || $# == 3 ) ]] || {
-  echo "Usage: deploy.sh <commit-sha> [image-prefix domain]" >&2; exit 2;
+  echo "Usage: deploy.sh <commit-sha> [image-prefix external-ipv4]" >&2; exit 2;
 }
 mkdir -p "$root/releases" "$root/env"
 exec 9>"$root/.deploy.lock"
@@ -16,14 +16,16 @@ flock -x 9
 release="$root/releases/$tag"
 if [[ ! -d "$release" ]]; then
   [[ $# == 3 ]] || { echo "Release $tag has not been staged" >&2; exit 1; }
-  [[ "$2" =~ ^[a-z0-9][a-z0-9./:-]+$ && "$3" =~ ^[a-z0-9][a-z0-9.-]*[a-z0-9]$ ]] || {
-    echo "Invalid image prefix or TLS hostname" >&2; exit 2;
+  [[ "$2" =~ ^[a-z0-9][a-z0-9./:-]+$ ]] || {
+    echo "Invalid image prefix" >&2; exit 2;
   }
+  python3 -c 'import ipaddress, sys; ipaddress.IPv4Address(sys.argv[1])' "$3"
   stage=$(mktemp -d "$root/releases/.stage.XXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
-  cp -a "$source_dir"/{compose.yaml,Caddyfile,deploy.sh,smoke.py,discord_env.py,env.example,postgres} "$stage/"
+  cp -a "$source_dir"/{compose.yaml,Caddyfile,routes.caddy,deploy.sh,smoke.py,discord_env.py,env.example,postgres} "$stage/"
   ln -s ../../env "$stage/env"
   printf 'IMAGE_PREFIX=%s\nTAG=%s\nSITE_ADDRESS=%s\n' "$2" "$tag" "$3" > "$stage/.env"
+  printf 'PUBLIC_URL=https://%s\nOAUTH_REDIRECT_URL=https://%s/auth/callback\n' "$3" "$3" > "$stage/public-origin.env"
   mv -T "$stage" "$release"
 elif [[ $# == 3 ]]; then
   # A staged SHA always names the same set of public settings.
@@ -68,11 +70,11 @@ select_services() {
 }
 
 smoke() {
-  local domain
-  domain=$(sed -n 's/^SITE_ADDRESS=//p' "$root/releases/$1/.env")
+  local public_ip
+  public_ip=$(sed -n 's/^SITE_ADDRESS=//p' "$root/releases/$1/.env")
   local live_bot=''
   if [[ -f "$root/env/platform-bot.discord.env" ]]; then live_bot=platform-bot; fi
-  LIVE_DISCORD_BOT="$live_bot" python3 "$root/releases/$1/smoke.py" "$1" "$domain" "${SMOKE_TIMEOUT_SECONDS:-120}" "${bots[*]}" "${declared[*]}"
+  LIVE_DISCORD_BOT="$live_bot" python3 "$root/releases/$1/smoke.py" "$1" "$public_ip" "${SMOKE_TIMEOUT_SECONDS:-120}" "${bots[*]}" "${declared[*]}"
 }
 
 activate() {

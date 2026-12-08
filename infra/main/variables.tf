@@ -51,13 +51,13 @@ variable "network" {
 }
 
 variable "domain" {
-  description = "Public hostname of the dashboard. Optional for the infrastructure itself; needed before M7 because Caddy's certificate and the Discord OAuth2 redirect depend on it (OD-05)."
+  description = "Optional hostname for managed DNS. The dashboard uses the reserved external IPv4 address."
   type        = string
   default     = null
 
   validation {
     condition     = var.domain == null || can(regex("^[a-z0-9.-]+\\.[a-z]{2,}$", var.domain))
-    error_message = "domain must be a bare hostname such as bots.example.dev (OD-05)."
+    error_message = "domain must be a bare hostname such as bots.example.dev."
   }
 }
 

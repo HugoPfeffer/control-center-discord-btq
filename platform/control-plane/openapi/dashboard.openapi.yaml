@@ -9,6 +9,7 @@ info:
     The dashboard (M3) generates its client from this file.
 servers:
   - url: /
+    description: Same origin as the dashboard. In production this is HTTPS on the VM’s reserved external IPv4 address.
 security:
   - session: []
 paths:

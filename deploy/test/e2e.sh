@@ -96,7 +96,9 @@ if [[ -n "${GENERATED_BOT_ID:-}" ]]; then
     api "$WEB/api/v1/bots/$GENERATED_BOT_ID" | grep -Fq "\"state\":\"$1\""
   }
   wait_for 60 "unprovisioned starter visible through Caddy" generated_status unprovisioned
-  docker compose run --rm control-plane provision "$GENERATED_BOT_ID"
+  # The CLI creates the new env file with mode 0600. Use the local operator's
+  # uid so Compose can read it on the next invocation.
+  docker compose run --rm --user "$(id -u):$(id -g)" control-plane provision "$GENERATED_BOT_ID"
   docker compose up -d --force-recreate --no-deps "$GENERATED_BOT_ID"
   generated_manifest() {
     api "$WEB/api/v1/bots/$GENERATED_BOT_ID" | grep -q '"intents":\["Guilds"\]'

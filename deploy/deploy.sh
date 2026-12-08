@@ -72,24 +72,46 @@ select_services() {
 smoke() {
   local public_ip
   public_ip=$(sed -n 's/^SITE_ADDRESS=//p' "$root/releases/$1/.env")
-  local live_bot=''
-  if [[ -f "$root/env/platform-bot.discord.env" ]]; then live_bot=platform-bot; fi
-  LIVE_DISCORD_BOT="$live_bot" python3 "$root/releases/$1/smoke.py" "$1" "$public_ip" "${SMOKE_TIMEOUT_SECONDS:-120}" "${bots[*]}" "${declared[*]}"
+  local live_bot='' live_bots=()
+  if [[ -f "$root/env/platform-bot.discord.env" ]]; then
+    live_bot=platform-bot
+    live_bots+=(platform-bot)
+  fi
+  # The SDK's explicit offline token is used only for disposable contract tests.
+  if [[ " ${bots[*]} " == *" hello "* ]] && ! grep -Fxq 'DISCORD_TOKEN=contract-test' "$root/env/hello.env"; then
+    live_bots+=(hello)
+  fi
+  # Older staged smoke scripts still use the singular setting during rollback.
+  LIVE_DISCORD_BOT="$live_bot" LIVE_DISCORD_BOTS="${live_bots[*]}" \
+    python3 "$root/releases/$1/smoke.py" "$1" "$public_ip" "${SMOKE_TIMEOUT_SECONDS:-120}" "${bots[*]}" "${declared[*]}"
 }
 
 activate() {
+  local service bot_env
   select_services "$1" || return 1
-  if [[ -f "$root/env/platform-bot.discord.env" && " ${bots[*]} " == *" platform-bot "* ]]; then
-    local bot_env="$root/env/platform-bot.env"
-    if ! [[ -s "$bot_env" ]] || ! grep -q '^PLATFORM_BOT_TOKEN=.' "$bot_env"; then
-      compose "$1" run --rm --pull never --user "$(id -u):$(id -g)" control-plane provision platform-bot || return 1
-      grep -q '^PLATFORM_BOT_TOKEN=.' "$bot_env" || {
-        echo 'Missing provisioned platform-bot credentials. Restore its VM env file.' >&2; return 1;
+  for service in "${bots[@]}"; do
+    case "$service" in
+      platform-bot) [[ -f "$root/env/platform-bot.discord.env" ]] || continue ;;
+      hello) grep -q '^DISCORD_TOKEN=.' "$root/env/hello.env" || continue ;;
+      *) continue ;;
+    esac
+    bot_env="$root/env/$service.env"
+    if ! grep -qs '^PLATFORM_BOT_TOKEN=.' "$bot_env"; then
+      compose "$1" run --rm --pull never --user "$(id -u):$(id -g)" control-plane provision "$service" || return 1
+      grep -qs '^PLATFORM_BOT_TOKEN=.' "$bot_env" || {
+        echo "Missing provisioned $service credentials. Restore its VM env file." >&2; return 1;
       }
     fi
-  fi
+  done
   compose "$1" up -d --no-build --pull never --remove-orphans "${selected[@]}" || return 1
   smoke "$1"
+}
+
+restore_release() {
+  # A bot enabled during this rollout might never have run on the previous SHA.
+  select_services "$1" || return 1
+  compose "$1" pull --policy missing "${selected[@]}" || return 1
+  activate "$1"
 }
 
 notify() {
@@ -121,7 +143,7 @@ if [[ -f "$root/.deploying" ]]; then
   interrupted=$(cat "$root/.deploying")
   echo "Reconciling interrupted release $interrupted"
   if [[ -n "$previous" ]]; then
-    activate "$previous" || { notify "Recovery of $previous failed"; exit 1; }
+    restore_release "$previous" || { notify "Recovery of $previous failed"; exit 1; }
   else
     compose "$interrupted" stop
   fi
@@ -164,7 +186,7 @@ cat "$report" >&2
 details=$(grep '^Smoke failed for ' "$report" | tail -1 || true)
 rm -f "$report"
 if [[ -n "$previous" ]]; then
-  if activate "$previous"; then
+  if restore_release "$previous"; then
     rm -f "$root/.deploying"
     notify "Deploy FAILED $tag, rolled back to $previous" "$details"
   else

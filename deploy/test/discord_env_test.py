@@ -35,6 +35,44 @@ class DiscordSettingsTest(unittest.TestCase):
             self.assertNotIn("ALERT_WEBHOOK_URL", platform.read_text())
             self.assertEqual(base.read_text(), "# credentials from provision\n")
 
+    def test_hello_credentials_are_optional_and_preserve_provisioned_values(self):
+        settings = dict.fromkeys(KEYS, "")
+        settings.update(DISCORD_TOKEN="platform-fixture", DISCORD_APPLICATION_ID="123")
+        hello = dict(HELLO_DISCORD_TOKEN="hello-fixture", HELLO_DISCORD_APPLICATION_ID="456")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "hello.env"
+            install(root, settings)
+            self.assertFalse(path.exists())
+            existing = "# operator settings\nPLATFORM_BOT_TOKEN=local-fixture\nDATABASE_URL=local-db\n"
+            path.write_text(existing + "export DISCORD_TOKEN=old\nDISCORD_APPLICATION_ID=789\n")
+            install(root, {**settings, **hello})
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.read_text(), existing + "DISCORD_TOKEN=hello-fixture\nDISCORD_APPLICATION_ID=456\n")
+            self.assertNotIn("HELLO_", (root / "platform.discord.env").read_text())
+            self.assertNotIn("hello-fixture", (root / "platform-bot.discord.env").read_text())
+            install(root, {**settings, **hello, "HELLO_DISCORD_TOKEN": "rotated-fixture"})
+            rotated = path.read_text()
+            self.assertIn("DISCORD_TOKEN=rotated-fixture", rotated)
+            self.assertNotIn("hello-fixture", rotated)
+            # A legacy payload or an omitted pair leaves the VM's credentials intact.
+            install(root, {k: v for k, v in settings.items() if not k.startswith("HELLO_")})
+            install(root, settings)
+            self.assertEqual(path.read_text(), rotated)
+
+    def test_hello_requires_a_complete_separate_identity_before_writing(self):
+        settings = dict.fromkeys(KEYS, "")
+        settings.update(DISCORD_TOKEN="platform-fixture", DISCORD_APPLICATION_ID="123")
+        invalid = [("", "456"), ("hello-fixture", ""), ("hello-fixture", "abc"),
+                   ("hello-fixture", "123"), ("platform-fixture", "456"), ("ill$form", "456")]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for token, app_id in invalid:
+                with self.subTest(app_id=app_id), self.assertRaises(ValueError):
+                    install(root, {**settings, "HELLO_DISCORD_TOKEN": token,
+                                   "HELLO_DISCORD_APPLICATION_ID": app_id})
+                self.assertEqual(list(root.iterdir()), [])
+
     def test_rejects_invalid_input_before_writing(self):
         values = dict.fromkeys(KEYS, "")
         values.update(DISCORD_TOKEN="test", DISCORD_APPLICATION_ID="123")

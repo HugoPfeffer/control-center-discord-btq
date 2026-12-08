@@ -1,6 +1,6 @@
 # Stage 1 plan
 
-Last updated 2026-12-07. Stage 1 ends when every item in the acceptance checklist is true on the VM.
+Last updated 2026-12-08. Stage 1 ends when every item in the acceptance checklist is true on the VM.
 
 ## Milestones
 
@@ -45,7 +45,7 @@ Each milestone is independently mergeable and leaves `main` green.
 
 - `bots/platform-bot` on the TS SDK. `/help` returns an ephemeral message with the dashboard URL and a one-paragraph how-to. Its Discord application doubles as the OAuth2 app for login.
 - Done when: `/help` works in Hugo's server from a local compose run with a tunnel, or on the VM.
-- Status 2026-12-08: **merged in PR #6. Live acceptance still needs a successful `/help` in Hugo’s server.** `bots/platform-bot` answers `/help` privately with a per-server help text and the dashboard address, both from configuration (D-40), and passes all ten contract checks in Docker mode in CI. The contract suite gained its tenth check with a provisioned Postgres, and the SDK's live Discord path got unit tests against a fake client, which found and fixed two bugs before it ever met Discord; an Opus pass against the discord.js source then fixed health reporting after a gateway drop and made an unrecoverable close exit 1. No tunnel or Docker is needed for the done-when: `pnpm dev:stack` runs the bot from the desktop against real Discord when `tools/dev-stack/env/platform-bot.env` holds the application's token and id (steps in `bots/platform-bot/README.md`).
+- Merged in PR #6. Hugo verified the private `/help` reply in his server on 2026-12-08. It includes the live dashboard address.
 
 ### M5. Template and generator
 
@@ -70,18 +70,20 @@ Each milestone is independently mergeable and leaves `main` green.
 - Control plane gains `GET /healthz` (public, via Caddy) and `GET /internal/smoke` (loopback only), and publishes `127.0.0.1:8080`.
 - `ci.yml` gains `images` (build and contract test on every push), `publish` and `deploy` (main only) per [13-deploy-pipeline.md](13-deploy-pipeline.md).
 - Done when: a push to `main` reaches the VM with the platform services up and `/healthz` green from the runner, and a deliberate commit that breaks `/healthz` is rolled back automatically with an alert in Discord.
-- The release workflow and disposable rollback test are implemented. Live acceptance checks public HTTPS on the reserved IP and a deliberate rollback with a Discord alert.
+- The release workflow, disposable rollback test and public HTTPS deployment are verified. The deliberate production rollback and its Discord alert are pending.
 
 ### M8. Production bring-up and acceptance
 
 - Platform env file created, platform bot and `hello` provisioned with real Discord applications, Caddy serving a publicly trusted certificate for the external IP.
 - Done when: the acceptance checklist passes.
+- On 2026-12-08, the [main deployment](https://github.com/HugoPfeffer/control-center-discord-btq/actions/runs/48129781375) published and deployed `f5aded9`. Public HTTPS returned that SHA and status `ok`. The VM reported a healthy platform bot, running Caddy, control plane and Postgres, and the completed dashboard container. The release directory had no Git checkout. The [infrastructure run](https://github.com/HugoPfeffer/control-center-discord-btq/actions/runs/48129781325) reported an empty plan and verified the VM.
+- The next live check is `/hello` from the separate hello application. Its [deployment settings](13-deploy-pipeline.md#build-and-publish) are optional. The remaining dashboard, crash-alert and rollback items require production observations.
 
 Suggested order is M0, then M6 and M1 in parallel, then M2, M3, M4, M5, M7, M8. M4 can be done any time after M1. M5 can start after M1 and finish after M3. M7 needs M2 for the smoke endpoints and M6 for the VM.
 
 ## Acceptance checklist
 
-- [ ] `platform-bot` is online in Hugo's server and `/help` answers with the dashboard URL.
+- [x] `platform-bot` is online in Hugo's server and `/help` answers with the dashboard URL.
 - [ ] `hello` was generated from the template and is online, `/hello` answers.
 - [ ] Dashboard login works for Hugo and returns 403 for another Discord account.
 - [ ] Dashboard lists both bots with health `ok`.
@@ -90,9 +92,9 @@ Suggested order is M0, then M6 and M1 in parallel, then M2, M3, M4, M5, M7, M8. 
 - [ ] Changing `greeting` for one guild in the dashboard changes `/hello` output in that guild and not another, without a restart, within 5 seconds.
 - [ ] Killing `hello` with `docker kill` produces a Discord alert with logs attached and the bot returns on its own.
 - [ ] `docker compose ps` on the VM shows every service from a single `compose.yaml`, and no git checkout exists on the VM.
-- [ ] CI is green on `main` and includes the contract tests for both bots.
+- [x] CI is green on `main` and includes the contract tests for both bots.
 - [ ] Every GCP resource the platform uses is in Terraform state; `terraform plan` on `infra/main` is empty.
-- [ ] A push to `main` deploys to the VM with no manual step, and the run's external `/healthz` check passes.
+- [x] A push to `main` deploys to the VM with no manual step, and the run's external `/healthz` check passes.
 - [ ] A deliberate commit that makes `/healthz` return `degraded` is rolled back automatically, the previous version is live within 3 minutes, and Discord receives the failure alert with the smoke output.
 - [ ] `docs/12-infrastructure.md` and `docs/13-deploy-pipeline.md` are sufficient to rebuild the project from an empty GCP project.
 

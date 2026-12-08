@@ -1,7 +1,7 @@
-// CI feeds this script to Node in the tested platform-bot image, from /app.
+// CI feeds this script to Node in a tested bot image, from /app.
 const { DISCORD_TOKEN: token, DISCORD_APPLICATION_ID: applicationId } = process.env;
 if (!token || !applicationId) {
-  throw new Error('Set the PLATFORM_BOT_DISCORD_TOKEN secret and DISCORD_APPLICATION_ID variable.');
+  throw new Error('Set both the token secret and application ID variable for this bot.');
 }
 if (!/^[A-Za-z0-9._-]+$/.test(token) || !/^\d+$/.test(applicationId)) {
   throw new Error('Check the bot token and numeric application ID in GitHub Actions settings.');

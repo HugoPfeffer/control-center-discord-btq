@@ -117,6 +117,14 @@ test('restarts, stops and starts a bot', async ({ page }) => {
 
   await hello.getByRole('button', { name: 'Start hello', exact: true }).click();
   await expect(hello.getByText('running', { exact: true })).toBeVisible();
+
+  // The row read "running" before the restart too, so prove each action reached the control
+  // plane: its event log on the detail page records all three.
+  await hello.getByRole('link').click();
+  const events = page.getByRole('table', { name: 'Recent events', exact: true });
+  for (const kind of ['bot.restart', 'bot.stop', 'bot.start']) {
+    await expect(events.getByRole('cell', { name: kind, exact: true }).first()).toBeVisible();
+  }
 });
 
 test('renders a rich schema and flags restart-required changes', async ({ page }) => {

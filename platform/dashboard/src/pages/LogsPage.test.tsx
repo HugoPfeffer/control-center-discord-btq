@@ -398,6 +398,51 @@ describe('LogsPage', () => {
     );
   });
 
+  it('replaces the paused view with the replay after a reconnect instead of duplicating lines', () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderPage();
+    act(() => {
+      current().open();
+      current().emit('log', logEvent('stdout', 'line 1'));
+      current().emit('log', logEvent('stdout', 'line 2'));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    act(() => {
+      current().fail();
+    });
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    act(() => {
+      current().open();
+      current().emit('log', logEvent('stdout', 'line 1'));
+      current().emit('log', logEvent('stdout', 'line 2'));
+      current().emit('log', logEvent('stdout', 'line 3'));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+
+    const rows = Array.from(logView().querySelectorAll('.log-line'), (row) => row.textContent);
+    expect(rows).toEqual(['line 1', 'line 2', 'line 3']);
+  });
+
+  it('appends lines held while paused when the stream did not reconnect', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    act(() => {
+      current().open();
+      current().emit('log', logEvent('stdout', 'line 1'));
+      current().emit('log', logEvent('stdout', 'line 2'));
+    });
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    act(() => {
+      current().emit('log', logEvent('stdout', 'line 3'));
+    });
+    await user.click(screen.getByRole('button', { name: 'Resume' }));
+
+    const rows = Array.from(logView().querySelectorAll('.log-line'), (row) => row.textContent);
+    expect(rows).toEqual(['line 1', 'line 2', 'line 3']);
+  });
+
   it('keeps Follow on, and turns it off when the user scrolls away from the bottom', async () => {
     const user = userEvent.setup();
     renderPage();

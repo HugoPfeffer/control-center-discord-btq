@@ -31,9 +31,12 @@ interface Feed {
   lines: LogEntry[];
   pending: LogEntry[];
   paused: boolean;
+  // True when the stream reconnected while paused: `pending` then holds a fresh replay of the
+  // whole tail, which supersedes `lines` on Resume instead of being appended to them.
+  replaced: boolean;
 }
 
-const EMPTY_FEED: Feed = { lines: [], pending: [], paused: false };
+const EMPTY_FEED: Feed = { lines: [], pending: [], paused: false, replaced: false };
 
 function toLevel(value: string): LogLevel {
   switch (value) {
@@ -128,7 +131,9 @@ function LogsPageInner({ botId }: LogsPageInnerProps): React.JSX.Element {
         setConnection('connected');
         setErrorMessage(null);
         setFeed((previous) =>
-          previous.paused ? { ...previous, pending: [] } : { ...previous, lines: [], pending: [] },
+          previous.paused
+            ? { ...previous, pending: [], replaced: true }
+            : { ...previous, lines: [], pending: [], replaced: false },
         );
       };
       current.addEventListener('log', (event: MessageEvent) => {
@@ -174,19 +179,17 @@ function LogsPageInner({ botId }: LogsPageInnerProps): React.JSX.Element {
   }, [follow, lastKey]);
 
   const togglePause = (): void => {
-    setFeed((previous) =>
-      previous.paused
-        ? {
-            lines: appendCapped(previous.lines, previous.pending, BUFFER_CAP),
-            pending: [],
-            paused: false,
-          }
-        : { ...previous, paused: true },
-    );
+    setFeed((previous) => {
+      if (!previous.paused) return { ...previous, paused: true };
+      const lines = previous.replaced
+        ? appendCapped<LogEntry>([], previous.pending, BUFFER_CAP)
+        : appendCapped(previous.lines, previous.pending, BUFFER_CAP);
+      return { lines, pending: [], paused: false, replaced: false };
+    });
   };
 
   const clear = (): void => {
-    setFeed((previous) => ({ ...previous, lines: [], pending: [] }));
+    setFeed((previous) => ({ ...previous, lines: [], pending: [], replaced: false }));
   };
 
   return (
@@ -231,7 +234,7 @@ function LogsPageInner({ botId }: LogsPageInnerProps): React.JSX.Element {
           type="button"
           className="btn btn-small"
           onClick={() => {
-            download(botId, [...feed.lines, ...feed.pending]);
+            download(botId, feed.replaced ? feed.pending : [...feed.lines, ...feed.pending]);
           }}
         >
           Download

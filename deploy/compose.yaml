@@ -117,6 +117,24 @@ services:
     mem_limit: 256m
     networks: [platform]
 
+  'pago':
+    image: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/pago:${TAG:-main}
+    restart: unless-stopped
+    labels:
+      platform.bot.id: 'pago'
+    env_file:
+      - path: ./env/pago.env
+        required: false
+    environment:
+      BOT_ID: 'pago'
+      PLATFORM_URL: http://control-plane:8080
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
+    networks: [platform]
+
 networks:
   platform:
     name: platform

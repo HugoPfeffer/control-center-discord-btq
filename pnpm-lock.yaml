@@ -225,6 +225,12 @@ importers:
         specifier: workspace:*
         version: link:../../sdks/typescript
 
+  bots/pago:
+    dependencies:
+      '@platform/sdk':
+        specifier: workspace:*
+        version: link:../../sdks/typescript
+
   bots/platform-bot:
     dependencies:
       '@platform/sdk':

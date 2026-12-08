@@ -296,6 +296,8 @@ export class PgStore implements Store {
     const s = ident(schema);
     const pw = password.replaceAll("'", "''");
     await this.sql.begin(async (tx) => {
+      // Postgres 16: the creator must be able to SET ROLE to the new role to make it a schema owner.
+      await tx.unsafe(`set local createrole_self_grant = 'set'`);
       await tx.unsafe(`create role ${r} login password '${pw}'`);
       await tx.unsafe(`create schema if not exists ${s} authorization ${r}`);
       await tx.unsafe(`alter role ${r} set search_path = ${s}`);

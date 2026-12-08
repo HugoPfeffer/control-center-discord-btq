@@ -32,7 +32,7 @@ Discord-aware widgets (`channel`, `role`) are populated by asking the control pl
 
 ## API
 
-The dashboard is the only client. The API is JSON over HTTP under `/api`, versioned by path. Shapes are defined as OpenAPI in `platform/protocol/control-plane.openapi.yaml`, and the TypeScript client is generated from it.
+The dashboard is the only client. The API is JSON over HTTP under `/api`, versioned by path. Shapes are defined as OpenAPI in `platform/control-plane/openapi/dashboard.openapi.yaml`, and the TypeScript client is generated from it. It is deliberately not in `platform/protocol`: the dashboard API changes with the dashboard, the protocol changes with the bot contract (D-37).
 
 ```
 POST   /auth/login                 -> redirect to Discord
@@ -60,7 +60,10 @@ GET    /api/v1/bots/:id/logs/stream            -> server-sent events, one log li
 
 GET    /api/v1/platform/status
 POST   /api/v1/platform/alerts/test
+GET    /api/v1/platform/events
 ```
+
+For `curl` without a browser, `docker compose run --rm control-plane session create --user <discordId>` prints a session cookie for an allowlisted user; the operator already has database access over SSH, so this adds no new trust.
 
 Every mutating call writes a row in `platform.events` with the acting user.
 

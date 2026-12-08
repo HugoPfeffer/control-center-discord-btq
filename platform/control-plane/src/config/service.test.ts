@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import { GLOBAL_GUILD } from '../db/types.js';
+import { GUILD, harness } from '../test-helpers.js';
+import { ConfigError } from './service.js';
+
+describe('ConfigService', () => {
+  it('serves defaults with version 0 before any write and no stale flag', async () => {
+    const h = await harness();
+    const view = await h.config.view('hello');
+    expect(view.version).toBe(0);
+    expect(view.global).toEqual({ greeting: 'Hello', mode: 'quiet' });
+    expect(view.delivery.stale).toBe(false);
+    expect((await h.config.effectivePayload('hello')).version).toBe(1);
+  });
+
+  it('writes a revision, pushes the full effective payload and records delivery', async () => {
+    const h = await harness();
+    const version = await h.config.putGlobal('hello', { mode: 'loud' }, 'user1');
+    expect(version).toBe(1);
+    await h.config.settled('hello');
+    expect(h.bot.pushes).toHaveLength(1);
+    expect(h.bot.pushes[0]).toEqual({
+      version: 1,
+      global: { mode: 'loud', greeting: 'Hello' },
+      guilds: {},
+    });
+    const view = await h.config.view('hello');
+    expect(view.delivery.appliedVersion).toBe(1);
+    expect(view.delivery.stale).toBe(false);
+    const kinds = (await h.store.listEvents('hello', 10)).map((e) => e.kind);
+    expect(kinds).toContain('config.saved');
+    expect(kinds).toContain('config.applied');
+  });
+
+  it('layers guild overrides, removes them, and restores old revisions', async () => {
+    const h = await harness();
+    await h.config.putGlobal('hello', { mode: 'loud' }, 'u');
+    await h.config.putGuild('hello', GUILD, { greeting: 'Oi' }, 'u');
+    await h.config.settled('hello');
+    let payload = await h.config.effectivePayload('hello');
+    expect(payload).toEqual({
+      version: 2,
+      global: { mode: 'loud', greeting: 'Hello' },
+      guilds: { [GUILD]: { greeting: 'Oi' } },
+    });
+
+    await h.config.deleteGuild('hello', GUILD, 'u');
+    payload = await h.config.effectivePayload('hello');
+    expect(payload.version).toBe(3);
+    expect(payload.guilds).toEqual({});
+
+    const restored = await h.config.restore('hello', 2, 'u');
+    expect(restored).toBe(4);
+    payload = await h.config.effectivePayload('hello');
+    expect(payload.guilds).toEqual({ [GUILD]: { greeting: 'Oi' } });
+    const revisions = await h.config.revisions('hello');
+    expect(revisions.map((r) => [r.version, r.guildId])).toEqual([
+      [4, GUILD],
+      [3, GUILD],
+      [2, GUILD],
+      [1, GLOBAL_GUILD],
+    ]);
+  });
+
+  it('rejects invalid documents and unknown bots with typed errors', async () => {
+    const h = await harness();
+    await expect(h.config.putGlobal('hello', { mode: 'medium' }, 'u')).rejects.toMatchObject({
+      status: 400,
+    });
+    await expect(h.config.putGuild('hello', 'abc', { greeting: 'x' }, 'u')).rejects.toMatchObject({
+      status: 400,
+    });
+    await expect(h.config.putGuild('hello', GUILD, { mode: 'loud' }, 'u')).rejects.toMatchObject({
+      status: 400,
+    });
+    await expect(h.config.view('nope')).rejects.toBeInstanceOf(ConfigError);
+    await expect(h.config.restore('hello', 99, 'u')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('refuses writes until the manifest has been seen', async () => {
+    const h = await harness({ manifestStored: false });
+    h.bot.reachable = false;
+    await h.store.updateBot('hello', { manifest: null });
+    await expect(h.config.putGlobal('hello', {}, 'u')).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('marks delivery stale and alerts when the bot is unreachable after retries', async () => {
+    const h = await harness();
+    h.bot.reachable = false;
+    await h.config.putGlobal('hello', { mode: 'loud' }, 'u');
+    await h.config.settled('hello');
+    const view = await h.config.view('hello');
+    expect(view.delivery.stale).toBe(true);
+    expect(view.delivery.pushedVersion).toBe(1);
+    expect(view.delivery.lastError).toMatch(/unreachable/);
+    expect(h.alerter.sent.map((a) => a.kind)).toContain('config.failed');
+    expect(h.bot.requests.filter((r) => r.includes('/v1/config'))).toHaveLength(3);
+  });
+
+  it('does not retry a 422 and records the reason', async () => {
+    const h = await harness();
+    h.bot.rejectPush = true;
+    await h.config.putGlobal('hello', { mode: 'loud' }, 'u');
+    await h.config.settled('hello');
+    expect(h.bot.requests.filter((r) => r.includes('/v1/config'))).toHaveLength(1);
+    expect((await h.config.view('hello')).delivery.lastError).toMatch(/rejected version 1/);
+  });
+
+  it('records a delivery error when the container is not running', async () => {
+    const h = await harness();
+    h.docker.emit({ action: 'die', containerId: 'ctr-hello', exitCode: 1 });
+    await h.supervisor.refresh();
+    await h.config.putGlobal('hello', { mode: 'loud' }, 'u');
+    await h.config.settled('hello');
+    expect((await h.config.view('hello')).delivery.lastError).toMatch(/not running/);
+  });
+});

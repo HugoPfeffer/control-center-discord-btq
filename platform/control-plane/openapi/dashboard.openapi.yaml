@@ -1,0 +1,415 @@
+openapi: 3.1.0
+info:
+  title: Control Center dashboard API
+  version: '1'
+  description: |
+    The JSON API the dashboard consumes, under /api/v1, plus login. Not part of
+    the bot contract (that is platform/protocol); it changes with the dashboard.
+    Every route under /api/v1 requires the session cookie set by /auth/callback.
+    The dashboard (M3) generates its client from this file.
+servers:
+  - url: /
+security:
+  - session: []
+paths:
+  /auth/login:
+    get:
+      security: []
+      summary: Redirect to Discord OAuth2 (identify scope)
+      responses:
+        '302': { description: Redirect to Discord. }
+        '503': { description: Login not configured. }
+  /auth/callback:
+    get:
+      security: []
+      summary: OAuth2 callback; sets the session cookie and redirects to /
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+      responses:
+        '302': { description: Logged in. }
+        '400': { description: Bad state or code. }
+        '403': { description: Discord user not on the allowlist. }
+  /auth/logout:
+    post:
+      summary: Destroy the session
+      responses:
+        '204': { description: Logged out. }
+  /api/v1/me:
+    get:
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [discordUserId, username, expiresAt]
+                properties:
+                  discordUserId: { type: string }
+                  username: { type: string }
+                  expiresAt: { type: string, format: date-time }
+  /api/v1/bots:
+    get:
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bots]
+                properties:
+                  bots: { type: array, items: { $ref: '#/components/schemas/Bot' } }
+  /api/v1/bots/{id}:
+    get:
+      parameters: [{ $ref: '#/components/parameters/botId' }]
+      responses:
+        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Bot' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/bots/{id}/start:
+    post:
+      parameters: [{ $ref: '#/components/parameters/botId' }]
+      responses:
+        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Bot' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/v1/bots/{id}/stop:
+    post:
+      parameters: [{ $ref: '#/components/parameters/botId' }]
+      responses:
+        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Bot' } } } }
+  /api/v1/bots/{id}/restart:
+    post:
+      parameters: [{ $ref: '#/components/parameters/botId' }]
+      responses:
+        '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Bot' } } } }
+  /api/v1/bots/{id}/health:
+    get:
+      parameters:
+        - { $ref: '#/components/parameters/botId' }
+        - {
+            name: since,
+            in: query,
+            schema: { type: string, format: date-time },
+            description: Default 24 hours ago.,
+          }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [health]
+                properties:
+                  health:
+                    type: array
+                    items:
+                      type: object
+                      required: [checkedAt, status, configVersion, payload]
+                      properties:
+                        checkedAt: { type: string, format: date-time }
+                        status:
+                          { type: string, enum: [ok, degraded, starting, stopping, unreachable] }
+                        configVersion: { type: [integer, 'null'] }
+                        payload: { type: object }
+  /api/v1/bots/{id}/guilds:
+    get:
+      parameters: [{ $ref: '#/components/parameters/botId' }]
+      responses:
+        '200':
+          description: Live from the bot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [guilds]
+                properties:
+                  guilds:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, iconUrl]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        iconUrl: { type: [string, 'null'] }
+        '503': { description: Bot not running or unreachable; guilds is empty. }
+  /api/v1/bots/{id}/events:
+    get:
+      parameters:
+        - { $ref: '#/components/parameters/botId' }
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 500 } }
+      responses:
+        '200':
+          { content: { application/json: { schema: { $ref: '#/components/schemas/EventList' } } } }
+  /api/v1/bots/{id}/config:
+    get:
+      parameters: [{ $ref: '#/components/parameters/botId' }]
+      responses:
+        '200':
+          { content: { application/json: { schema: { $ref: '#/components/schemas/ConfigView' } } } }
+        '409': { description: Manifest not seen yet. }
+  /api/v1/bots/{id}/config/global:
+    put:
+      parameters: [{ $ref: '#/components/parameters/botId' }]
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              {
+                schema:
+                  {
+                    type: object,
+                    description: Full global document. Missing fields take schema defaults.,
+                  },
+              },
+          }
+      responses:
+        '200':
+          { content: { application/json: { schema: { $ref: '#/components/schemas/Version' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /api/v1/bots/{id}/config/guilds/{guildId}:
+    put:
+      parameters:
+        [{ $ref: '#/components/parameters/botId' }, { $ref: '#/components/parameters/guildId' }]
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              {
+                schema:
+                  {
+                    type: object,
+                    description: Only x-scope guild properties. Replaces the override.,
+                  },
+              },
+          }
+      responses:
+        '200':
+          { content: { application/json: { schema: { $ref: '#/components/schemas/Version' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      parameters:
+        [{ $ref: '#/components/parameters/botId' }, { $ref: '#/components/parameters/guildId' }]
+      responses:
+        '200':
+          { content: { application/json: { schema: { $ref: '#/components/schemas/Version' } } } }
+  /api/v1/bots/{id}/config/revisions:
+    get:
+      parameters: [{ $ref: '#/components/parameters/botId' }]
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revisions]
+                properties:
+                  revisions:
+                    type: array
+                    items:
+                      type: object
+                      required: [version, guildId, document, changedBy, changedAt]
+                      properties:
+                        version: { type: integer }
+                        guildId: { type: string, description: "'*' for the global document." }
+                        document: { type: object }
+                        changedBy: { type: string }
+                        changedAt: { type: string, format: date-time }
+  /api/v1/bots/{id}/config/revisions/{version}/restore:
+    post:
+      parameters:
+        - { $ref: '#/components/parameters/botId' }
+        - { name: version, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          { content: { application/json: { schema: { $ref: '#/components/schemas/Version' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/bots/{id}/logs/stream:
+    get:
+      summary: Server-sent events, one `log` event per line
+      parameters:
+        - { $ref: '#/components/parameters/botId' }
+        - { name: tail, in: query, schema: { type: integer, default: 200, maximum: 2000 } }
+      responses:
+        '200':
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: 'event: log / data: {"stream":"stdout"|"stderr","line":"..."}; event: error on failure.'
+  /api/v1/platform/status:
+    get:
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  [
+                    version,
+                    startedAt,
+                    postgres,
+                    docker,
+                    alertWebhookConfigured,
+                    adminDiscordIds,
+                    bots,
+                  ]
+                properties:
+                  version: { type: string }
+                  startedAt: { type: string, format: date-time }
+                  postgres: { type: object, properties: { ok: { type: boolean } } }
+                  docker:
+                    type: object
+                    properties:
+                      ok: { type: boolean }
+                      serverVersion: { type: string }
+                      containersRunning: { type: integer }
+                  alertWebhookConfigured: { type: boolean }
+                  adminDiscordIds: { type: array, items: { type: string } }
+                  bots: { type: integer }
+  /api/v1/platform/alerts/test:
+    post:
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: { type: object, required: [sent], properties: { sent: { type: boolean } } }
+  /api/v1/platform/events:
+    get:
+      parameters:
+        [{ name: limit, in: query, schema: { type: integer, default: 100, maximum: 500 } }]
+      responses:
+        '200':
+          { content: { application/json: { schema: { $ref: '#/components/schemas/EventList' } } } }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: platform_session
+  parameters:
+    botId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$' }
+    guildId:
+      name: guildId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9]{15,22}$' }
+  responses:
+    Error:
+      description: Error.
+      content:
+        application/json:
+          schema: { type: object, required: [error], properties: { error: { type: string } } }
+    ValidationError:
+      description: The document does not match the bot's schema.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, details]
+            properties:
+              error: { type: string }
+              details:
+                type: array
+                items:
+                  type: object
+                  required: [path, message]
+                  properties:
+                    path: { type: string, description: JSON pointer into the document. }
+                    message: { type: string }
+  schemas:
+    Version:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, description: The new per-bot configuration version. }
+    Bot:
+      type: object
+      required:
+        [
+          id,
+          name,
+          description,
+          version,
+          state,
+          desiredState,
+          container,
+          health,
+          config,
+          intents,
+          capabilities,
+          guildCount,
+        ]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        version: { type: [string, 'null'] }
+        state: { type: string, enum: [unprovisioned, running, stopped, crash_looping, unknown] }
+        desiredState: { type: string, enum: [running, stopped] }
+        container:
+          type: [object, 'null']
+          required: [id, state, image, startedAt]
+          properties:
+            id: { type: string }
+            state: { type: string }
+            image: { type: string }
+            startedAt: { type: [string, 'null'], format: date-time }
+        health:
+          type: [object, 'null']
+          required: [status, checkedAt, configVersion, payload]
+          properties:
+            status: { type: string }
+            checkedAt: { type: string, format: date-time }
+            configVersion: { type: [integer, 'null'] }
+            payload: { type: object, description: The bot's raw /v1/health response. }
+        config:
+          type: object
+          required: [storedVersion, pushedVersion, appliedVersion, stale, lastError]
+          properties:
+            storedVersion: { type: integer }
+            pushedVersion: { type: [integer, 'null'] }
+            appliedVersion: { type: [integer, 'null'] }
+            stale: { type: boolean, description: The bot runs an older version than stored. }
+            lastError: { type: [string, 'null'] }
+        intents: { type: array, items: { type: string } }
+        capabilities: { type: object, additionalProperties: { type: boolean } }
+        guildCount: { type: [integer, 'null'] }
+    ConfigView:
+      type: object
+      required: [schema, global, guilds, version, delivery]
+      properties:
+        schema: { type: object, description: The bot's configSchema from its manifest. }
+        global: { type: object, description: Effective global document, defaults applied. }
+        guilds: { type: object, additionalProperties: { type: object } }
+        version: { type: integer, description: 0 before the first write. }
+        delivery:
+          type: object
+          required: [pushedVersion, appliedVersion, lastPushAt, lastError, stale]
+          properties:
+            pushedVersion: { type: [integer, 'null'] }
+            appliedVersion: { type: [integer, 'null'] }
+            lastPushAt: { type: [string, 'null'], format: date-time }
+            lastError: { type: [string, 'null'] }
+            stale: { type: boolean }
+    EventList:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          items:
+            type: object
+            required: [id, kind, payload, occurredAt]
+            properties:
+              id: { type: integer }
+              botId: { type: [string, 'null'] }
+              kind: { type: string }
+              payload: { type: [object, 'null'] }
+              occurredAt: { type: string, format: date-time }

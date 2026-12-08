@@ -1,0 +1,13 @@
+# Override for local runs and the CI end-to-end test: build from source instead of pulling.
+#   docker compose -f compose.yaml -f compose.dev.yaml up --build -d
+services:
+  control-plane:
+    build:
+      context: ..
+      dockerfile: platform/control-plane/Dockerfile
+    image: platform/control-plane:dev
+  hello:
+    build:
+      context: ..
+      dockerfile: bots/hello/Dockerfile
+    image: platform/hello:dev

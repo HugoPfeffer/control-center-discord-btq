@@ -17,14 +17,14 @@ Status: **foundation design**. The documentation in `docs/` is written; no code 
 | `docs/`                            | Design documents. `09-decision-log.md` records why things are the way they are. `10-open-decisions.md` lists what is still undecided. |
 | `docs/playbooks/`                  | Step-by-step procedures. Skills under `.claude/skills/` point at these.                                                               |
 | `platform/protocol/`               | The bot contract as OpenAPI and JSON Schema. Both SDKs generate from it.                                                              |
-| `platform/control-plane/`          | TypeScript service that supervises bots and owns configuration.                                                                       |
+| `platform/control-plane/`          | TypeScript service that supervises bots and owns configuration. Dashboard API spec in its `openapi/`.                                 |
 | `platform/dashboard/`              | React + Vite SPA. Contains no bot-specific code, ever.                                                                                |
 | `platform/contract-tests/`         | Test suite run against any bot image. Gate for merging.                                                                               |
 | `sdks/typescript/`, `sdks/python/` | SDKs. Python is stage 2.                                                                                                              |
 | `bots/<id>/`                       | One folder per bot. Each has its own `AGENTS.md`.                                                                                     |
 | `templates/`                       | What the generator copies. Keep in sync with the contract.                                                                            |
 | `tools/new-bot/`                   | The generator.                                                                                                                        |
-| `deploy/`                          | `compose.yaml`, Caddyfile, `deploy.sh`, env templates. What the pipeline copies to the VM.                                            |
+| `deploy/`                          | `compose.yaml`, Caddyfile, `deploy.sh`, env templates, `test/e2e.sh`. What the pipeline copies to the VM.                             |
 | `infra/`                           | Terraform. `bootstrap/` is applied by hand once; `main/` is applied by `infra.yml` behind approval.                                   |
 
 ## Rules that the code will not tell you
@@ -64,6 +64,7 @@ pnpm build                   # tsc per package into dist/
 pnpm contract-test bots/<id> # builds the image, runs the nine checks; add --local without Docker
 pnpm generate                # regenerate protocol types and every bot's config type
 pnpm generate:check          # same, then fail if anything changed (CI runs this)
+deploy/test/e2e.sh           # compose up from source, provision hello, drive the API; needs Docker
 pnpm new-bot <id>            # arrives in M5; exits 1 with a pointer until then
 pre-commit install           # TruffleHog on staged changes (needs pre-commit from pip or your distro)
 terraform fmt -recursive infra

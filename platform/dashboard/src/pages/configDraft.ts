@@ -14,6 +14,39 @@ export function restartRequiredChanges(schema: ConfigSchema, next: Doc, previous
   });
 }
 
+/** Whether two documents agree on one top-level key. A key absent from both agrees. */
+function sameKey(a: Doc, b: Doc, key: string): boolean {
+  const inA = Object.hasOwn(a, key);
+  const inB = Object.hasOwn(b, key);
+  if (!inA || !inB) return !inA && !inB;
+  return deepEqual(a[key], b[key]);
+}
+
+export interface RebaseResult {
+  draft: Doc;
+  /** True when a key the user edited also changed on the server. */
+  conflict: boolean;
+}
+
+/**
+ * Three-way merge of one document when the server document changed under a draft.
+ * `base` is the server document the draft was made from, `draft` holds the user's edits and
+ * `server` is the document the server now holds. A top-level key the user did not edit takes the
+ * server's state (value, or absence). A key the user edited keeps the draft's state.
+ */
+export function rebaseDraft(base: Doc, draft: Doc, server: Doc): RebaseResult {
+  const keys = new Set([...Object.keys(base), ...Object.keys(draft), ...Object.keys(server)]);
+  const merged: Doc = {};
+  let conflict = false;
+  for (const key of keys) {
+    const edited = !sameKey(base, draft, key);
+    if (edited && !sameKey(base, server, key)) conflict = true;
+    const source = edited ? draft : server;
+    if (Object.hasOwn(source, key)) merged[key] = source[key];
+  }
+  return { draft: merged, conflict };
+}
+
 export interface SaveStatus {
   saving: boolean;
   errors: FieldError[];
@@ -25,6 +58,8 @@ export interface SaveStatus {
 export interface ConfigDraft {
   draft: Doc;
   dirty: boolean;
+  /** Edits were kept over a server change to the same fields. Cleared when the draft is clean. */
+  conflict: boolean;
   setDraft: (next: Doc) => void;
   discard: () => void;
   /** Sends `send`; on success the draft becomes the new baseline. Resolves to whether it succeeded. */
@@ -42,8 +77,11 @@ const IDLE: SaveStatus = {
 };
 
 /**
- * A draft of one document. The draft is replaced by server data only while it is not dirty
- * (it equals the baseline it was based on), so polling never overwrites an edit in progress.
+ * A draft of one document. `base` is the baseline edits are compared with, `seen` is the last
+ * server document this hook has looked at. Only a change in `seen` brings server data in, and it is
+ * merged with the draft so that untouched fields follow the server and edited fields are kept.
+ * A successful save moves `base` but not `seen`, so the form keeps the saved values until the
+ * server reports them.
  */
 export function useConfigDraft(
   server: Doc,
@@ -51,14 +89,19 @@ export function useConfigDraft(
   onChanged: () => void,
 ): ConfigDraft {
   const [base, setBase] = useState<Doc>(server);
+  const [seen, setSeen] = useState<Doc>(server);
   const [draft, setDraftState] = useState<Doc>(server);
+  const [conflict, setConflict] = useState(false);
   const [status, setStatus] = useState<SaveStatus>(IDLE);
 
-  // Adopt new server data during render (React's "storing information from previous renders"
-  // pattern). Only a clean draft follows the server.
-  if (!deepEqual(server, base)) {
+  // Adopt a changed server document during render (React's "storing information from previous
+  // renders" pattern). Repeated renders with the same server document do nothing.
+  if (!deepEqual(server, seen)) {
+    const rebased = rebaseDraft(base, draft, server);
+    setSeen(server);
     setBase(server);
-    if (deepEqual(draft, base)) setDraftState(server);
+    setDraftState(rebased.draft);
+    setConflict(rebased.conflict && !deepEqual(rebased.draft, server));
   }
 
   const clearStatus = (): void => {
@@ -72,11 +115,13 @@ export function useConfigDraft(
 
   const setDraft = (next: Doc): void => {
     setDraftState(next);
+    if (deepEqual(next, base)) setConflict(false);
     clearStatus();
   };
 
   const discard = (): void => {
     setDraftState(base);
+    setConflict(false);
     clearStatus();
   };
 
@@ -87,6 +132,7 @@ export function useConfigDraft(
       const version = await send();
       setBase(next);
       setDraftState(next);
+      setConflict(false);
       setStatus((previous) => ({
         ...previous,
         saving: false,
@@ -109,6 +155,7 @@ export function useConfigDraft(
   return {
     draft,
     dirty: !deepEqual(draft, base),
+    conflict,
     setDraft,
     discard,
     commit,

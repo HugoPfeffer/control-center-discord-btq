@@ -1,7 +1,7 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { LogsPage } from './LogsPage';
 
 class FakeEventSource {
@@ -29,12 +29,18 @@ class FakeEventSource {
     this.onopen?.(new Event('open'));
   }
 
+  /** A transport failure: a plain error event without data. */
   fail(): void {
     this.onerror?.(new Event('error'));
   }
 
+  /** A server `event: error` carries data and reaches the error handler as a MessageEvent. */
   emit(type: string, data: string): void {
     const event = new MessageEvent(type, { data });
+    if (type === 'error') {
+      this.onerror?.(event);
+      return;
+    }
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 }
@@ -57,6 +63,17 @@ function current(): FakeEventSource {
 function renderPage(): ReturnType<typeof render> {
   return render(
     <MemoryRouter initialEntries={['/bots/hello/logs']}>
+      <Routes>
+        <Route path="/bots/:id/logs" element={<LogsPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+function renderPageWithSwitch(): ReturnType<typeof render> {
+  return render(
+    <MemoryRouter initialEntries={['/bots/hello/logs']}>
+      <Link to="/bots/other/logs">Switch bot</Link>
       <Routes>
         <Route path="/bots/:id/logs" element={<LogsPage />} />
       </Routes>
@@ -137,6 +154,18 @@ describe('LogsPage', () => {
     expect(screen.getByText('No log lines.')).toBeInTheDocument();
   });
 
+  it('keeps raw stderr output visible under the Error filter while hiding info lines', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    act(() => {
+      current().emit('log', logEvent('stdout', HELLO));
+      current().emit('log', logEvent('stderr', 'Traceback (most recent call last)'));
+    });
+    await user.selectOptions(screen.getByLabelText('Minimum level'), 'error');
+    expect(screen.queryByText('hello')).not.toBeInTheDocument();
+    expect(screen.getByText('Traceback (most recent call last)')).toBeInTheDocument();
+  });
+
   it('filters by search text, case-insensitively', async () => {
     const user = userEvent.setup();
     renderPage();
@@ -167,6 +196,34 @@ describe('LogsPage', () => {
     expect(screen.queryByText('2 new lines')).not.toBeInTheDocument();
     expect(screen.getByText('slow reply')).toBeInTheDocument();
     expect(screen.getByText('tick')).toBeInTheDocument();
+  });
+
+  it('keeps the visible buffer while paused when a new connection opens', () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderPage();
+    act(() => {
+      current().open();
+      current().emit('log', logEvent('stdout', HELLO));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    act(() => {
+      current().emit('log', logEvent('stdout', DEBUG_TICK));
+      current().fail();
+    });
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    act(() => {
+      current().open();
+    });
+    expect(screen.getByText('hello')).toBeInTheDocument();
+    expect(screen.queryByText('1 new lines')).not.toBeInTheDocument();
+
+    act(() => {
+      current().emit('log', logEvent('stdout', WARN_SLOW));
+    });
+    expect(screen.getByText('1 new lines')).toBeInTheDocument();
+    expect(screen.queryByText('slow reply')).not.toBeInTheDocument();
   });
 
   it('Clear empties the view', async () => {
@@ -209,6 +266,86 @@ describe('LogsPage', () => {
     expect(screen.getByText('No log lines.')).toBeInTheDocument();
   });
 
+  it('shows the server error message and clears it when the stream opens again', () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderPage();
+    act(() => {
+      current().open();
+    });
+    act(() => {
+      current().emit('error', JSON.stringify({ error: 'bot is not running' }));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('bot is not running');
+    expect(screen.getByRole('status')).toHaveTextContent('reconnecting');
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    act(() => {
+      current().open();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('connected');
+  });
+
+  it('shows no message for a plain connection failure', () => {
+    renderPage();
+    act(() => {
+      current().fail();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('reconnecting');
+  });
+
+  it("drops the previous bot's lines when the route moves to another bot", async () => {
+    const user = userEvent.setup();
+    renderPageWithSwitch();
+    act(() => {
+      current().open();
+      current().emit('log', logEvent('stdout', 'from hello'));
+    });
+    expect(screen.getByText('from hello')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'Switch bot' }));
+    expect(screen.getByRole('heading', { name: 'Logs: other' })).toBeInTheDocument();
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(current().url).toBe('/api/v1/bots/other/logs/stream?tail=500');
+    expect(screen.queryByText('from hello')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('connecting');
+    expect(screen.getByText('No log lines.')).toBeInTheDocument();
+  });
+
+  it('scrolls on each new line once the buffer is at its cap', () => {
+    renderPage();
+    const view = logView();
+    let top = 0;
+    const setTop = vi.fn<(next: number) => void>((next) => {
+      top = next;
+    });
+    Object.defineProperty(view, 'scrollHeight', { configurable: true, value: 5000 });
+    Object.defineProperty(view, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: setTop,
+    });
+    act(() => {
+      current().open();
+    });
+    act(() => {
+      for (let index = 0; index < 2000; index += 1) {
+        current().emit('log', logEvent('stdout', `line ${String(index)}`));
+      }
+    });
+    expect(view.querySelectorAll('.log-line')).toHaveLength(2000);
+
+    setTop.mockClear();
+    act(() => {
+      current().emit('log', logEvent('stdout', 'line 2000'));
+    });
+    expect(setTop).toHaveBeenCalledWith(5000);
+    expect(view.querySelectorAll('.log-line')).toHaveLength(2000);
+  });
+
   it('closes the source and cancels a pending reconnect on unmount', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { unmount } = renderPage();
@@ -231,7 +368,7 @@ describe('LogsPage', () => {
     expect(source.closed).toBe(true);
   });
 
-  it('downloads the whole buffer through a blob URL', async () => {
+  it('downloads the buffer and the lines held while paused, through a blob URL', async () => {
     const user = userEvent.setup();
     const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:logs-1');
     const revokeObjectURL = vi.fn<(url: string) => void>();
@@ -240,6 +377,9 @@ describe('LogsPage', () => {
     renderPage();
     act(() => {
       current().emit('log', logEvent('stdout', HELLO));
+    });
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    act(() => {
       current().emit('log', logEvent('stdout', DEBUG_TICK));
     });
     await user.selectOptions(screen.getByLabelText('Minimum level'), 'error');
@@ -249,7 +389,13 @@ describe('LogsPage', () => {
     const blob = createObjectURL.mock.calls[0]?.[0];
     expect(blob).toBeInstanceOf(Blob);
     expect(await blob?.text()).toBe(`${HELLO}\n${DEBUG_TICK}`);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:logs-1');
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    await vi.waitFor(
+      () => {
+        expect(revokeObjectURL).toHaveBeenCalledWith('blob:logs-1');
+      },
+      { timeout: 2000 },
+    );
   });
 
   it('keeps Follow on, and turns it off when the user scrolls away from the bottom', async () => {

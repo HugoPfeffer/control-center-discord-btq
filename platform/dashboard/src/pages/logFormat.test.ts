@@ -5,6 +5,7 @@ import {
   levelRank,
   matchesFilter,
   parseLogLine,
+  parseServerError,
   parseStreamEvent,
   timeOf,
 } from './logFormat';
@@ -17,6 +18,7 @@ describe('parseLogLine', () => {
     const line = parseLogLine(HELLO);
     expect(line).toEqual({
       raw: HELLO,
+      lower: HELLO.toLowerCase(),
       ts: '2026-12-08T10:00:00.123Z',
       level: 'info',
       msg: 'hello',
@@ -60,7 +62,14 @@ describe('parseLogLine', () => {
   it.each(['plain text', '', '42', '["a"]', 'null', '{broken'])(
     'returns only the raw text for %j',
     (raw) => {
-      expect(parseLogLine(raw)).toEqual({ raw, ts: null, level: null, msg: null, fields: [] });
+      expect(parseLogLine(raw)).toEqual({
+        raw,
+        lower: raw.toLowerCase(),
+        ts: null,
+        level: null,
+        msg: null,
+        fields: [],
+      });
     },
   );
 });
@@ -91,6 +100,20 @@ describe('parseStreamEvent', () => {
     expect(parseStreamEvent('null')).toBeNull();
     expect(parseStreamEvent('{"stream":"stdout"}')).toBeNull();
     expect(parseStreamEvent('{"line":5}')).toBeNull();
+  });
+});
+
+describe('parseServerError', () => {
+  it('reads the error message of an error event payload', () => {
+    expect(parseServerError('{"error":"bot has stopped"}')).toBe('bot has stopped');
+  });
+
+  it('returns null for anything else', () => {
+    expect(parseServerError(undefined)).toBeNull();
+    expect(parseServerError('not json')).toBeNull();
+    expect(parseServerError('["a"]')).toBeNull();
+    expect(parseServerError('{"message":"x"}')).toBeNull();
+    expect(parseServerError('{"error":5}')).toBeNull();
   });
 });
 
@@ -128,9 +151,16 @@ describe('matchesFilter', () => {
     expect(matchesFilter(warn, 'error', '')).toBe(false);
   });
 
-  it('treats lines without a level as info', () => {
+  it('lets lines without a level pass every level filter', () => {
+    expect(matchesFilter(plain, 'debug', '')).toBe(true);
     expect(matchesFilter(plain, 'info', '')).toBe(true);
-    expect(matchesFilter(plain, 'warn', '')).toBe(false);
+    expect(matchesFilter(plain, 'warn', '')).toBe(true);
+    expect(matchesFilter(plain, 'error', '')).toBe(true);
+  });
+
+  it('still applies the search to lines without a level', () => {
+    expect(matchesFilter(plain, 'error', 'nomatch')).toBe(false);
+    expect(matchesFilter(plain, 'error', 'text')).toBe(true);
   });
 
   it('matches the search against the raw text, case-insensitively', () => {

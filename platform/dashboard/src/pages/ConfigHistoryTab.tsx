@@ -33,6 +33,13 @@ export function ConfigHistoryTab({
     onRestored();
   });
 
+  /** A revision with an empty document for a guild removes that guild's overrides. */
+  const scopeLabel = (revision: Revision): string => {
+    if (revision.guildId === GLOBAL_SCOPE) return 'Global';
+    const name = guildName(revision.guildId);
+    return Object.keys(revision.document).length === 0 ? `${name} (overrides removed)` : name;
+  };
+
   return (
     <div className="stack">
       <ErrorNote error={error} />
@@ -58,9 +65,7 @@ export function ConfigHistoryTab({
             {revisions.map((revision) => (
               <tr key={revision.version}>
                 <td>{`v${String(revision.version)}`}</td>
-                <td>
-                  {revision.guildId === GLOBAL_SCOPE ? 'Global' : guildName(revision.guildId)}
-                </td>
+                <td>{scopeLabel(revision)}</td>
                 <td>{revision.changedBy}</td>
                 <td>
                   <TimeAgo iso={revision.changedAt} />

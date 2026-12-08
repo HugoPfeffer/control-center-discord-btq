@@ -52,6 +52,12 @@ export function ConfigSaveBar({
           {`Saved as v${String(status.savedVersion)}`}
         </div>
       )}
+      {draft.conflict ? (
+        <div className="notice notice-warn" role="status">
+          The stored configuration changed while you were editing. Your edits are kept; other fields
+          were updated.
+        </div>
+      ) : null}
       {status.restartPending ? (
         <div className="notice notice-warn" role="status">
           <p>Restart required for some changes.</p>

@@ -141,6 +141,8 @@ sleep 2
 api -X PUT -H 'content-type: application/json' -d '{"greeting":"Live"}' "$WEB/api/v1/bots/hello/config/global" | grep -q '"version":' || fail "PUT config through caddy"
 wait "$STREAM_PID" || true
 grep -q 'event: log' /tmp/e2e-logs-caddy.txt || fail "log stream through caddy carried no live events"
-grep -q 'config applied' /tmp/e2e-logs-caddy.txt || fail "the bot's 'config applied' line did not arrive through caddy while the stream was open"
+# tail=0 means no backlog, and version 3 is the push made just above (v1 global, v2 guild earlier),
+# so only a line written while the stream was open can satisfy this.
+grep -q 'config applied.*\\"version\\":3' /tmp/e2e-logs-caddy.txt || fail "the bot's 'config applied' line for version 3 did not arrive through caddy while the stream was open"
 
 echo "E2E OK"

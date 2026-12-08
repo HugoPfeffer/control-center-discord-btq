@@ -1,6 +1,7 @@
+import type * as React from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
@@ -105,6 +106,37 @@ function renderPage(): void {
 
 function greetingInput(): HTMLElement {
   return screen.getByLabelText('Greeting');
+}
+
+/**
+ * Makes every config refetch from now on pending. The returned function delivers the document of
+ * the most recent pending refetch, as if the server had answered.
+ */
+function holdRefetches(): (config: ConfigView) => void {
+  let deliver: (config: ConfigView) => void = () => undefined;
+  vi.mocked(getConfig).mockImplementation(
+    () =>
+      new Promise<ConfigView>((resolve) => {
+        deliver = resolve;
+      }),
+  );
+  return (config) => {
+    deliver(config);
+  };
+}
+
+function JumpToOtherBot(): React.JSX.Element {
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigate('/bots/other/config');
+      }}
+    >
+      Switch bot
+    </button>
+  );
 }
 
 describe('ConfigPage', () => {
@@ -299,6 +331,105 @@ describe('ConfigPage', () => {
       });
       expect(greetingInput()).toHaveValue('Server says hi');
     });
+
+    it('keeps the saved value on screen while the refetch is pending', async () => {
+      const user = userEvent.setup();
+      vi.mocked(putGlobalConfig).mockResolvedValue(1);
+      renderPage();
+      await user.clear(await screen.findByLabelText('Greeting'));
+      await user.type(greetingInput(), 'Hi');
+      holdRefetches();
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByText('Saved as v1')).toBeInTheDocument();
+      expect(greetingInput()).toHaveValue('Hi');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    it('shows the saved state once the refetch returns it', async () => {
+      const user = userEvent.setup();
+      vi.mocked(putGlobalConfig).mockResolvedValue(1);
+      renderPage();
+      await user.clear(await screen.findByLabelText('Greeting'));
+      await user.type(greetingInput(), 'Hi');
+      const deliver = holdRefetches();
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Saved as v1')).toBeInTheDocument();
+
+      act(() => {
+        deliver(makeConfig({ version: 1, global: { greeting: 'Hi', mode: 'quiet' } }));
+      });
+      await waitFor(() => {
+        expect(screen.getByText('stored v1 · bot runs v0')).toBeInTheDocument();
+      });
+      expect(greetingInput()).toHaveValue('Hi');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    it('sends an earlier save together with a second edit made before the refetch returns', async () => {
+      const user = userEvent.setup();
+      vi.mocked(putGlobalConfig).mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+      renderPage();
+      await user.clear(await screen.findByLabelText('Greeting'));
+      await user.type(greetingInput(), 'Hi');
+      holdRefetches();
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Saved as v1')).toBeInTheDocument();
+
+      await user.selectOptions(screen.getByLabelText(/^Mode/), 'loud');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(putGlobalConfig).toHaveBeenLastCalledWith('hello', { greeting: 'Hi', mode: 'loud' });
+      expect(await screen.findByText('Saved as v2')).toBeInTheDocument();
+    });
+
+    it('takes the server value for a field the user did not edit and keeps the edit', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      vi.mocked(putGlobalConfig).mockResolvedValue(2);
+      renderPage();
+      await user.clear(await screen.findByLabelText('Greeting'));
+      await user.type(greetingInput(), 'Howdy');
+
+      vi.mocked(getConfig).mockResolvedValue(
+        makeConfig({ version: 1, global: { greeting: 'Hello', mode: 'loud' } }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(greetingInput()).toHaveValue('Howdy');
+      expect(screen.getByLabelText(/^Mode/)).toHaveDisplayValue('loud');
+      expect(
+        screen.queryByText(/The stored configuration changed while you were editing/),
+      ).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(putGlobalConfig).toHaveBeenCalledWith('hello', { greeting: 'Howdy', mode: 'loud' });
+    });
+
+    it('warns when the server changed a field being edited, keeps the edit, and clears on Discard', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderPage();
+      await user.clear(await screen.findByLabelText('Greeting'));
+      await user.type(greetingInput(), 'Howdy');
+
+      vi.mocked(getConfig).mockResolvedValue(
+        makeConfig({ version: 1, global: { greeting: 'Server says hi', mode: 'quiet' } }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(greetingInput()).toHaveValue('Howdy');
+      expect(
+        screen.getByText(
+          'The stored configuration changed while you were editing. Your edits are kept; other fields were updated.',
+        ),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+      expect(greetingInput()).toHaveValue('Server says hi');
+      expect(screen.queryByText(/The stored configuration changed/)).not.toBeInTheDocument();
+    });
   });
 
   describe('guild tabs', () => {
@@ -372,6 +503,29 @@ describe('ConfigPage', () => {
       expect(await screen.findByText('Saved as v1')).toBeInTheDocument();
     });
 
+    it('keeps the override checkbox checked after a save while the refetch is pending', async () => {
+      const user = userEvent.setup();
+      vi.mocked(getGuilds).mockResolvedValue({
+        guilds: [{ id: GUILD_ONE, name: 'Guild One', iconUrl: null }],
+        unavailable: false,
+      });
+      vi.mocked(putGuildConfig).mockResolvedValue(1);
+      renderPage();
+      await user.click(await screen.findByRole('tab', { name: 'Guild One' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Override Greeting for this server' }));
+      const panel = within(screen.getByRole('tabpanel', { name: 'Guild One' }));
+      await user.clear(panel.getByLabelText('Greeting'));
+      await user.type(panel.getByLabelText('Greeting'), 'Hey');
+      holdRefetches();
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByText('Saved as v1')).toBeInTheDocument();
+      expect(
+        screen.getByRole('checkbox', { name: 'Override Greeting for this server' }),
+      ).toBeChecked();
+      expect(panel.getByLabelText('Greeting')).toHaveValue('Hey');
+    });
+
     it('deletes the override when every key is removed', async () => {
       const user = userEvent.setup();
       vi.mocked(getGuilds).mockResolvedValue({
@@ -430,6 +584,58 @@ describe('ConfigPage', () => {
     });
   });
 
+  describe('tab keyboard and bot switching', () => {
+    it('moves between tabs with the arrow keys', async () => {
+      const user = userEvent.setup();
+      vi.mocked(getGuilds).mockResolvedValue({
+        guilds: [{ id: GUILD_ONE, name: 'Guild One', iconUrl: null }],
+        unavailable: false,
+      });
+      renderPage();
+      const globalTab = await screen.findByRole('tab', { name: 'Global' });
+      await user.click(globalTab);
+      await user.keyboard('{ArrowRight}');
+
+      const guildTab = screen.getByRole('tab', { name: 'Guild One' });
+      const guildPanel = screen.getByRole('tabpanel', { name: 'Guild One' });
+      expect(guildTab).toHaveFocus();
+      expect(guildTab).toHaveAttribute('aria-selected', 'true');
+      expect(guildTab).toHaveAttribute('tabindex', '0');
+      expect(globalTab).toHaveAttribute('tabindex', '-1');
+      expect(guildTab).toHaveAttribute('aria-controls', guildPanel.id);
+    });
+
+    it('does not carry manually added guild tabs over to another bot', async () => {
+      const user = userEvent.setup();
+      vi.mocked(getGuilds).mockResolvedValue({ guilds: [], unavailable: true });
+      render(
+        <MemoryRouter initialEntries={['/bots/hello/config']}>
+          <Routes>
+            <Route
+              path="/bots/:id/config"
+              element={
+                <>
+                  <ConfigPage />
+                  <JumpToOtherBot />
+                </>
+              }
+            />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await user.type(await screen.findByLabelText('Add server by id'), '123456789012345678');
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+      expect(screen.getByRole('tab', { name: '123456789012345678' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Switch bot' }));
+      expect(getConfig).toHaveBeenLastCalledWith('other');
+      expect(screen.queryByRole('tab', { name: '123456789012345678' })).not.toBeInTheDocument();
+      expect(await screen.findByLabelText('Add server by id')).toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: '123456789012345678' })).not.toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Global' })).toHaveAttribute('aria-selected', 'true');
+    });
+  });
+
   describe('history tab', () => {
     const revisions: Revision[] = [
       {
@@ -470,6 +676,27 @@ describe('ConfigPage', () => {
       expect(confirm).toHaveBeenCalledWith('Restore version 1 as a new revision?');
       expect(restoreRevision).toHaveBeenCalledWith('hello', 1);
       expect(await screen.findByText('Restored as v3')).toBeInTheDocument();
+    });
+
+    it("says when a guild revision removed that guild's overrides", async () => {
+      const user = userEvent.setup();
+      vi.mocked(listRevisions).mockResolvedValue([
+        {
+          version: 3,
+          guildId: GUILD_ONE,
+          document: {},
+          changedBy: 'hugo',
+          changedAt: '2026-12-08T11:00:00.000Z',
+        },
+      ]);
+      vi.mocked(getGuilds).mockResolvedValue({
+        guilds: [{ id: GUILD_ONE, name: 'Guild One', iconUrl: null }],
+        unavailable: false,
+      });
+      renderPage();
+      await user.click(await screen.findByRole('tab', { name: 'History' }));
+      const table = await screen.findByRole('table', { name: 'Configuration history' });
+      expect(within(table).getByText('Guild One (overrides removed)')).toBeInTheDocument();
     });
 
     it('says when there are no changes yet', async () => {

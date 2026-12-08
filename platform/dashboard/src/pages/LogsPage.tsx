@@ -1,11 +1,12 @@
 import type * as React from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { logStreamUrl } from '../api/client';
 import {
   appendCapped,
   isStructured,
   matchesFilter,
+  parseServerError,
   type LogLevel,
   type ParsedLine,
   parseLogLine,
@@ -47,7 +48,7 @@ function toLevel(value: string): LogLevel {
   }
 }
 
-function LogLineView({ entry }: { entry: LogEntry }): React.JSX.Element {
+const LogLineView = memo(function LogLineView({ entry }: { entry: LogEntry }): React.JSX.Element {
   const { line, stream } = entry;
   const className = `log-line log-${line.level ?? 'info'}`;
   if (!isStructured(line)) {
@@ -70,25 +71,38 @@ function LogLineView({ entry }: { entry: LogEntry }): React.JSX.Element {
       ))}
     </div>
   );
-}
+});
 
-function download(id: string, lines: readonly LogEntry[]): void {
+function download(botId: string, lines: readonly LogEntry[]): void {
   const text = lines.map((entry) => entry.line.raw).join('\n');
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `${id}-${new Date().toISOString()}.log`;
+  anchor.download = `${botId}-${new Date().toISOString()}.log`;
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  // Revoking at once can cancel the download in some browsers.
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
 }
 
 export function LogsPage(): React.JSX.Element {
   const params = useParams();
   const id = params['id'] ?? '';
-  const encodedId = encodeURIComponent(id);
+  // Keyed by bot so that navigating to another bot starts with fresh state.
+  return <LogsPageInner key={id} botId={id} />;
+}
+
+interface LogsPageInnerProps {
+  botId: string;
+}
+
+function LogsPageInner({ botId }: LogsPageInnerProps): React.JSX.Element {
+  const encodedId = encodeURIComponent(botId);
   const [connection, setConnection] = useState<Connection>('connecting');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feed, setFeed] = useState<Feed>(EMPTY_FEED);
   const [minLevel, setMinLevel] = useState<LogLevel>('debug');
   const [search, setSearch] = useState('');
@@ -105,13 +119,17 @@ export function LogsPage(): React.JSX.Element {
     let key = 0;
 
     const connect = (): void => {
-      const current = new EventSource(logStreamUrl(id, TAIL_LINES));
+      const current = new EventSource(logStreamUrl(botId, TAIL_LINES));
       source = current;
-      // The server re-sends the tail on every connection, so the buffer starts again.
+      // The server re-sends the tail on every connection. A paused view keeps what the user is
+      // reading and only the held lines are replaced by the replay.
       current.onopen = () => {
         if (!alive) return;
         setConnection('connected');
-        setFeed((previous) => ({ ...previous, lines: [], pending: [] }));
+        setErrorMessage(null);
+        setFeed((previous) =>
+          previous.paused ? { ...previous, pending: [] } : { ...previous, lines: [], pending: [] },
+        );
       };
       current.addEventListener('log', (event: MessageEvent) => {
         const envelope = parseStreamEvent(event.data);
@@ -128,9 +146,12 @@ export function LogsPage(): React.JSX.Element {
             : { ...previous, lines: appendCapped(previous.lines, [entry], BUFFER_CAP) },
         );
       });
-      current.onerror = () => {
+      // A server `event: error` carries `{ error }`; transport failures carry no data.
+      current.onerror = (event: Event) => {
         current.close();
         if (!alive) return;
+        const data: unknown = event instanceof MessageEvent ? event.data : undefined;
+        setErrorMessage(parseServerError(data));
         setConnection('reconnecting');
         timer = setTimeout(connect, RECONNECT_DELAY_MS);
       };
@@ -142,14 +163,15 @@ export function LogsPage(): React.JSX.Element {
       clearTimeout(timer);
       source?.close();
     };
-  }, [id]);
+  }, [botId]);
 
   const visible = feed.lines.filter((entry) => matchesFilter(entry.line, minLevel, search));
+  const lastKey = visible.at(-1)?.key;
 
   useEffect(() => {
     const view = viewRef.current;
     if (follow && view !== null) view.scrollTop = view.scrollHeight;
-  }, [follow, visible.length]);
+  }, [follow, lastKey]);
 
   const togglePause = (): void => {
     setFeed((previous) =>
@@ -174,7 +196,7 @@ export function LogsPage(): React.JSX.Element {
         <Link to={`/bots/${encodedId}/config`}>Configuration</Link>
       </p>
       <div className="page-header">
-        <h1>{`Logs: ${id}`}</h1>
+        <h1>{`Logs: ${botId}`}</h1>
       </div>
       <div className="row">
         <label htmlFor={levelId}>Minimum level</label>
@@ -209,7 +231,7 @@ export function LogsPage(): React.JSX.Element {
           type="button"
           className="btn btn-small"
           onClick={() => {
-            download(id, feed.lines);
+            download(botId, [...feed.lines, ...feed.pending]);
           }}
         >
           Download
@@ -228,6 +250,11 @@ export function LogsPage(): React.JSX.Element {
       </div>
       <div className="row">
         <span role="status">{connection}</span>
+        {errorMessage === null ? null : (
+          <span className="notice notice-error" role="alert">
+            {errorMessage}
+          </span>
+        )}
         {feed.pending.length > 0 ? (
           <span className="muted">{`${String(feed.pending.length)} new lines`}</span>
         ) : null}

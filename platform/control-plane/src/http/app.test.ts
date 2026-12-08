@@ -286,5 +286,16 @@ describe('control plane http', () => {
     }
     expect(text).toContain('data: {"stream":"stdout","line":"{\\"msg\\":\\"hi\\"}"}');
     controller.abort();
+
+    // tail=0 asks for live lines only; it must not fall back to the default backlog.
+    const live = new AbortController();
+    const none = await fetch(
+      `http://127.0.0.1:${String(port)}/api/v1/bots/hello/logs/stream?tail=0`,
+      { headers: { cookie: built.cookie }, signal: live.signal },
+    );
+    await (none.body as ReadableStream<Uint8Array>).getReader().read();
+    live.abort();
+    expect(h.docker.calls).toContain('follow:ctr-hello:0');
+    expect(h.docker.calls).toContain('follow:ctr-hello:10');
   });
 });

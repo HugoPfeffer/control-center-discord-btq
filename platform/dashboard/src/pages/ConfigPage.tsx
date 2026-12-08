@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError, getBot, getConfig, getGuilds, listRevisions } from '../api/client';
 import type { ConfigView } from '../api/types';
@@ -32,10 +32,42 @@ function unique(values: readonly string[]): string[] {
   return [...new Set(values)];
 }
 
+/** Makes a tab key safe to use inside an element id. */
+function domKey(key: string): string {
+  return key.replace(/[^A-Za-z0-9_-]/g, '-');
+}
+
+/** The tab that Arrow, Home and End keys move to, or null for any other key. */
+function nextTabIndex(key: string, index: number, count: number): number | null {
+  switch (key) {
+    case 'ArrowRight':
+      return (index + 1) % count;
+    case 'ArrowLeft':
+      return (index - 1 + count) % count;
+    case 'Home':
+      return 0;
+    case 'End':
+      return count - 1;
+    default:
+      return null;
+  }
+}
+
 export function ConfigPage(): React.JSX.Element {
   const params = useParams();
   const id = params['id'] ?? '';
+  // Keyed by bot id: tab selection and manually added guilds never carry over to another bot.
+  return <ConfigPageInner key={id} botId={id} />;
+}
+
+interface ConfigPageInnerProps {
+  botId: string;
+}
+
+function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element {
   const encodedId = encodeURIComponent(id);
+  const tabIdBase = useId();
+  const tabButtons = useRef(new Map<string, HTMLButtonElement>());
   const configPoll = usePolling(() => getConfig(id), 10_000, [id]);
   const guildsPoll = usePolling(() => getGuilds(id), 30_000, [id]);
   const botPoll = usePolling(() => getBot(id), 10_000, [id]);
@@ -114,6 +146,18 @@ export function ConfigPage(): React.JSX.Element {
     { key: HISTORY_TAB, label: 'History' },
   ];
   const active = tabs.some((tab) => tab.key === selected) ? selected : GLOBAL_TAB;
+  const tabDomId = (key: string): string => `${tabIdBase}-tab-${domKey(key)}`;
+  const panelDomId = (key: string): string => `${tabIdBase}-panel-${domKey(key)}`;
+
+  const onTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number): void => {
+    const nextIndex = nextTabIndex(event.key, index, tabs.length);
+    if (nextIndex === null) return;
+    const target = tabs[nextIndex];
+    if (target === undefined) return;
+    event.preventDefault();
+    setSelected(target.key);
+    tabButtons.current.get(target.key)?.focus();
+  };
 
   const refreshConfig = (): void => {
     void configPoll.refresh();
@@ -144,46 +188,61 @@ export function ConfigPage(): React.JSX.Element {
         </div>
       ) : null}
       <ErrorNote error={error} />
-      <div className="tabs" role="tablist">
-        {tabs.map((tab) => (
+      <div className="tabs" role="tablist" aria-label="Configuration sections">
+        {tabs.map((tab, index) => (
           <button
             key={tab.key}
+            ref={(element) => {
+              if (element === null) tabButtons.current.delete(tab.key);
+              else tabButtons.current.set(tab.key, element);
+            }}
+            id={tabDomId(tab.key)}
             type="button"
             role="tab"
             aria-selected={tab.key === active}
+            aria-controls={panelDomId(tab.key)}
+            tabIndex={tab.key === active ? 0 : -1}
             className={tab.key === active ? 'tab tab-active' : 'tab'}
             onClick={() => {
               setSelected(tab.key);
+            }}
+            onKeyDown={(event) => {
+              onTabKeyDown(event, index);
             }}
           >
             {dirtyTabs[tab.key] === true ? `${tab.label} (unsaved)` : tab.label}
           </button>
         ))}
-        {showAddForm ? (
-          <form className="row" onSubmit={addGuild} noValidate>
-            <label htmlFor={guildInputId}>Add server by id</label>
-            <input
-              id={guildInputId}
-              type="text"
-              inputMode="numeric"
-              value={guildInput}
-              onChange={(event) => {
-                setGuildInput(event.target.value);
-              }}
-            />
-            <button type="submit" className="btn btn-small">
-              Add
-            </button>
-            {guildError === null ? null : (
-              <span className="field-error" role="alert">
-                {guildError}
-              </span>
-            )}
-          </form>
-        ) : null}
       </div>
+      {showAddForm ? (
+        <form className="row" onSubmit={addGuild} noValidate>
+          <label htmlFor={guildInputId}>Add server by id</label>
+          <input
+            id={guildInputId}
+            type="text"
+            inputMode="numeric"
+            value={guildInput}
+            onChange={(event) => {
+              setGuildInput(event.target.value);
+            }}
+          />
+          <button type="submit" className="btn btn-small">
+            Add
+          </button>
+          {guildError === null ? null : (
+            <span className="field-error" role="alert">
+              {guildError}
+            </span>
+          )}
+        </form>
+      ) : null}
       <div>
-        <div role="tabpanel" hidden={active !== GLOBAL_TAB} aria-label="Global">
+        <div
+          id={panelDomId(GLOBAL_TAB)}
+          role="tabpanel"
+          hidden={active !== GLOBAL_TAB}
+          aria-label="Global"
+        >
           <ConfigGlobalTab
             botId={id}
             config={config}
@@ -199,6 +258,7 @@ export function ConfigPage(): React.JSX.Element {
           return (
             <div
               key={tabKey}
+              id={panelDomId(tabKey)}
               role="tabpanel"
               hidden={active !== tabKey}
               aria-label={guildName(guildId)}
@@ -216,7 +276,12 @@ export function ConfigPage(): React.JSX.Element {
             </div>
           );
         })}
-        <div role="tabpanel" hidden={active !== HISTORY_TAB} aria-label="History">
+        <div
+          id={panelDomId(HISTORY_TAB)}
+          role="tabpanel"
+          hidden={active !== HISTORY_TAB}
+          aria-label="History"
+        >
           <ConfigHistoryTab
             botId={id}
             revisions={revisionsPoll.data}

@@ -4,6 +4,8 @@ export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface ParsedLine {
   raw: string;
+  /** `raw` in lower case, computed once so the search filter does not repeat the work. */
+  lower: string;
   ts: string | null;
   level: LogLevel | null;
   msg: string | null;
@@ -42,8 +44,9 @@ function parseObject(text: string): Record<string, unknown> | null {
  * keys as fields, except botId. Any other line keeps only its raw text.
  */
 export function parseLogLine(raw: string): ParsedLine {
+  const lower = raw.toLowerCase();
   const record = parseObject(raw);
-  if (record === null) return { raw, ts: null, level: null, msg: null, fields: [] };
+  if (record === null) return { raw, lower, ts: null, level: null, msg: null, fields: [] };
 
   const tsValue = record['ts'];
   const levelValue = record['level'];
@@ -62,7 +65,7 @@ export function parseLogLine(raw: string): ParsedLine {
     const text = typeof value === 'string' ? value : JSON.stringify(value);
     fields.push([key, text.length > FIELD_VALUE_LIMIT ? text.slice(0, FIELD_VALUE_LIMIT) : text]);
   }
-  return { raw, ts, level, msg, fields };
+  return { raw, lower, ts, level, msg, fields };
 }
 
 /** True for a line the logger wrote as JSON with at least one of ts, level or msg. */
@@ -81,6 +84,15 @@ export function parseStreamEvent(data: unknown): StreamEvent | null {
   return { stream: typeof stream === 'string' ? stream : 'stdout', line };
 }
 
+/** Reads the message of an `event: error` payload `{ error: string }`. Returns null for anything else. */
+export function parseServerError(data: unknown): string | null {
+  if (typeof data !== 'string') return null;
+  const record = parseObject(data);
+  if (record === null) return null;
+  const message = record['error'];
+  return typeof message === 'string' ? message : null;
+}
+
 /** Numeric rank of a level. Lines without a level rank as info. */
 export function levelRank(level: LogLevel | null): number {
   return level === null ? UNKNOWN_RANK : RANKS[level];
@@ -92,10 +104,14 @@ export function timeOf(ts: string): string {
   return match?.[1] ?? ts;
 }
 
-/** At or above the minimum level, and the raw text contains the search (case-insensitive). */
+/**
+ * At or above the minimum level, and the raw text contains the search (case-insensitive).
+ * A line without a parsed level always passes the level check, so non-JSON output such as a
+ * stack trace stays visible under Warn and Error.
+ */
 export function matchesFilter(line: ParsedLine, minLevel: LogLevel, search: string): boolean {
-  if (levelRank(line.level) < levelRank(minLevel)) return false;
-  return line.raw.toLowerCase().includes(search.toLowerCase());
+  if (line.level !== null && levelRank(line.level) < levelRank(minLevel)) return false;
+  return line.lower.includes(search.toLowerCase());
 }
 
 /** A new array holding the last `cap` entries of buffer followed by items. */

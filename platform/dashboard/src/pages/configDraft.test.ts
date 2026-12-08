@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { rebaseDraft } from './configDraft';
+
+describe('rebaseDraft', () => {
+  it('takes the server value for a key the user did not edit', () => {
+    expect(rebaseDraft({ a: 1, b: 'x' }, { a: 1, b: 'x' }, { a: 2, b: 'x' })).toEqual({
+      draft: { a: 2, b: 'x' },
+      conflict: false,
+    });
+  });
+
+  it('keeps the draft value for a key the user edited', () => {
+    expect(rebaseDraft({ a: 1, b: 'x' }, { a: 1, b: 'mine' }, { a: 2, b: 'x' })).toEqual({
+      draft: { a: 2, b: 'mine' },
+      conflict: false,
+    });
+  });
+
+  it('adds a key that appeared on the server', () => {
+    expect(rebaseDraft({ a: 1 }, { a: 1 }, { a: 1, c: 3 })).toEqual({
+      draft: { a: 1, c: 3 },
+      conflict: false,
+    });
+  });
+
+  it('removes a key that disappeared on the server when the user did not edit it', () => {
+    expect(rebaseDraft({ a: 1, b: 2 }, { a: 1, b: 2 }, { a: 1 })).toEqual({
+      draft: { a: 1 },
+      conflict: false,
+    });
+  });
+
+  it('keeps a key the user edited even though the server removed it, and reports a conflict', () => {
+    expect(rebaseDraft({ a: 1, b: 2 }, { a: 1, b: 5 }, { a: 1 })).toEqual({
+      draft: { a: 1, b: 5 },
+      conflict: true,
+    });
+  });
+
+  it('keeps a key the user added and reports a conflict when the server added the same key', () => {
+    expect(rebaseDraft({}, { n: 'new' }, { n: 'other' })).toEqual({
+      draft: { n: 'new' },
+      conflict: true,
+    });
+  });
+
+  it('reports a conflict when an edited key also changed on the server', () => {
+    expect(rebaseDraft({ a: 1, b: 1 }, { a: 'mine', b: 1 }, { a: 2, b: 1 })).toEqual({
+      draft: { a: 'mine', b: 1 },
+      conflict: true,
+    });
+  });
+
+  it('makes the draft equal the server and reports no conflict when nothing was edited', () => {
+    const server = { a: 2, b: { c: [2] }, d: true };
+    const result = rebaseDraft({ a: 1, b: { c: [1] } }, { a: 1, b: { c: [1] } }, server);
+    expect(result).toEqual({ draft: server, conflict: false });
+  });
+});

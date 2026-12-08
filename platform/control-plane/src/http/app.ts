@@ -356,7 +356,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           const id = requireBot(request.params.id);
           const rt = supervisor.get(id);
           if (!rt?.container) throw new SupervisorError(409, 'bot has no container');
-          const tail = Math.min(2000, Math.max(0, Number(request.query.tail ?? '200') || 200));
+          // tail=0 is meaningful (no backlog, live lines only), so do not let it fall back to the default.
+          const requested = Number(request.query.tail ?? '200');
+          const tail = Number.isFinite(requested)
+            ? Math.min(2000, Math.max(0, Math.trunc(requested)))
+            : 200;
           reply.hijack();
           const raw = reply.raw;
           raw.writeHead(200, {

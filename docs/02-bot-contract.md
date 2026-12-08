@@ -163,10 +163,11 @@ What it checks:
 7. `POST /v1/shutdown` leads to exit code 0 within 10 s.
 8. Log lines on stdout are valid JSON with the required fields. No line contains the bot token.
 9. The container does not run as root, and the repository shape in section 4 is complete.
+10. Given a database, the bot stays inside its schema. The runner creates a throwaway role and schema exactly as `control-plane provision` does (role with `USAGE` and `CREATE` on its own schema, `search_path` set to it, nothing on `public`), hands the bot that `DATABASE_URL`, and after the run asserts: health reported `checks.database: ok`; the `_migrations` table exists in the bot's schema; every `migrations/NNNN_*.sql` file is recorded in it exactly once; the role owns no table outside its schema. Then it drops both. Skipped, and reported as skipped, when the runner has no Postgres to provision in.
 
 CI runs the suite against every bot on every push. A bot that fails the contract does not merge.
 
-Runner: `pnpm contract-test bots/<id>` builds the image from the repository root and runs the container with host networking. `--local` runs the built TypeScript bot as a child process instead and skips the non-root check; use it where Docker is absent. `--database-url` hands the bot a Postgres URL for bots with migrations. In contract-test mode the SDK shortens the config-fetch window to 3 s, and it accepts `PROTOCOL_PORT` so several bots can run on one machine; the platform itself never sets that variable (D-36).
+Runner: `pnpm contract-test bots/<id>` builds the image from the repository root and runs the container with host networking. `--local` runs the built TypeScript bot as a child process instead and skips the non-root check; use it where Docker is absent. `--postgres-admin-url` points at a Postgres where the runner may create and drop the throwaway role and schema for check 10; CI passes its service container. `--database-url` hands the bot a ready-made URL instead and skips the provisioning and the schema assertions. In contract-test mode the SDK shortens the config-fetch window to 3 s, and it accepts `PROTOCOL_PORT` so several bots can run on one machine; the platform itself never sets that variable (D-36).
 
 ## Checking the contract against a real bot
 

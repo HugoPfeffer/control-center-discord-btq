@@ -6,10 +6,10 @@ Last updated 2026-12-07.
 
 One Postgres 16 container, one database `platform`, and these schemas:
 
-| Schema     | Owner role    | Who connects                                               |
-| ---------- | ------------- | ---------------------------------------------------------- |
-| `platform` | `platform_cp` | Control plane only.                                        |
-| `bot_<id>` | `bot_<id>`    | That bot only. `<id>` has hyphens replaced by underscores. |
+| Schema     | Owner role    | Who connects                                                                                                                                                                                                                                                                        |
+| ---------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | `platform_cp` | Control plane only.                                                                                                                                                                                                                                                                 |
+| `bot_<id>` | `platform_cp` | That bot only, as role `bot_<id>` with `USAGE` and `CREATE`; it owns the tables it creates. `<id>` has hyphens replaced by underscores. Postgres 16 does not let a `CREATEROLE` user hand schema ownership to a role it cannot `SET ROLE` to, so the control plane keeps ownership. |
 
 Roles:
 

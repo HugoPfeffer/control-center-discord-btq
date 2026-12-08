@@ -6,7 +6,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,10 +19,11 @@ const requiredBuilds = [
   join(repo, 'platform/control-plane/dist/index.js'),
   join(repo, 'sdks/typescript/dist/index.js'),
   join(repo, 'bots/hello/dist/index.js'),
+  join(repo, 'bots/platform-bot/dist/index.js'),
 ];
 if (requiredBuilds.some((p) => !existsSync(p))) {
   console.error(
-    'Build first: pnpm --filter @platform/bot-hello... build && pnpm --filter @platform/control-plane build',
+    'Build first: pnpm --filter @platform/bot-hello... build && pnpm --filter @platform/bot-platform-bot build && pnpm --filter @platform/control-plane build',
   );
   process.exit(1);
 }
@@ -63,8 +64,81 @@ const bots = [
     cwd: join(here, 'demo-bot'),
     port: 18082,
   },
+  {
+    id: 'platform-bot',
+    entry: join(repo, 'bots/platform-bot/dist/index.js'),
+    cwd: join(repo, 'bots/platform-bot'),
+    port: 18083,
+  },
 ];
 const botById = new Map(bots.map((b) => [b.id, b]));
+
+// ---- Optional real Discord credentials ---------------------------------------
+// tools/dev-stack/env/<botId>.env (gitignored) may hold DISCORD_TOKEN and
+// DISCORD_APPLICATION_ID. Only those two keys are read; the token is passed to the
+// child's environment only, never on a command line, and never printed.
+const ENV_DIR = join(here, 'env');
+const CREDENTIAL_KEYS = ['DISCORD_TOKEN', 'DISCORD_APPLICATION_ID'];
+
+/** KEY=value lines. Blank lines and # comments are skipped; no expansion, no export prefix. */
+function parseEnvText(text) {
+  const values = new Map();
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line === '' || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let value = line.slice(eq + 1).trim();
+    const quote = value.charAt(0);
+    if (value.length >= 2 && (quote === '"' || quote === "'") && value.endsWith(quote)) {
+      value = value.slice(1, -1);
+    }
+    values.set(key, value);
+  }
+  return values;
+}
+
+function loadCredentials(botId) {
+  const rel = `tools/dev-stack/env/${botId}.env`;
+  const file = join(ENV_DIR, `${botId}.env`);
+  const offline = { mode: 'offline', warning: null };
+  if (!existsSync(file)) return offline;
+  let values;
+  try {
+    values = parseEnvText(readFileSync(file, 'utf8'));
+  } catch (err) {
+    return {
+      ...offline,
+      warning: `${rel} could not be read (${err.code ?? 'error'}); running offline`,
+    };
+  }
+  const missing = CREDENTIAL_KEYS.filter((key) => !values.get(key));
+  if (missing.length > 0) {
+    return {
+      ...offline,
+      warning: `${rel} has a missing or empty ${missing.join(' and ')}; running offline`,
+    };
+  }
+  return {
+    mode: 'discord',
+    path: rel,
+    token: values.get('DISCORD_TOKEN'),
+    applicationId: values.get('DISCORD_APPLICATION_ID'),
+    warning: null,
+  };
+}
+
+const credentials = new Map(bots.map((bot) => [bot.id, loadCredentials(bot.id)]));
+for (const bot of bots) {
+  const creds = credentials.get(bot.id);
+  if (creds.warning) console.warn(`${bot.id}: warning: ${creds.warning}`);
+  console.log(
+    creds.mode === 'discord'
+      ? `${bot.id}: real Discord credentials from ${creds.path}`
+      : `${bot.id}: offline (no Discord)`,
+  );
+}
 const tokens = new Map(bots.map((b) => [b.id, randomBytes(32).toString('hex')]));
 const portFor = (botId) => botById.get(botId)?.port ?? 0;
 const containerIdFor = (botId) => `ctr-${botId}`;
@@ -100,13 +174,15 @@ class DevDocker extends cp.FakeDockerClient {
   spawnBot(e) {
     const bot = e.bot;
     const containerId = containerIdFor(bot.id);
+    const creds = credentials.get(bot.id);
+    const real = creds?.mode === 'discord';
     const child = spawn(process.execPath, [bot.entry], {
       cwd: bot.cwd,
       env: {
         PATH: process.env.PATH ?? '',
         BOT_ID: bot.id,
-        DISCORD_TOKEN: 'contract-test',
-        DISCORD_APPLICATION_ID: '000000000000000000',
+        DISCORD_TOKEN: real ? creds.token : 'contract-test',
+        DISCORD_APPLICATION_ID: real ? creds.applicationId : '000000000000000000',
         PLATFORM_URL: BASE_URL,
         PLATFORM_BOT_TOKEN: tokens.get(bot.id),
         PROTOCOL_PORT: String(bot.port),

@@ -1,5 +1,5 @@
 /**
- * Runs the nine checks from docs/02-bot-contract.md section 5 against one bot
+ * Runs the ten checks from docs/02-bot-contract.md section 5 against one bot
  * folder, in docker mode (build the image, run the container) or local mode
  * (run the built TypeScript bot as a child process; the non-root check is skipped).
  */
@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
   checkConfigPush,
+  checkDatabaseSchema,
   checkEndpointsAndAuth,
   checkGracefulShutdown,
   checkHealthLatency,
@@ -15,6 +16,15 @@ import {
   checkStartWithoutControlPlane,
   type Session,
 } from './dynamic-checks.js';
+import {
+  connect,
+  dropThrowaway,
+  inspectBotSchema,
+  migrationFiles,
+  provisionThrowaway,
+  roleFor,
+  type SqlClient,
+} from './database.js';
 import { ProtocolValidators } from './openapi.js';
 import { formatReport, runCheck, SkipCheck, type CheckResult, type Report } from './report.js';
 import { checkFolderShape, checkManifest, type LoadedManifest } from './static-checks.js';
@@ -37,6 +47,11 @@ export interface RunOptions {
   noBuild?: boolean;
   /** Postgres URL handed to the bot as DATABASE_URL. Optional: a bot may have no database. */
   databaseUrl?: string;
+  /**
+   * Admin URL of a Postgres where the runner creates and drops a throwaway role and
+   * schema for check 10, and hands the bot the throwaway URL. Mutually exclusive with databaseUrl.
+   */
+  postgresAdminUrl?: string;
   /** Port the bot listens on. Docker mode always uses 8080 on the host network. */
   port?: number;
   log?: (line: string) => void;
@@ -53,6 +68,11 @@ export function findRepoRoot(start: string): string {
 }
 
 export async function runContractTests(options: RunOptions): Promise<Report> {
+  if (options.postgresAdminUrl !== undefined && options.databaseUrl !== undefined) {
+    throw new Error(
+      'pass either --postgres-admin-url (the runner provisions a throwaway database) or --database-url (a ready-made one), not both',
+    );
+  }
   const botDir = resolve(options.botDir);
   const log = options.log ?? ((line: string) => process.stderr.write(line + '\n'));
   const validators = new ProtocolValidators();
@@ -74,8 +94,9 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
   let image = options.image;
   let target: BotTarget | null = null;
   const port = options.mode === 'docker' ? 8080 : (options.port ?? (await freePort()));
-  const env = makeEnv(botId, port, options.databaseUrl ?? null);
   const repoRoot = findRepoRoot(botDir);
+  const botRole = roleFor(botId);
+  let admin: SqlClient | null = null;
 
   try {
     if (options.mode === 'docker') {
@@ -140,12 +161,21 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
       }),
     );
 
+    let databaseUrl: string | null = options.databaseUrl ?? null;
+    if (options.postgresAdminUrl !== undefined) {
+      admin = connect(options.postgresAdminUrl);
+      const throwaway = await provisionThrowaway(admin, botId, options.postgresAdminUrl);
+      databaseUrl = throwaway.databaseUrl;
+      log(`provisioned role ${throwaway.role} and schema ${throwaway.schema}`);
+    }
+    const env = makeEnv(botId, port, databaseUrl);
+
     log(`starting ${botId} in ${options.mode} mode on port ${String(port)}`);
     target =
       options.mode === 'docker'
         ? startDockerTarget({ image: image ?? '', env, port })
         : startLocalTarget({ botDir, env, port });
-    const session: Session = { target, env, manifest: loaded, validators };
+    const session: Session = { target, env, manifest: loaded, validators, lastHealth: null };
 
     const start = await runCheck('start-without-control-plane', (ctx) =>
       checkStartWithoutControlPlane(session, ctx),
@@ -187,6 +217,24 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
         checkLogs(session, ctx);
       }),
     );
+    // The bot has exited by now (shutdown check), so its migrations are done.
+    const schemaAdmin = admin;
+    results.push(
+      await runCheck('database-schema-and-migrations', async (ctx) => {
+        if (schemaAdmin === null) {
+          throw new SkipCheck('no Postgres to provision in; pass --postgres-admin-url');
+        }
+        if (start.outcome === 'fail') throw new SkipCheck('bot never became healthy');
+        const inspection = await inspectBotSchema(schemaAdmin, botRole, botRole);
+        checkDatabaseSchema(ctx, {
+          lastHealth: session.lastHealth,
+          role: botRole,
+          schema: botRole,
+          inspection,
+          files: migrationFiles(botDir),
+        });
+      }),
+    );
   } catch (err) {
     results.push(
       await runCheck('start-without-control-plane', () => {
@@ -198,9 +246,24 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
     if (options.mode === 'docker' && image && !options.image) {
       await run('docker', ['image', 'rm', '-f', image]).catch(() => undefined);
     }
+    if (admin !== null) {
+      // A cleanup failure is reported on stderr and never replaces the report.
+      await dropThrowaway(admin, botRole, botRole).catch((err: unknown) => {
+        process.stderr.write(
+          `cleanup: could not drop role and schema ${botRole}: ${errorText(err)}\n`,
+        );
+      });
+      await admin.end().catch((err: unknown) => {
+        process.stderr.write(`cleanup: could not close the admin connection: ${errorText(err)}\n`);
+      });
+    }
   }
 
   return finish(botId, options.mode, results);
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 function relativeTo(root: string, dir: string): string {
@@ -218,6 +281,7 @@ function finish(botId: string, mode: 'docker' | 'local', results: CheckResult[])
     'graceful-shutdown',
     'log-lines-json-no-secrets',
     'image-non-root-and-folder-shape',
+    'database-schema-and-migrations',
   ];
   results.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   return { botId, mode, results, ok: results.every((r) => r.outcome !== 'fail') };

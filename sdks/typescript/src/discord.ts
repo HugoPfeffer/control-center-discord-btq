@@ -13,6 +13,7 @@ import {
   Routes,
   Status,
   type ChatInputCommandInteraction,
+  type ClientEvents,
   type Interaction,
   type RESTPostAPIApplicationCommandsJSONBody,
 } from 'discord.js';
@@ -23,6 +24,45 @@ export interface CommandDefinition {
   toJSON(): RESTPostAPIApplicationCommandsJSONBody;
 }
 
+/** The guild fields the runtime reads from a discord.js Guild. */
+export interface GuildLike {
+  readonly id: string;
+  readonly name: string;
+  iconURL(options: { size: number }): string | null;
+}
+
+/**
+ * The slice of discord.js Client that DiscordRuntime uses. The real Client
+ * satisfies it structurally; tests substitute a fake.
+ */
+export interface DiscordClientLike {
+  readonly ws: {
+    readonly status: Status;
+    readonly ping: number;
+  };
+  readonly guilds: {
+    readonly cache: {
+      map<T>(fn: (guild: GuildLike) => T): T[];
+      readonly size: number;
+    };
+  };
+  readonly rest: {
+    put(route: string, options: { body: unknown }): Promise<unknown>;
+  };
+  on<Event extends keyof ClientEvents>(
+    event: Event,
+    listener: (...args: ClientEvents[Event]) => void,
+  ): unknown;
+  once<Event extends keyof ClientEvents>(
+    event: Event,
+    listener: (...args: ClientEvents[Event]) => void,
+  ): unknown;
+  login(token: string): Promise<string>;
+  destroy(): Promise<void>;
+}
+
+export type DiscordClientFactory = (intents: GatewayIntentBits[]) => DiscordClientLike;
+
 export interface DiscordRuntimeOptions {
   token: string;
   applicationId: string;
@@ -30,26 +70,36 @@ export interface DiscordRuntimeOptions {
   logger: Logger;
   /** Skip the gateway. Set when the token is the contract-test sentinel. */
   offline: boolean;
+  /** Builds the discord.js client. Defaults to the real Client; tests inject a fake. */
+  clientFactory?: DiscordClientFactory;
+}
+
+function defaultClientFactory(intents: GatewayIntentBits[]): DiscordClientLike {
+  // Client satisfies DiscordClientLike structurally, so no cast is needed.
+  return new Client({ intents });
 }
 
 export type InteractionHandler = (interaction: Interaction) => Promise<void>;
 
 export class DiscordRuntime {
-  private readonly client: Client | null;
+  private readonly client: DiscordClientLike | null;
   private readonly logger: Logger;
   private readonly applicationId: string;
   private readonly token: string;
   private readonly registered = new Map<string, string>();
   private currentCommands: RESTPostAPIApplicationCommandsJSONBody[] = [];
+  /** False until setCommands is first called; nothing is registered before that. */
+  private commandsSet = false;
   private ready = false;
 
   constructor(options: DiscordRuntimeOptions) {
     this.logger = options.logger;
     this.applicationId = options.applicationId;
     this.token = options.token;
+    const factory = options.clientFactory ?? defaultClientFactory;
     this.client = options.offline
       ? null
-      : new Client({ intents: options.intents.map((name) => GatewayIntentBits[name]) });
+      : factory(options.intents.map((name) => GatewayIntentBits[name]));
   }
 
   get offline(): boolean {
@@ -77,7 +127,9 @@ export class DiscordRuntime {
 
   onInteraction(handler: InteractionHandler): void {
     this.client?.on(Events.InteractionCreate, (interaction) => {
-      void handler(interaction);
+      handler(interaction).catch((err: unknown) => {
+        this.logger.error('interaction handler failed', { err });
+      });
     });
   }
 
@@ -122,12 +174,16 @@ export class DiscordRuntime {
    */
   async setCommands(commands: readonly CommandDefinition[]): Promise<void> {
     this.currentCommands = commands.map((c) => c.toJSON());
+    this.commandsSet = true;
     if (this.client === null || !this.ready) return;
     await Promise.all(this.client.guilds.cache.map((g) => this.registerForGuild(g.id)));
   }
 
   private async registerForGuild(guildId: string): Promise<void> {
-    if (this.client === null) return;
+    // Guild events fire during login, before ready and before the bot has set
+    // its commands. Registering then would PUT an empty set and wipe the guild's
+    // commands; connect() and bot.ts's setCommands call cover those guilds later.
+    if (this.client === null || !this.ready || !this.commandsSet) return;
     const body = this.currentCommands;
     const fingerprint = JSON.stringify(body);
     if (this.registered.get(guildId) === fingerprint) return;

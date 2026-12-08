@@ -7,11 +7,12 @@
  */
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { MessageFlags, type ChatInputCommandInteraction } from 'discord.js';
+import type { ChatInputCommandInteraction, Interaction } from 'discord.js';
 import { ConfigStore, type ConfigAccessor, type ConfigSnapshot } from './config.js';
 import { Database, type Sql } from './database.js';
-import { DiscordRuntime, isChatInputCommand, type CommandDefinition } from './discord.js';
+import { DiscordRuntime, type CommandDefinition } from './discord.js';
 import { readEnv, type BotEnv } from './env.js';
+import { dispatchCommand } from './interactions.js';
 import { HealthTracker } from './health.js';
 import { createLogger, type Logger } from './logger.js';
 import { loadManifest, PRIVILEGED_INTENTS } from './manifest.js';
@@ -110,38 +111,13 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
     await discord.setCommands(options.commands(store.global));
   }
 
-  async function handleInteraction(
-    interaction: Parameters<typeof isChatInputCommand>[0],
-  ): Promise<void> {
-    if (!isChatInputCommand(interaction)) return;
-    if (health.stopping) return;
-    const handler = options.handlers?.[interaction.commandName];
-    const log = logger.child({
-      command: interaction.commandName,
-      guildId: interaction.guildId,
-      userId: interaction.user.id,
-      interactionId: interaction.id,
+  async function handleInteraction(interaction: Interaction): Promise<void> {
+    await dispatchCommand(interaction, {
+      handlers: options.handlers,
+      ctx,
+      logger,
+      stopping: () => health.stopping,
     });
-    if (!handler) {
-      log.warn('no handler for command');
-      await interaction.reply({ content: 'Unknown command.', flags: MessageFlags.Ephemeral });
-      return;
-    }
-    try {
-      await handler(interaction, { ...ctx, logger: log });
-    } catch (err) {
-      log.error('command handler failed', { err });
-      const content = 'Something went wrong.';
-      try {
-        if (interaction.deferred || interaction.replied) {
-          await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
-        } else {
-          await interaction.reply({ content, flags: MessageFlags.Ephemeral });
-        }
-      } catch {
-        // Interaction already expired; nothing more to do.
-      }
-    }
   }
 
   async function stop(): Promise<void> {

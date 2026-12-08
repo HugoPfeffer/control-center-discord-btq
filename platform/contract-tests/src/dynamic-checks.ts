@@ -3,6 +3,7 @@
  * run in a fixed order: the bot must reach degraded before anything else, and
  * shutdown comes last.
  */
+import { compareMigrations, type SchemaInspection } from './database.js';
 import type { ProtocolValidators, SchemaName } from './openapi.js';
 import type { CheckContext } from './report.js';
 import type { LoadedManifest } from './static-checks.js';
@@ -13,6 +14,8 @@ export interface Session {
   env: TargetEnv;
   manifest: LoadedManifest;
   validators: ProtocolValidators;
+  /** Body of the most recent GET /v1/health that answered 200; null until one has. */
+  lastHealth: unknown;
 }
 
 interface HttpResult {
@@ -106,6 +109,7 @@ export async function checkStartWithoutControlPlane(
     ctx.fail('GET /v1/health never answered 200 within 60 s');
     return;
   }
+  session.lastHealth = last.body;
   const h = health(last.body);
   shape(session, ctx, 'Health', last.body, 'GET /v1/health');
   ctx.assert(
@@ -227,7 +231,9 @@ export async function checkConfigPush(session: Session, ctx: CheckContext): Prom
       `appliedVersion: expected ${String(version)}, got ${JSON.stringify(applied)}`,
     );
   }
-  const after = health((await call(session, 'GET', '/v1/health')).body);
+  const afterHttp = await call(session, 'GET', '/v1/health');
+  session.lastHealth = afterHttp.body;
+  const after = health(afterHttp.body);
   ctx.assert(
     after.configVersion === version,
     `health.configVersion after push: expected ${String(version)}, got ${JSON.stringify(after.configVersion)}`,
@@ -356,4 +362,44 @@ export async function checkGracefulShutdown(session: Session, ctx: CheckContext)
   }
   ctx.assert(code === 0, `exit code after shutdown: expected 0, got ${String(code)}`);
   ctx.note(`exited ${String(code)} after ${String(ms)} ms`);
+}
+
+export interface SchemaCheckInput {
+  /** Body of the last health snapshot taken during the run (Session.lastHealth). */
+  lastHealth: unknown;
+  role: string;
+  schema: string;
+  inspection: SchemaInspection;
+  /** Migration file names on disk, from migrationFiles(). */
+  files: readonly string[];
+}
+
+/** Check 10 assertions, given what the runner read from Postgres after the bot exited. */
+export function checkDatabaseSchema(ctx: CheckContext, input: SchemaCheckInput): void {
+  const { lastHealth, role, schema, inspection, files } = input;
+  if (lastHealth === null) {
+    ctx.fail('no health snapshot was taken during the run');
+  }
+  const database = health(lastHealth).checks?.['database'];
+  ctx.assert(
+    database === 'ok',
+    `health checks.database: expected "ok" in the last health snapshot, got ${JSON.stringify(database ?? null)}`,
+  );
+  ctx.assert(inspection.migrationsTable, `table _migrations does not exist in schema "${schema}"`);
+  const cmp = compareMigrations(files, inspection.recorded);
+  for (const name of cmp.missing) {
+    ctx.fail(`migration file ${name} is not recorded in ${schema}._migrations`);
+  }
+  for (const name of cmp.unexpected) {
+    ctx.fail(`${schema}._migrations records ${name}, which is not in migrations/`);
+  }
+  for (const name of cmp.duplicated) {
+    ctx.fail(`${schema}._migrations records ${name} more than once`);
+  }
+  for (const table of inspection.strayTables) {
+    ctx.fail(`role ${role} owns table ${table}, outside its schema`);
+  }
+  ctx.note(
+    `${String(inspection.recorded.length)} migration files recorded in ${schema}._migrations`,
+  );
 }

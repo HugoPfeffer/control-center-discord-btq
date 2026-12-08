@@ -6,6 +6,11 @@ services:
       context: ..
       dockerfile: platform/control-plane/Dockerfile
     image: platform/control-plane:dev
+  platform-bot:
+    build:
+      context: ..
+      dockerfile: bots/platform-bot/Dockerfile
+    image: platform/platform-bot:dev
   hello:
     build:
       context: ..

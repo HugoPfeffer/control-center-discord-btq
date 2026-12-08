@@ -37,6 +37,9 @@ test('lists the bots', async ({ page }) => {
 
   const demo = botRow(page, 'demo-tracker');
   await expect(demo.getByText('MessageContent', { exact: true })).toBeVisible();
+
+  const platform = botRow(page, 'platform-bot');
+  await expect(platform.getByText('running', { exact: true })).toBeVisible();
 });
 
 test('edits global configuration and the bot applies it', async ({ page }) => {
@@ -147,6 +150,27 @@ test('renders a rich schema and flags restart-required changes', async ({ page }
   await expect(
     globalTab.getByText('Restart required for some changes.', { exact: true }),
   ).toBeHidden();
+});
+
+test("configures the platform bot's help", async ({ page }) => {
+  await login(page);
+  await page.goto('/bots/platform-bot/config');
+
+  const globalTab = page.getByRole('tabpanel', { name: 'Global', exact: true });
+  // dashboardUrl is nullable with a null default, so its "none" box starts checked.
+  const noneBox = globalTab.getByRole('checkbox', { name: 'Dashboard url: none', exact: true });
+  await expect(noneBox).toBeChecked();
+  await noneBox.uncheck();
+
+  const dashboardUrl = globalTab.getByLabel('Dashboard url', { exact: true });
+  await dashboardUrl.fill('https://cc.example.test');
+  await globalTab.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(globalTab.getByText('Saved as v1', { exact: true })).toBeVisible();
+
+  // The control plane rejects a bad URI; the message sits under the field as an alert.
+  await dashboardUrl.fill('not a url');
+  await globalTab.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(globalTab.getByRole('alert').filter({ hasText: 'uri' })).toBeVisible();
 });
 
 test('shows platform status and sends a test alert', async ({ page }) => {

@@ -7,7 +7,8 @@ export type CheckName =
   | 'start-without-control-plane'
   | 'graceful-shutdown'
   | 'log-lines-json-no-secrets'
-  | 'image-non-root-and-folder-shape';
+  | 'image-non-root-and-folder-shape'
+  | 'database-schema-and-migrations';
 
 export type Outcome = 'pass' | 'fail' | 'skip';
 

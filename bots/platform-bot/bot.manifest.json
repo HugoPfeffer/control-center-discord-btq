@@ -1,0 +1,44 @@
+{
+  "contractVersion": "1",
+  "id": "platform-bot",
+  "name": "Control Center",
+  "description": "The platform's own bot. /help tells a server how its bots are managed and where the dashboard is.",
+  "version": "0.1.0",
+  "runtime": { "language": "typescript", "sdkVersion": "0.1.0" },
+  "discord": {
+    "intents": ["Guilds"],
+    "installScope": "private"
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "dashboardUrl": {
+        "x-scope": "global",
+        "type": ["string", "null"],
+        "format": "uri",
+        "maxLength": 300,
+        "default": null,
+        "description": "Public address of the dashboard, shown by /help.",
+        "x-ui": {
+          "group": "Help",
+          "order": 1,
+          "help": "Leave empty until the dashboard has a public address."
+        }
+      },
+      "helpText": {
+        "x-scope": "guild",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500,
+        "default": "Control Center runs this server's bots. Operators use the dashboard to start, stop and restart a bot, change its settings for this server, and read its logs. If a bot misbehaves, tell an operator.",
+        "description": "What /help says. Each server can have its own text.",
+        "x-ui": { "group": "Help", "order": 2, "widget": "textarea" }
+      }
+    }
+  },
+  "capabilities": {
+    "scheduler": false,
+    "guildOverrides": true
+  }
+}

@@ -3,7 +3,7 @@
  * socket, with no dependency. Containers are found by the platform.bot.id label.
  * Log streams are demultiplexed from Docker's 8-byte frame format.
  */
-import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { Agent, request as httpRequest, type IncomingMessage } from 'node:http';
 
 export interface ContainerSummary {
   id: string;
@@ -89,6 +89,9 @@ interface RawEvent {
 }
 
 export class SocketDockerClient implements DockerClient {
+  /** Own agent: Node's global agent times out idle sockets after 5 s, which kills event and log streams. */
+  private readonly agent = new Agent({ keepAlive: true, timeout: 0 });
+
   constructor(private readonly socketPath: string) {}
 
   private request(
@@ -100,11 +103,13 @@ export class SocketDockerClient implements DockerClient {
       const req = httpRequest(
         {
           socketPath: this.socketPath,
+          agent: this.agent,
           method,
           path: `${API}${path}`,
           headers: { host: 'docker', 'content-type': 'application/json' },
           signal: options.signal,
-          timeout: options.timeoutMs,
+          // 0 disables the inactivity timer; streams stay open until aborted.
+          timeout: options.timeoutMs ?? 0,
         },
         resolve,
       );

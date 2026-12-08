@@ -31,10 +31,9 @@ export default tseslint.config(
         projectService: {
           // Plain scripts with no tsconfig of their own.
           allowDefaultProject: [
-            'tools/scripts/*.mjs',
+            'deploy/dev-bot.mjs',
             'tools/dev-stack/*.mjs',
             'tools/dev-stack/demo-bot/*.mjs',
-            'bots/*/test/*.ts',
           ],
         },
         tsconfigRootDir: import.meta.dirname,
@@ -51,12 +50,18 @@ export default tseslint.config(
     },
   },
   {
+    files: ['bots/*/test/**/*.ts', 'templates/bot-typescript/test/**/*.ts'],
+    languageOptions: {
+      parserOptions: { projectService: false, project: ['./bots/tsconfig.tests.json'] },
+    },
+  },
+  {
     files: ['platform/dashboard/**/*.{ts,tsx}'],
     ...reactHooks.configs.flat.recommended,
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['tools/scripts/**/*.mjs', 'tools/dev-stack/**/*.mjs'],
+    files: ['deploy/dev-bot.mjs', 'tools/dev-stack/**/*.mjs'],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: { globals: globals.node },
   },

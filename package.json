@@ -21,7 +21,7 @@
     "generate": "pnpm -r --sequential generate",
     "generate:check": "pnpm generate && git diff --exit-code --stat -- '**/generated/*' '**/*.generated.ts'",
     "contract-test": "pnpm --filter @platform/contract-tests build && node platform/contract-tests/dist/cli.js",
-    "new-bot": "node tools/scripts/not-yet.mjs new-bot M5",
+    "new-bot": "pnpm --filter @platform/new-bot build && node tools/new-bot/dist/cli.js",
     "check": "pnpm lint && pnpm format:check && pnpm build && pnpm typecheck && pnpm test",
     "dev:stack": "node tools/dev-stack/stack.mjs"
   },

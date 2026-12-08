@@ -13,3 +13,4 @@ deploy
 templates
 *.log
 **/.env*
+tools/dev-stack/env

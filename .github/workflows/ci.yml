@@ -7,6 +7,9 @@ on:
 
 permissions: {}
 
+env:
+  GENERATED_BOT_ID: ci-bot-${{ github.run_id }}
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -74,6 +77,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Scaffold a fresh bot for the same contract suite
+        run: pnpm new-bot "$GENERATED_BOT_ID"
       - name: Build each bot image and run the ten contract checks against it
         env:
           CONTRACT_TEST_POSTGRES_ADMIN_URL: postgres://postgres:contract-test-admin@127.0.0.1:5432/platform # trufflehog:ignore
@@ -119,7 +124,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Bring the stack up from source, provision hello, drive the API
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Scaffold a bot for dashboard discovery
+        run: pnpm new-bot "$GENERATED_BOT_ID"
+      - name: Bring the stack up from source and drive the dashboard API
         run: deploy/test/e2e.sh
 
   # Image publish and deploy are added in M7; the dashboard schema snapshot in M3.

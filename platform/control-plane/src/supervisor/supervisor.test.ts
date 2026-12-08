@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { harness } from '../test-helpers.js';
 
 describe('Supervisor', () => {
@@ -19,6 +19,32 @@ describe('Supervisor', () => {
     expect(h.supervisor.get('stranger')).toMatchObject({ row: null });
     expect(h.supervisor.get('ghost')?.row?.state).toBe('unknown');
     expect(h.supervisor.list().map((r) => r.id)).toEqual(['ghost', 'hello', 'stranger']);
+  });
+
+  it('keeps every bot visible during discovery and orders overlapping refreshes', async () => {
+    const h = await harness();
+    h.docker.add('second');
+    await h.supervisor.refresh();
+    const entered = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const update = h.store.updateBot.bind(h.store);
+    vi.spyOn(h.store, 'updateBot').mockImplementationOnce(async (id, patch) => {
+      entered.resolve(undefined);
+      await release.promise;
+      await update(id, patch);
+    });
+    const list = vi.spyOn(h.docker, 'listBotContainers');
+    const first = h.supervisor.refresh();
+    await entered.promise;
+    const second = h.supervisor.refresh();
+    try {
+      expect(h.supervisor.get('second')?.container?.state).toBe('running');
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally {
+      release.resolve(undefined);
+      await Promise.all([first, second]);
+    }
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it('stop asks the bot to shut down first, records the event and keeps it stopped', async () => {

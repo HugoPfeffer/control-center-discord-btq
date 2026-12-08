@@ -1,5 +1,5 @@
 /**
- * Bot generator. Implemented in milestone M5.
+ * Bot generator. Bot identifiers and Postgres names.
  * See docs/08-stage-1-plan.md and docs/11-coding-assistants.md.
  */
 const BOT_ID_PATTERN = /^[a-z0-9-]{2,32}$/;

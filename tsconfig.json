@@ -7,6 +7,7 @@
     { "path": "tools/new-bot" },
     { "path": "templates/bot-typescript" },
     { "path": "bots/hello" },
-    { "path": "bots/platform-bot" }
+    { "path": "bots/platform-bot" },
+    { "path": "bots/pago" }
   ]
 }

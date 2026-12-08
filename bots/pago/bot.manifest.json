@@ -1,0 +1,44 @@
+{
+  "contractVersion": "1",
+  "id": "pago",
+  "name": "Pago",
+  "description": "Daily training check-in: /pago counts once per member per day and shows the server ranking.",
+  "version": "0.1.0",
+  "runtime": {
+    "language": "typescript",
+    "sdkVersion": "0.1.0"
+  },
+  "discord": {
+    "intents": ["Guilds"],
+    "installScope": "private"
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "timezone": {
+        "x-scope": "guild",
+        "type": "string",
+        "enum": [
+          "America/Sao_Paulo",
+          "America/Manaus",
+          "America/Rio_Branco",
+          "America/Noronha",
+          "Europe/Lisbon",
+          "UTC"
+        ],
+        "default": "America/Sao_Paulo",
+        "description": "Timezone whose midnight starts a new /pago day. Each server can pick its own.",
+        "x-ui": {
+          "group": "Ranking",
+          "order": 1,
+          "help": "A member's /pago counts once per calendar day in this timezone."
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "scheduler": false,
+    "guildOverrides": true
+  }
+}

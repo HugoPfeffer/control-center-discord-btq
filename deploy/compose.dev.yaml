@@ -24,3 +24,15 @@ services:
       context: ..
       dockerfile: platform/dashboard/Dockerfile
     image: platform/dashboard:dev
+
+  'pago':
+    build:
+      context: ..
+      dockerfile: bots/pago/Dockerfile
+    image: platform/pago:dev
+    env_file: !override
+      - path: ./env/pago.env
+        required: false
+    volumes:
+      - ./dev-bot.mjs:/opt/dev-bot.mjs:ro
+    command: ['node', '--import', '/opt/dev-bot.mjs', 'dist/index.js']

@@ -1,4 +1,9 @@
 {
   "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // ESLint reads bot tests through this file, and CI lints before it builds.
+    // Resolve the SDK from source so a test that imports it has types without dist/.
+    "paths": { "@platform/sdk": ["../sdks/typescript/src/index.ts"] }
+  },
   "include": ["*/test/**/*.ts", "../templates/bot-typescript/test/**/*.ts"]
 }

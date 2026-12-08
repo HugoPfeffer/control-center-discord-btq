@@ -24,7 +24,8 @@ Last updated 2026-12-07. One monorepo on GitHub.
 │   └── python/                    # stage 2
 ├── bots/
 │   ├── platform-bot/
-│   └── hello/
+│   ├── hello/
+│   └── pago/                      # daily training check-in and ranking
 ├── templates/
 │   ├── bot-typescript/
 │   └── bot-python/                # stage 2

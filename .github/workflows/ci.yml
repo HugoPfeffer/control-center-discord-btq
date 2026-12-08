@@ -144,6 +144,24 @@ jobs:
           docker run --rm -i --read-only --cap-drop ALL --security-opt no-new-privileges \
             -e DISCORD_TOKEN -e DISCORD_APPLICATION_ID \
             "platform-release/hello:$GITHUB_SHA" node --input-type=module < deploy/test/discord-live.mjs
+      - name: Verify the optional pago bot with Discord
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.image.id == 'pago'
+        timeout-minutes: 3
+        env:
+          DISCORD_TOKEN: ${{ secrets.PAGO_DISCORD_TOKEN }}
+          DISCORD_APPLICATION_ID: ${{ vars.PAGO_DISCORD_APPLICATION_ID }}
+          PLATFORM_APP_ID: ${{ vars.DISCORD_APPLICATION_ID }}
+          HELLO_APP_ID: ${{ vars.HELLO_DISCORD_APPLICATION_ID }}
+        run: |
+          if [[ -z "$DISCORD_TOKEN" && -z "$DISCORD_APPLICATION_ID" ]]; then
+            echo "pago uses VM provisioning when no GitHub settings are supplied."
+            exit 0
+          fi
+          [[ "$DISCORD_APPLICATION_ID" != "$PLATFORM_APP_ID" && "$DISCORD_APPLICATION_ID" != "$HELLO_APP_ID" ]] ||
+            { echo 'pago needs its own Discord application.' >&2; exit 1; }
+          docker run --rm -i --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e DISCORD_TOKEN -e DISCORD_APPLICATION_ID \
+            "platform-release/pago:$GITHUB_SHA" node --input-type=module < deploy/test/discord-live.mjs
       - name: Save the tested release image
         if: matrix.image.id != env.GENERATED_BOT_ID
         env:
@@ -288,6 +306,8 @@ jobs:
           DISCORD_APPLICATION_ID: ${{ vars.DISCORD_APPLICATION_ID }}
           HELLO_DISCORD_TOKEN: ${{ secrets.HELLO_DISCORD_TOKEN }}
           HELLO_DISCORD_APPLICATION_ID: ${{ vars.HELLO_DISCORD_APPLICATION_ID }}
+          PAGO_DISCORD_TOKEN: ${{ secrets.PAGO_DISCORD_TOKEN }}
+          PAGO_DISCORD_APPLICATION_ID: ${{ vars.PAGO_DISCORD_APPLICATION_ID }}
           DISCORD_CLIENT_SECRET: ${{ secrets.DISCORD_CLIENT_SECRET }}
           PLATFORM_ADMIN_DISCORD_IDS: ${{ vars.PLATFORM_ADMIN_DISCORD_IDS }}
           ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}

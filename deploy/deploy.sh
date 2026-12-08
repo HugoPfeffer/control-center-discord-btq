@@ -51,6 +51,10 @@ compose() (
   docker compose --env-file .env -f compose.yaml "$@"
 )
 
+# Bots whose Discord application comes from GitHub settings. Keep in step with
+# MANAGED_BOTS in discord_env.py.
+managed_bots=(hello pago)
+
 select_services() {
   local services service
   services=$(compose "$1" config --no-env-resolution --services) || return 1
@@ -78,9 +82,12 @@ smoke() {
     live_bots+=(platform-bot)
   fi
   # The SDK's explicit offline token is used only for disposable contract tests.
-  if [[ " ${bots[*]} " == *" hello "* ]] && ! grep -Fxq 'DISCORD_TOKEN=contract-test' "$root/env/hello.env"; then
-    live_bots+=(hello)
-  fi
+  local bot
+  for bot in "${managed_bots[@]}"; do
+    if [[ " ${bots[*]} " == *" $bot "* ]] && ! grep -Fxq 'DISCORD_TOKEN=contract-test' "$root/env/$bot.env"; then
+      live_bots+=("$bot")
+    fi
+  done
   # Older staged smoke scripts still use the singular setting during rollback.
   LIVE_DISCORD_BOT="$live_bot" LIVE_DISCORD_BOTS="${live_bots[*]}" \
     python3 "$root/releases/$1/smoke.py" "$1" "$public_ip" "${SMOKE_TIMEOUT_SECONDS:-120}" "${bots[*]}" "${declared[*]}"
@@ -92,8 +99,8 @@ activate() {
   for service in "${bots[@]}"; do
     case "$service" in
       platform-bot) [[ -f "$root/env/platform-bot.discord.env" ]] || continue ;;
-      hello) grep -q '^DISCORD_TOKEN=.' "$root/env/hello.env" || continue ;;
-      *) continue ;;
+      *) [[ " ${managed_bots[*]} " == *" $service "* ]] || continue
+         grep -q '^DISCORD_TOKEN=.' "$root/env/$service.env" || continue ;;
     esac
     bot_env="$root/env/$service.env"
     if ! grep -qs '^PLATFORM_BOT_TOKEN=.' "$bot_env"; then

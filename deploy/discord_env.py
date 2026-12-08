@@ -10,8 +10,18 @@ from pathlib import Path
 
 PLATFORM_KEYS = ("DISCORD_TOKEN", "DISCORD_APPLICATION_ID", "DISCORD_CLIENT_SECRET",
                  "PLATFORM_ADMIN_DISCORD_IDS", "ALERT_WEBHOOK_URL")
-HELLO_KEYS = ("HELLO_DISCORD_TOKEN", "HELLO_DISCORD_APPLICATION_ID")
-KEYS = PLATFORM_KEYS + HELLO_KEYS
+# Bots whose own Discord application is supplied from GitHub as
+# <ID>_DISCORD_TOKEN and <ID>_DISCORD_APPLICATION_ID. Keep in step with
+# managed_bots in deploy.sh and the env blocks in ci.yml.
+MANAGED_BOTS = ("hello", "pago")
+
+
+def bot_keys(bot):
+    prefix = bot.upper().replace("-", "_")
+    return (f"{prefix}_DISCORD_TOKEN", f"{prefix}_DISCORD_APPLICATION_ID")
+
+
+KEYS = PLATFORM_KEYS + tuple(key for bot in MANAGED_BOTS for key in bot_keys(bot))
 
 
 def install(directory, values):
@@ -30,19 +40,25 @@ def install(directory, values):
         "platform-bot.discord.env": [f"{k}={v}" for k, v in bot.items()],
     }
 
-    token, hello_id = (values.get(k, "") for k in HELLO_KEYS)
-    if token or hello_id:
-        if not re.fullmatch(r"[A-Za-z0-9._-]+", token) or not re.fullmatch(r"[0-9]+", hello_id):
-            raise ValueError("Set both the hello bot token and its numeric Discord application ID")
-        if hello_id == app_id or token == bot["DISCORD_TOKEN"]:
-            raise ValueError("hello needs its own Discord application and token")
-        # Older release bundles also read hello.env. Retain the platform token,
+    # Every application in the stack is a separate Discord identity.
+    tokens, app_ids = {bot["DISCORD_TOKEN"]}, {app_id}
+    discord_key = re.compile(r"^\s*(?:export\s+)?(?:DISCORD_TOKEN|DISCORD_APPLICATION_ID)\s*=")
+    for name in MANAGED_BOTS:
+        token, bot_id = (values.get(k, "") for k in bot_keys(name))
+        if not token and not bot_id:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", token) or not re.fullmatch(r"[0-9]+", bot_id):
+            raise ValueError(f"Set both the {name} bot token and its numeric Discord application ID")
+        if bot_id in app_ids or token in tokens:
+            raise ValueError(f"{name} needs its own Discord application and token")
+        tokens.add(token)
+        app_ids.add(bot_id)
+        # Older release bundles also read this file. Retain the platform token,
         # database credentials and operator comments when rotating Discord keys.
-        path = directory / "hello.env"
+        path = directory / f"{name}.env"
         existing = path.read_text().splitlines() if path.exists() else []
-        discord_key = re.compile(r"^\s*(?:export\s+)?(?:DISCORD_TOKEN|DISCORD_APPLICATION_ID)\s*=")
-        files["hello.env"] = [line for line in existing if not discord_key.match(line)]
-        files["hello.env"].extend([f"DISCORD_TOKEN={token}", f"DISCORD_APPLICATION_ID={hello_id}"])
+        files[f"{name}.env"] = [line for line in existing if not discord_key.match(line)]
+        files[f"{name}.env"].extend([f"DISCORD_TOKEN={token}", f"DISCORD_APPLICATION_ID={bot_id}"])
 
     for name, lines in files.items():
         with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as tmp:

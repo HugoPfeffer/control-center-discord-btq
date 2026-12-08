@@ -16,7 +16,7 @@ A daily check-in counter for a Counter-Strike aim training routine among friends
 | ---------- | ----- | ------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `timezone` | guild | `America/Sao_Paulo` | Timezone whose midnight starts a new day. An `enum`, so the dashboard renders a select and cannot store junk. |
 
-No bot-specific secrets. `DATABASE_URL` comes from provisioning.
+No bot-specific secrets. `DATABASE_URL` comes from provisioning. On the VM, `DISCORD_TOKEN` and `DISCORD_APPLICATION_ID` come from the GitHub settings `PAGO_DISCORD_TOKEN` (secret) and `PAGO_DISCORD_APPLICATION_ID` (variable); `pago` is listed in `MANAGED_BOTS` in `deploy/discord_env.py` and `managed_bots` in `deploy/deploy.sh`.
 
 ## Data
 

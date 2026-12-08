@@ -7,7 +7,7 @@ from pathlib import Path
 
 DEPLOY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DEPLOY))
-from discord_env import KEYS, install
+from discord_env import KEYS, MANAGED_BOTS, install
 
 
 class DiscordSettingsTest(unittest.TestCase):
@@ -71,6 +71,40 @@ class DiscordSettingsTest(unittest.TestCase):
                 with self.subTest(app_id=app_id), self.assertRaises(ValueError):
                     install(root, {**settings, "HELLO_DISCORD_TOKEN": token,
                                    "HELLO_DISCORD_APPLICATION_ID": app_id})
+                self.assertEqual(list(root.iterdir()), [])
+
+    def test_each_managed_bot_gets_its_own_env_file_and_identity(self):
+        settings = dict.fromkeys(KEYS, "")
+        settings.update(DISCORD_TOKEN="platform-fixture", DISCORD_APPLICATION_ID="123")
+        hello = dict(HELLO_DISCORD_TOKEN="hello-fixture", HELLO_DISCORD_APPLICATION_ID="456")
+        pago = dict(PAGO_DISCORD_TOKEN="pago-fixture", PAGO_DISCORD_APPLICATION_ID="789")
+        self.assertEqual(MANAGED_BOTS, ("hello", "pago"))
+        self.assertLessEqual({*hello, *pago}, set(KEYS))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # pago alone: hello stays out of the stack.
+            install(root, {**settings, **pago})
+            self.assertFalse((root / "hello.env").exists())
+            path = root / "pago.env"
+            self.assertEqual(path.read_text(), "DISCORD_TOKEN=pago-fixture\nDISCORD_APPLICATION_ID=789\n")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            # Provisioned values survive a rotation, and each bot keeps its own identity.
+            path.write_text("DATABASE_URL=local-db\n" + path.read_text())
+            install(root, {**settings, **hello, **pago, "PAGO_DISCORD_TOKEN": "rotated-fixture"})
+            self.assertEqual(path.read_text(), "DATABASE_URL=local-db\nDISCORD_TOKEN=rotated-fixture\n"
+                                               "DISCORD_APPLICATION_ID=789\n")
+            self.assertEqual((root / "hello.env").read_text(),
+                             "DISCORD_TOKEN=hello-fixture\nDISCORD_APPLICATION_ID=456\n")
+            for name in ("platform.discord.env", "platform-bot.discord.env", "hello.env"):
+                self.assertNotIn("rotated-fixture", (root / name).read_text())
+        invalid = [("", "789"), ("pago-fixture", ""), ("pago-fixture", "abc"), ("pago-fixture", "123"),
+                   ("pago-fixture", "456"), ("platform-fixture", "789"), ("hello-fixture", "789")]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for token, app_id in invalid:
+                with self.subTest(token=token, app_id=app_id), self.assertRaises(ValueError):
+                    install(root, {**settings, **hello, "PAGO_DISCORD_TOKEN": token,
+                                   "PAGO_DISCORD_APPLICATION_ID": app_id})
                 self.assertEqual(list(root.iterdir()), [])
 
     def test_rejects_invalid_input_before_writing(self):

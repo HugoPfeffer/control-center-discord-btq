@@ -96,6 +96,7 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
   const health = new HealthTracker();
   let scheduler: Scheduler;
   let stopping: Promise<void> | null = null;
+  let exitRequested = false;
   let pendingExitCode = 0;
   let ctx: BotContext<C>;
 
@@ -148,10 +149,11 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
    * normal shutdown is already under way still ends with code 1.
    */
   function shutdownAndExit(reason: string, exitCode = 0): void {
-    if (stopping) {
+    if (exitRequested) {
       if (exitCode !== 0) pendingExitCode = exitCode;
       return;
     }
+    exitRequested = true;
     pendingExitCode = exitCode;
     logger.info('shutdown requested', { reason });
     const deadline = setTimeout(() => {

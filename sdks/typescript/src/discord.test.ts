@@ -535,6 +535,32 @@ describe('DiscordRuntime lifecycle and interactions', () => {
     expect(handler).toHaveBeenCalledWith(interaction);
   });
 
+  it('drains accepted interactions before disconnect and ignores new arrivals', async () => {
+    const h = harness();
+    const first = Promise.withResolvers<undefined>();
+    const second = Promise.withResolvers<undefined>();
+    const handler = vi
+      .fn<(_interaction: Interaction) => Promise<void>>()
+      .mockResolvedValue(undefined)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    h.runtime.onInteraction(handler);
+    await connected(h);
+
+    h.client.emit(Events.InteractionCreate, { id: 'first' });
+    h.client.emit(Events.InteractionCreate, { id: 'second' });
+    const stopping = h.runtime.destroy();
+    h.client.emit(Events.InteractionCreate, { id: 'late' });
+    first.reject(new Error('command failed'));
+    await flush();
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(h.client.destroy).not.toHaveBeenCalled();
+
+    second.resolve(undefined);
+    await stopping;
+    expect(h.client.destroy).toHaveBeenCalledOnce();
+  });
+
   it('logs a rejecting interaction handler instead of leaving it unhandled', async () => {
     const h = harness();
     h.runtime.onInteraction(() => Promise.reject(new Error('handler exploded')));

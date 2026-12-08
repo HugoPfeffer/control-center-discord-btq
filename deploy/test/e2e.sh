@@ -86,7 +86,12 @@ export COOKIE API
 
 wait_for 60 "hello discovered as running with a manifest" bash -c \
   "api '$API/api/v1/bots/hello' | grep -q '\"state\":\"running\"' && api '$API/api/v1/bots/hello' | grep -q '\"intents\":\\[\"Guilds\"\\]'"
-wait_for 60 "hello health recorded" bash -c "api '$API/api/v1/bots/hello' | grep -q '\"health\":{\"status\":\"degraded\"'"
+hello_booted_with_config() {
+  api "$API/api/v1/bots/hello" | jq -e '
+    .health.status == "degraded" and .health.configVersion == 1 and
+    .health.payload.checks.config == "ok"'
+}
+wait_for 60 "hello fetched its first config before any dashboard edit" hello_booted_with_config
 echo "bot view: $(api "$API/api/v1/bots/hello")"
 
 if [[ -n "${GENERATED_BOT_ID:-}" ]]; then
@@ -125,9 +130,17 @@ curl -s -o /dev/null -w '%{http_code}' "$API/v1/bots/hello/config" | grep -q 401
 api -o /dev/null -w '%{http_code}' -X PUT -H 'content-type: application/json' -d '{"greeting":""}' "$API/api/v1/bots/hello/config/global" | grep -q 400 || fail "invalid config should be 400"
 
 echo "=== restart through the api"
+before_start=$(api "$API/api/v1/bots/hello" | jq -er '.container.startedAt')
+restart_begin=$SECONDS
 api -X POST "$API/api/v1/bots/hello/restart" | grep -q '"id":"hello"' || fail "POST restart"
-wait_for 60 "hello healthy again with config version 2 after restart" bash -c \
-  "api '$API/api/v1/bots/hello' | grep -q '\"health\":{\"status\":\"degraded\"' && api '$API/api/v1/bots/hello' | grep -q '\"configVersion\":2'"
+hello_restarted() {
+  api "$API/api/v1/bots/hello" | jq -e --arg before "$before_start" '
+    .state == "running" and .container.startedAt > $before and
+    .health.checkedAt >= .container.startedAt and .health.status == "degraded" and
+    .health.configVersion == 2 and .health.payload.checks.config == "ok"'
+}
+wait_for 30 "fresh health sample after hello restarted" hello_restarted
+(( SECONDS - restart_begin <= 30 )) || fail "hello took over 30 seconds to recover"
 api "$API/api/v1/bots/hello/events" | grep -q '"kind":"bot.restart"' || fail "restart event missing"
 
 echo "=== stream logs"

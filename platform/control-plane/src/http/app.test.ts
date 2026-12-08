@@ -101,6 +101,25 @@ describe('control plane http', () => {
     });
   });
 
+  it('serves first-start defaults to a newly provisioned bot before periodic discovery', async () => {
+    const h = await harness();
+    await h.store.updateBot('hello', { manifest: null });
+    ({ app } = await appFor(h));
+    const request = { url: '/v1/bots/hello/config', headers: { authorization: `Bearer ${TOKEN}` } };
+
+    h.bot.reachable = false;
+    expect((await app.inject(request)).statusCode).toBe(503);
+    h.bot.reachable = true;
+    const config = await app.inject(request);
+    expect(config.statusCode).toBe(200);
+    expect(config.json()).toEqual({
+      version: 1,
+      global: { greeting: 'Hello', mode: 'quiet' },
+      guilds: {},
+    });
+    expect(await h.store.listRevisions('hello', 10)).toHaveLength(0);
+  });
+
   it('requires a session on the dashboard api and reports who is logged in', async () => {
     const h = await harness();
     const built = await appFor(h);

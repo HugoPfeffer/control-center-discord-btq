@@ -120,12 +120,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (!timingSafeEqual(digest(given), digest(bot.protocolToken))) {
       return reply.code(401).send({ error: 'unauthorized' });
     }
+    // The bot serves its manifest before requesting its first configuration.
+    if (bot.manifest === null) await supervisor.refresh();
     try {
       return await config.effectivePayload(bot.id);
     } catch (err) {
       if (err instanceof ConfigError && err.status === 409) {
-        // Manifest not seen yet: nothing stored can exist either, so there is no config to serve.
-        return reply.code(404).send({ error: 'no configuration yet' });
+        // Existing SDKs retry temporary unavailability within the startup window.
+        return reply.code(503).send({ error: 'waiting for bot manifest' });
       }
       throw err;
     }

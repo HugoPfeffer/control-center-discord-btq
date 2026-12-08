@@ -88,6 +88,7 @@ function makeBot(capabilities: Record<string, boolean>): Bot {
     intents: [],
     capabilities,
     guildCount: null,
+    manifest: null,
   };
 }
 
@@ -143,7 +144,27 @@ describe('ConfigPage', () => {
         }),
       );
       renderPage();
-      expect(await screen.findByText('stored v3 · bot runs v2')).toBeInTheDocument();
+      expect(await screen.findByText('stored v3 · bot runs v2 · applying…')).toBeInTheDocument();
+    });
+
+    it('does not warn while a pushed version is still being applied', async () => {
+      vi.mocked(getConfig).mockResolvedValue(
+        makeConfig({
+          version: 3,
+          delivery: {
+            pushedVersion: 3,
+            appliedVersion: 2,
+            lastPushAt: null,
+            lastError: null,
+            stale: true,
+          },
+        }),
+      );
+      renderPage();
+      expect(await screen.findByText('stored v3 · bot runs v2 · applying…')).toBeInTheDocument();
+      expect(
+        screen.queryByText('The bot has not applied the stored configuration.'),
+      ).not.toBeInTheDocument();
     });
 
     it('warns when the bot has not applied the stored configuration', async () => {
@@ -311,6 +332,27 @@ describe('ConfigPage', () => {
       expect(screen.queryByLabelText('Add server by id')).not.toBeInTheDocument();
     });
 
+    it('keeps unsaved edits when switching tabs and marks the edited tab', async () => {
+      const user = userEvent.setup();
+      vi.mocked(getGuilds).mockResolvedValue({
+        guilds: [{ id: GUILD_ONE, name: 'Guild One', iconUrl: null }],
+        unavailable: false,
+      });
+      renderPage();
+      const global = within(await screen.findByRole('tabpanel', { name: 'Global' }));
+      await user.clear(global.getByLabelText('Greeting'));
+      await user.type(global.getByLabelText('Greeting'), 'Howdy');
+
+      await user.click(await screen.findByRole('tab', { name: 'Guild One' }));
+      expect(screen.getByRole('tab', { name: 'Global (unsaved)' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('tab', { name: 'Global (unsaved)' }));
+      expect(
+        within(screen.getByRole('tabpanel', { name: 'Global' })).getByLabelText('Greeting'),
+      ).toHaveValue('Howdy');
+      expect(screen.getByRole('tab', { name: 'Guild One' })).toBeInTheDocument();
+    });
+
     it('saves an override for a guild', async () => {
       const user = userEvent.setup();
       vi.mocked(getGuilds).mockResolvedValue({
@@ -321,8 +363,9 @@ describe('ConfigPage', () => {
       renderPage();
       await user.click(await screen.findByRole('tab', { name: 'Guild One' }));
       await user.click(screen.getByRole('checkbox', { name: 'Override Greeting for this server' }));
-      await user.clear(screen.getByLabelText('Greeting'));
-      await user.type(screen.getByLabelText('Greeting'), 'Hey');
+      const panel = within(screen.getByRole('tabpanel', { name: 'Guild One' }));
+      await user.clear(panel.getByLabelText('Greeting'));
+      await user.type(panel.getByLabelText('Greeting'), 'Hey');
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(putGuildConfig).toHaveBeenCalledWith('hello', GUILD_ONE, { greeting: 'Hey' });
@@ -341,7 +384,9 @@ describe('ConfigPage', () => {
       vi.mocked(deleteGuildConfig).mockResolvedValue(2);
       renderPage();
       await user.click(await screen.findByRole('tab', { name: 'Guild One' }));
-      expect(screen.getByLabelText('Greeting')).toHaveValue('Yo');
+      expect(
+        within(screen.getByRole('tabpanel', { name: 'Guild One' })).getByLabelText('Greeting'),
+      ).toHaveValue('Yo');
       await user.click(screen.getByRole('checkbox', { name: 'Override Greeting for this server' }));
       await user.click(screen.getByRole('button', { name: 'Save' }));
 

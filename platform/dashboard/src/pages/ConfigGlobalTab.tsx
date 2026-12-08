@@ -1,4 +1,5 @@
 import type * as React from 'react';
+import { useEffect } from 'react';
 import { putGlobalConfig } from '../api/client';
 import type { ConfigView } from '../api/types';
 import { SchemaForm } from '../schema-form/SchemaForm';
@@ -11,6 +12,8 @@ export interface ConfigGlobalTabProps {
   config: ConfigView;
   schema: ConfigSchema;
   onChanged: () => void;
+  /** Reports whether this tab has unsaved edits, so the tab bar can mark it. */
+  onDirtyChange: (dirty: boolean) => void;
 }
 
 /** The global document: every top-level field, edited as one draft. */
@@ -19,8 +22,12 @@ export function ConfigGlobalTab({
   config,
   schema,
   onChanged,
+  onDirtyChange,
 }: ConfigGlobalTabProps): React.JSX.Element {
   const draft = useConfigDraft(config.global, schema, onChanged);
+  useEffect(() => {
+    onDirtyChange(draft.dirty);
+  }, [draft.dirty, onDirtyChange]);
   const save = (): void => {
     const doc = draft.draft;
     void draft.commit(doc, () => putGlobalConfig(botId, doc));

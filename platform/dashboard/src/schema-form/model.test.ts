@@ -7,6 +7,7 @@ import {
   defaultFor,
   deepEqual,
   errorsAt,
+  fieldId,
   groupFields,
   labelFor,
   pointerFor,
@@ -224,5 +225,93 @@ describe('deepEqual', () => {
     expect(deepEqual({ a: 1 }, { a: 1, b: undefined })).toBe(false);
     expect(deepEqual(null, undefined)).toBe(false);
     expect(deepEqual([1], { 0: 1 })).toBe(false);
+  });
+});
+
+describe('fieldId', () => {
+  it('keeps letters and digits and encodes every other character', () => {
+    expect(fieldId('/a/b')).toBe('cfg-_2f_a_2f_b');
+    expect(fieldId('/a_b')).toBe('cfg-_2f_a_5f_b');
+  });
+
+  it('gives pointers that used to collide different ids', () => {
+    expect(fieldId('/a-b')).not.toBe(fieldId('/a/b'));
+    expect(fieldId('/pool-0')).not.toBe(fieldId('/pool/0'));
+    expect(fieldId('/a_2f_b')).not.toBe(fieldId('/a/b'));
+  });
+});
+
+describe('assertRenderable keyword allowlist', () => {
+  const withProperty = (property: PropertySchema): ConfigSchema => ({
+    type: 'object',
+    properties: { x: { 'x-scope': 'global', ...property } },
+  });
+
+  it.each<[string, PropertySchema, string]>([
+    [
+      'additionalProperties as a schema',
+      { type: 'object', properties: {}, additionalProperties: { type: 'string' } },
+      'additionalProperties',
+    ],
+    [
+      'additionalProperties true',
+      { type: 'object', properties: {}, additionalProperties: true },
+      'additionalProperties',
+    ],
+    ['oneOf', { type: 'string', oneOf: [{ type: 'string' }] }, 'oneOf'],
+    [
+      'patternProperties',
+      { type: 'object', properties: {}, patternProperties: { '^x': { type: 'string' } } },
+      'patternProperties',
+    ],
+    ['$ref', { $ref: '#/$defs/name' }, '$ref'],
+    ['uniqueItems', { type: 'array', items: { type: 'string' }, uniqueItems: true }, 'uniqueItems'],
+    ['const', { type: 'string', const: 'x' }, 'const'],
+  ])('rejects %s and names the keyword', (_label, property, keyword) => {
+    expect(() => {
+      assertRenderable(withProperty(property));
+    }).toThrow(UnsupportedSchemaError);
+    expect(() => {
+      assertRenderable(withProperty(property));
+    }).toThrow(keyword);
+  });
+
+  it('points at a nested offender inside an array item object', () => {
+    const schema: ConfigSchema = {
+      type: 'object',
+      properties: {
+        mapPool: {
+          'x-scope': 'global',
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { slug: { type: 'string', oneOf: [{ type: 'string' }] } },
+          },
+        },
+      },
+    };
+    let caught: unknown;
+    try {
+      assertRenderable(schema);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(UnsupportedSchemaError);
+    const error = caught as UnsupportedSchemaError;
+    expect(error.pointer).toBe('/mapPool/*/slug');
+    expect(error.message).toContain('/mapPool/*/slug');
+    expect(error.message).toContain('oneOf');
+  });
+
+  it('rejects a top-level additionalProperties other than false, and accepts false or absent', () => {
+    expect(() => {
+      assertRenderable({ type: 'object', properties: {}, additionalProperties: true });
+    }).toThrow(UnsupportedSchemaError);
+    expect(() => {
+      assertRenderable({ type: 'object', properties: {}, additionalProperties: false });
+    }).not.toThrow();
+    expect(() => {
+      assertRenderable({ type: 'object', properties: {} });
+    }).not.toThrow();
   });
 });

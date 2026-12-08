@@ -8,7 +8,7 @@ import { Spinner } from '../components/Spinner';
 import { TimeAgo } from '../components/TimeAgo';
 import { usePolling } from '../hooks/usePolling';
 import { BotActions } from './BotActions';
-import { deliveryBadgeProps, deliveryLabel, isPrivilegedIntent } from './botFormat';
+import { deliveryBadgeProps, deliveryLabel, deliveryTone, isPrivilegedIntent } from './botFormat';
 
 function BotRow({ bot, onChanged }: { bot: Bot; onChanged: () => void }): React.JSX.Element {
   return (
@@ -34,13 +34,9 @@ function BotRow({ bot, onChanged }: { bot: Bot; onChanged: () => void }): React.
         )}
       </td>
       <td>
-        {bot.config.stale ? (
-          <Badge tone="warn" {...deliveryBadgeProps(bot)}>
-            {deliveryLabel(bot)}
-          </Badge>
-        ) : (
-          deliveryLabel(bot)
-        )}
+        <Badge tone={deliveryTone(bot)} {...deliveryBadgeProps(bot)}>
+          {deliveryLabel(bot)}
+        </Badge>
       </td>
       <td>
         {bot.guildCount === null ? <span className="muted">no data</span> : String(bot.guildCount)}

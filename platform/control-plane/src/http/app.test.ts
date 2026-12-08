@@ -138,6 +138,7 @@ describe('control plane http', () => {
           state: 'running',
           intents: ['Guilds'],
           config: { storedVersion: 0, stale: false },
+          manifest: { id: 'hello' },
         },
       ],
     });

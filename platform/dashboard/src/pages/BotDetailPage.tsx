@@ -127,6 +127,11 @@ function ManifestSection({ bot }: { bot: Bot }): React.JSX.Element {
           </Fragment>
         ))}
       </dl>
+      {bot.manifest === null ? (
+        <p className="muted">Manifest not fetched yet. Start the bot once.</p>
+      ) : (
+        <pre className="mono">{JSON.stringify(bot.manifest, null, 2)}</pre>
+      )}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import type * as React from 'react';
-import { useId, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError, getBot, getConfig, getGuilds, listRevisions } from '../api/client';
 import type { ConfigView } from '../api/types';
@@ -24,7 +24,8 @@ function asConfigSchema(value: Record<string, unknown>): ConfigSchema {
 function statusLine(config: ConfigView): string {
   if (config.version === 0) return 'no stored configuration yet · bot runs on schema defaults';
   const applied = config.delivery.appliedVersion ?? 0;
-  return `stored v${String(config.version)} · bot runs v${String(applied)}`;
+  const pending = config.delivery.stale && config.delivery.lastError === null ? ' · applying…' : '';
+  return `stored v${String(config.version)} · bot runs v${String(applied)}${pending}`;
 }
 
 function unique(values: readonly string[]): string[] {
@@ -43,7 +44,13 @@ export function ConfigPage(): React.JSX.Element {
   const [added, setAdded] = useState<string[]>([]);
   const [guildInput, setGuildInput] = useState('');
   const [guildError, setGuildError] = useState<string | null>(null);
+  const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
   const guildInputId = useId();
+  const setTabDirty = useCallback((key: string, dirty: boolean): void => {
+    setDirtyTabs((previous) =>
+      previous[key] === dirty ? previous : { ...previous, [key]: dirty },
+    );
+  }, []);
 
   const config = configPoll.data;
   const error = configPoll.error;
@@ -107,7 +114,6 @@ export function ConfigPage(): React.JSX.Element {
     { key: HISTORY_TAB, label: 'History' },
   ];
   const active = tabs.some((tab) => tab.key === selected) ? selected : GLOBAL_TAB;
-  const activeGuild = active.startsWith(GUILD_PREFIX) ? active.slice(GUILD_PREFIX.length) : null;
 
   const refreshConfig = (): void => {
     void configPoll.refresh();
@@ -131,10 +137,10 @@ export function ConfigPage(): React.JSX.Element {
     <div className="page">
       {header}
       <p className="muted">{statusLine(config)}</p>
-      {config.delivery.stale ? (
+      {config.delivery.stale && config.delivery.lastError !== null ? (
         <div className="notice notice-warn" role="status">
           <p>The bot has not applied the stored configuration.</p>
-          {config.delivery.lastError === null ? null : <p>{config.delivery.lastError}</p>}
+          <p>{config.delivery.lastError}</p>
         </div>
       ) : null}
       <ErrorNote error={error} />
@@ -150,7 +156,7 @@ export function ConfigPage(): React.JSX.Element {
               setSelected(tab.key);
             }}
           >
-            {tab.label}
+            {dirtyTabs[tab.key] === true ? `${tab.label} (unsaved)` : tab.label}
           </button>
         ))}
         {showAddForm ? (
@@ -176,21 +182,41 @@ export function ConfigPage(): React.JSX.Element {
           </form>
         ) : null}
       </div>
-      <div role="tabpanel">
-        {active === GLOBAL_TAB ? (
-          <ConfigGlobalTab botId={id} config={config} schema={schema} onChanged={refreshConfig} />
-        ) : null}
-        {activeGuild === null ? null : (
-          <ConfigGuildTab
-            key={activeGuild}
+      <div>
+        <div role="tabpanel" hidden={active !== GLOBAL_TAB} aria-label="Global">
+          <ConfigGlobalTab
             botId={id}
-            guildId={activeGuild}
             config={config}
             schema={schema}
             onChanged={refreshConfig}
+            onDirtyChange={(dirty) => {
+              setTabDirty(GLOBAL_TAB, dirty);
+            }}
           />
-        )}
-        {active === HISTORY_TAB ? (
+        </div>
+        {guildIds.map((guildId) => {
+          const tabKey = `${GUILD_PREFIX}${guildId}`;
+          return (
+            <div
+              key={tabKey}
+              role="tabpanel"
+              hidden={active !== tabKey}
+              aria-label={guildName(guildId)}
+            >
+              <ConfigGuildTab
+                botId={id}
+                guildId={guildId}
+                config={config}
+                schema={schema}
+                onChanged={refreshConfig}
+                onDirtyChange={(dirty) => {
+                  setTabDirty(tabKey, dirty);
+                }}
+              />
+            </div>
+          );
+        })}
+        <div role="tabpanel" hidden={active !== HISTORY_TAB} aria-label="History">
           <ConfigHistoryTab
             botId={id}
             revisions={revisionsPoll.data}
@@ -198,7 +224,7 @@ export function ConfigPage(): React.JSX.Element {
             guildName={guildName}
             onRestored={refreshConfig}
           />
-        ) : null}
+        </div>
       </div>
     </div>
   );

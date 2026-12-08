@@ -59,6 +59,11 @@ function makeBot(overrides: Partial<Bot>): Bot {
     intents: ['Guilds'],
     capabilities: { guildOverrides: true },
     guildCount: 2,
+    manifest: {
+      id: 'hello',
+      discord: { intents: ['Guilds'] },
+      capabilities: { guildOverrides: true },
+    },
     ...overrides,
   };
 }
@@ -174,6 +179,22 @@ describe('BotDetailPage', () => {
     expect(await screen.findByText('Says hello in every guild')).toBeInTheDocument();
     expect(screen.getByText('Discord intents').nextElementSibling).toHaveTextContent('Guilds');
     expect(screen.getByText('Capability guildOverrides')).toBeInTheDocument();
+  });
+
+  it('shows the pretty-printed manifest JSON', async () => {
+    renderAt('/bots/hello');
+
+    expect(await screen.findByText(/"intents": \[\s*"Guilds"\s*\]/)).toBeInTheDocument();
+    expect(screen.queryByText('Manifest not fetched yet. Start the bot once.')).toBeNull();
+  });
+
+  it('says the manifest is not fetched yet when the bot view has none', async () => {
+    vi.mocked(getBot).mockResolvedValue(makeBot({ manifest: null }));
+    renderAt('/bots/hello');
+
+    expect(
+      await screen.findByText('Manifest not fetched yet. Start the bot once.'),
+    ).toBeInTheDocument();
   });
 
   it('starts a stopped bot from the header and then reloads it', async () => {

@@ -26,6 +26,7 @@ export interface BotView {
   intents: string[];
   capabilities: Record<string, boolean>;
   guildCount: number | null;
+  manifest: Record<string, unknown> | null;
 }
 
 export function botView(
@@ -72,5 +73,6 @@ export function botView(
     intents: discord.intents ?? [],
     capabilities: caps,
     guildCount: typeof discordHealth?.guildCount === 'number' ? discordHealth.guildCount : null,
+    manifest: rt.row?.manifest ?? null,
   };
 }

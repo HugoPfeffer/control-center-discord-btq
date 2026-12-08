@@ -30,9 +30,21 @@ export function pointerFor(parent: string, key: string | number): string {
   return `${parent}/${escaped}`;
 }
 
-/** DOM id for the control at a JSON pointer. */
+/**
+ * DOM id for the control at a JSON pointer. Injective: ASCII letters and digits pass through and
+ * every other code point becomes `_<hex code point>_`, so `/a-b` and `/a/b` never share an id.
+ */
 export function fieldId(pointer: string): string {
-  return `cfg-${pointer.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+  let out = 'cfg-';
+  for (const char of pointer) {
+    if (/^[A-Za-z0-9]$/.test(char)) {
+      out += char;
+    } else {
+      // A one-code-point string always has a code point at 0.
+      out += `_${(char.codePointAt(0) ?? 0).toString(16)}_`;
+    }
+  }
+  return out;
 }
 
 /** "announceChannelId" -> "Announce channel id"; snake and kebab case split on `_` and `-`. */
@@ -164,9 +176,62 @@ export function typeInfo(schema: PropertySchema, pointer: string): TypeInfo {
  * Walks the whole schema tree and throws UnsupportedSchemaError for the first shape
  * the dashboard cannot render. Called on every render, so unrendered fields are checked too.
  */
+/** Keywords a property schema may carry. Any other keyword is a shape the dashboard cannot render. */
+const PROPERTY_KEYWORDS: ReadonlySet<string> = new Set([
+  'type',
+  'description',
+  'title',
+  'default',
+  'enum',
+  'properties',
+  'required',
+  'items',
+  'additionalProperties',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+  'minLength',
+  'maxLength',
+  'pattern',
+  'format',
+  'minItems',
+  'maxItems',
+  'examples',
+  'x-scope',
+  'x-restartRequired',
+  'x-ui',
+  '$comment',
+]);
+
+/**
+ * Throws for `const`, for `additionalProperties` other than `false`, and for any keyword outside
+ * PROPERTY_KEYWORDS. Without this, keywords such as `oneOf` or `$ref` would render silently wrong.
+ */
+function assertAllowedKeywords(schema: PropertySchema, pointer: string): void {
+  if (Object.hasOwn(schema, 'const')) {
+    throw new UnsupportedSchemaError(pointer, 'keyword "const" is not supported, use an enum');
+  }
+  if (Object.hasOwn(schema, 'additionalProperties') && schema.additionalProperties !== false) {
+    throw new UnsupportedSchemaError(
+      pointer,
+      'keyword "additionalProperties" must be false or absent',
+    );
+  }
+  for (const keyword of Object.keys(schema)) {
+    if (!PROPERTY_KEYWORDS.has(keyword)) {
+      throw new UnsupportedSchemaError(pointer, `keyword "${keyword}" is not supported`);
+    }
+  }
+}
+
 export function assertRenderable(schema: ConfigSchema): void {
   if (schema.type !== 'object' || schema.properties === undefined) {
     throw new UnsupportedSchemaError('', 'the top level must be an object with properties');
+  }
+  if (Object.hasOwn(schema, 'additionalProperties') && schema['additionalProperties'] !== false) {
+    throw new UnsupportedSchemaError('', 'keyword "additionalProperties" must be false or absent');
   }
   for (const [name, prop] of Object.entries(schema.properties)) {
     assertPropertyRenderable(prop, pointerFor('', name));
@@ -174,6 +239,7 @@ export function assertRenderable(schema: ConfigSchema): void {
 }
 
 function assertPropertyRenderable(schema: PropertySchema, pointer: string): void {
+  assertAllowedKeywords(schema, pointer);
   const info = typeInfo(schema, pointer);
   if (info.base === 'object') {
     for (const [name, child] of Object.entries(schema.properties ?? {})) {

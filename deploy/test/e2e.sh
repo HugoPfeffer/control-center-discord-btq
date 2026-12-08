@@ -22,6 +22,8 @@ cleanup() {
   docker compose logs --no-color --tail=40 control-plane || true
   echo "--- hello logs (tail)"
   docker compose logs --no-color --tail=20 hello || true
+  echo "--- dashboard logs (tail)"
+  docker compose logs --no-color --tail=20 dashboard || true
   echo "--- caddy logs (tail)"
   docker compose logs --no-color --tail=20 caddy || true
   docker compose down -v --remove-orphans >/dev/null 2>&1 || true
@@ -125,13 +127,20 @@ ASSET="$(grep -o 'src="/assets/[^"]*\.js"' /tmp/e2e-index.html | sed -n '1p' | s
 [[ -n "$ASSET" ]] || fail "index.html references no /assets/*.js script"
 CONTENT_TYPE="$(curl -fsS -o /dev/null -w '%{content_type}' "$WEB$ASSET")" || fail "GET $ASSET through caddy"
 [[ "$CONTENT_TYPE" == *javascript* ]] || fail "$ASSET served as '$CONTENT_TYPE', not JavaScript"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/assets/does-not-exist.js")" == 404 ]] || fail "a missing asset must be 404, not the SPA fallback"
 curl -fsS "$WEB/healthz" | grep -q '"status":"ok"' || fail "/healthz through caddy not ok"
 [[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/api/v1/me")" == 401 ]] || fail "/api/v1/me without cookie must be 401"
 api "$WEB/api/v1/me" | grep -q '"username":"e2e"' || fail "/api/v1/me through caddy with cookie"
 [[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/internal/smoke")" == 404 ]] || fail "/internal/smoke must not be public"
 [[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/v1/bots/hello/config")" == 404 ]] || fail "/v1/bots/hello/config must not be public"
-# The proxy must not buffer the event stream: the log events arrive within the 5 second window.
-timeout 5 curl -sN -H "Cookie: $COOKIE" "$WEB/api/v1/bots/hello/logs/stream?tail=20" > /tmp/e2e-logs-caddy.txt || true
-grep -q 'event: log' /tmp/e2e-logs-caddy.txt || fail "log stream through caddy carried no log events"
+# The proxy must deliver events as they happen, also to a client that accepts compression:
+# open the stream with no backlog, then cause a new log line and expect it to arrive.
+( timeout 8 curl -sN --compressed -H "Cookie: $COOKIE" "$WEB/api/v1/bots/hello/logs/stream?tail=0" > /tmp/e2e-logs-caddy.txt || true ) &
+STREAM_PID=$!
+sleep 2
+api -X PUT -H 'content-type: application/json' -d '{"greeting":"Live"}' "$WEB/api/v1/bots/hello/config/global" | grep -q '"version":' || fail "PUT config through caddy"
+wait "$STREAM_PID" || true
+grep -q 'event: log' /tmp/e2e-logs-caddy.txt || fail "log stream through caddy carried no live events"
+grep -q 'config applied' /tmp/e2e-logs-caddy.txt || fail "the bot's 'config applied' line did not arrive through caddy while the stream was open"
 
 echo "E2E OK"

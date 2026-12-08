@@ -933,6 +933,10 @@ export interface components {
         [key: string]: boolean;
       };
       guildCount: number | null;
+      /** @description The bot's manifest as last fetched, or null before the first fetch. */
+      manifest: {
+        [key: string]: unknown;
+      } | null;
     };
     ConfigView: {
       /** @description The bot's configSchema from its manifest. */

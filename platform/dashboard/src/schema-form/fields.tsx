@@ -1,4 +1,6 @@
 import type * as React from 'react';
+import { useContext, useState } from 'react';
+import { IdScopeContext } from './idScope';
 import { UnsupportedSchemaError } from './UnsupportedSchemaError';
 import {
   asList,
@@ -51,7 +53,7 @@ function moveItem(items: readonly unknown[], from: number, to: number): unknown[
 export function SchemaField(props: FieldProps): React.JSX.Element {
   const { pointer, label, schema, value, onChange, errors, disabled, actions } = props;
   const info = typeInfo(schema, pointer);
-  const id = fieldId(pointer);
+  const id = `${useContext(IdScopeContext)}${fieldId(pointer)}`;
   const shown = value ?? undefined;
   const isNull = info.nullable && value === null;
   const controlDisabled = disabled || isNull;
@@ -234,7 +236,6 @@ export function SchemaField(props: FieldProps): React.JSX.Element {
           base={info.base}
           schema={schema}
           value={shown}
-          nullable={info.nullable}
           disabled={controlDisabled}
           describedBy={describedBy}
           invalid={ownErrors.length > 0}
@@ -254,7 +255,6 @@ interface PrimitiveProps {
   base: BaseType;
   schema: PropertySchema;
   value: unknown;
-  nullable: boolean;
   disabled: boolean;
   describedBy: string | undefined;
   invalid: boolean;
@@ -266,7 +266,7 @@ function optionText(option: unknown): string {
 }
 
 function PrimitiveControl(props: PrimitiveProps): React.JSX.Element {
-  const { id, base, schema, value, nullable, disabled, describedBy, invalid, onChange } = props;
+  const { id, base, schema, value, disabled, describedBy, invalid, onChange } = props;
   const common = {
     id,
     disabled,
@@ -317,21 +317,15 @@ function PrimitiveControl(props: PrimitiveProps): React.JSX.Element {
 
   if (base === 'integer' || base === 'number') {
     return (
-      <input
-        {...common}
-        type="number"
-        value={typeof value === 'number' ? String(value) : ''}
-        min={schema.minimum}
-        max={schema.maximum}
-        step={base === 'integer' ? 1 : 'any'}
-        onChange={(event) => {
-          const raw = event.target.value;
-          if (raw === '') {
-            onChange(nullable ? null : 0);
-            return;
-          }
-          onChange(Number(raw));
-        }}
+      <NumberControl
+        id={id}
+        base={base}
+        schema={schema}
+        value={value}
+        disabled={disabled}
+        describedBy={describedBy}
+        invalid={invalid}
+        onChange={onChange}
       />
     );
   }
@@ -342,6 +336,7 @@ function PrimitiveControl(props: PrimitiveProps): React.JSX.Element {
     return (
       <textarea
         {...common}
+        data-widget="textarea"
         value={text}
         minLength={schema.minLength}
         maxLength={schema.maxLength}
@@ -378,6 +373,72 @@ function PrimitiveControl(props: PrimitiveProps): React.JSX.Element {
       data-format={schema.format}
       onChange={(event) => {
         onChange(event.target.value);
+      }}
+    />
+  );
+}
+
+interface NumberProps {
+  id: string;
+  base: 'integer' | 'number';
+  schema: PropertySchema;
+  value: unknown;
+  disabled: boolean;
+  describedBy: string | undefined;
+  invalid: boolean;
+  onChange: (next: unknown) => void;
+}
+
+/** The text a document value shows as: its number, or "" for null and missing values. */
+function numberText(value: unknown): string {
+  return typeof value === 'number' ? String(value) : '';
+}
+
+/** The number a typed draft stands for; undefined for an empty or non-finite draft. */
+function parseDraft(draft: string): number | undefined {
+  if (draft === '') {
+    return undefined;
+  }
+  const parsed = Number(draft);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
+ * A number input with a local string draft. Typing emits only finite numbers, so an empty or
+ * half-typed field leaves the document alone; `null` comes only from the "None" checkbox.
+ * The draft follows the document when the value changes from outside, and resets on blur.
+ */
+function NumberControl(props: NumberProps): React.JSX.Element {
+  const { id, base, schema, value, disabled, describedBy, invalid, onChange } = props;
+  const [draft, setDraft] = useState<string>(numberText(value));
+  const [previous, setPrevious] = useState<unknown>(value);
+  if (value !== previous) {
+    setPrevious(value);
+    if (parseDraft(draft) !== value) {
+      setDraft(numberText(value));
+    }
+  }
+  return (
+    <input
+      id={id}
+      disabled={disabled}
+      aria-describedby={describedBy}
+      aria-invalid={invalid ? true : undefined}
+      type="number"
+      value={draft}
+      min={schema.minimum}
+      max={schema.maximum}
+      step={base === 'integer' ? 1 : 'any'}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setDraft(raw);
+        const parsed = parseDraft(raw);
+        if (parsed !== undefined) {
+          onChange(parsed);
+        }
+      }}
+      onBlur={() => {
+        setDraft(numberText(value));
       }}
     />
   );

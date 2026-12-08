@@ -35,6 +35,7 @@ function makeBot(overrides: Partial<Bot>): Bot {
     intents: [],
     capabilities: {},
     guildCount: null,
+    manifest: null,
     ...overrides,
   };
 }

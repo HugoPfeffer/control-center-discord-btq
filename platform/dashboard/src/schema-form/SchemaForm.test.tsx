@@ -61,7 +61,7 @@ function renderForm(form: FormProps, initial: Doc = {}) {
     }
     return doc;
   };
-  return { ...result, latest };
+  return { ...result, latest, documents: docs };
 }
 
 function defaultsOf(schema: ConfigSchema, onlyGuild = false): Doc {
@@ -288,5 +288,65 @@ describe('SchemaForm unsupported schemas', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('SchemaForm number inputs', () => {
+  const numbers: ConfigSchema = {
+    type: 'object',
+    properties: {
+      limit: { 'x-scope': 'global', type: ['integer', 'null'], default: 5 },
+      count: { 'x-scope': 'global', type: 'integer', minimum: 1, default: 3 },
+    },
+  };
+
+  it('clearing a nullable integer keeps the document value and the control enabled', async () => {
+    const user = userEvent.setup();
+    const { documents } = renderForm({ schema: numbers, mode: 'global' }, { limit: 5, count: 3 });
+    const limit = screen.getByLabelText('Limit');
+    await user.clear(limit);
+    expect(limit).toHaveDisplayValue('');
+    expect(limit).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Limit: none' })).not.toBeChecked();
+    expect(documents).toEqual([]);
+  });
+
+  it('clearing then typing emits the typed number and never 0 on a minimum-1 field', async () => {
+    const user = userEvent.setup();
+    const { documents } = renderForm({ schema: numbers, mode: 'global' }, { limit: 5, count: 3 });
+    const count = screen.getByLabelText('Count');
+    await user.clear(count);
+    await user.type(count, '7');
+    expect(documents.map((doc) => doc['count'])).toEqual([7]);
+  });
+
+  it('blur after clearing restores the displayed document value', async () => {
+    const user = userEvent.setup();
+    const { documents } = renderForm({ schema: numbers, mode: 'global' }, { limit: 5, count: 3 });
+    const count = screen.getByLabelText('Count');
+    await user.clear(count);
+    expect(count).toHaveDisplayValue('');
+    await user.tab();
+    expect(screen.getByLabelText('Count')).toHaveDisplayValue('3');
+    expect(documents).toEqual([]);
+  });
+
+  it('Reset to default updates the displayed number', async () => {
+    const user = userEvent.setup();
+    renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    fireEvent.change(screen.getByLabelText('Reminder minutes'), { target: { value: '45' } });
+    expect(screen.getByLabelText('Reminder minutes')).toHaveDisplayValue('45');
+    await user.click(screen.getByRole('button', { name: 'Reset Reminder minutes to default' }));
+    expect(screen.getByLabelText('Reminder minutes')).toHaveDisplayValue('30');
+  });
+
+  it('Reset to default shows the default after the number was cleared', async () => {
+    const user = userEvent.setup();
+    renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    const minutes = screen.getByLabelText('Reminder minutes');
+    fireEvent.change(minutes, { target: { value: '45' } });
+    await user.clear(minutes);
+    await user.click(screen.getByRole('button', { name: 'Reset Reminder minutes to default' }));
+    expect(screen.getByLabelText('Reminder minutes')).toHaveDisplayValue('30');
   });
 });

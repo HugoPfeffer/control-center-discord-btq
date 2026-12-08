@@ -7,19 +7,28 @@ export function isPrivilegedIntent(name: string): boolean {
   return PRIVILEGED_INTENTS.includes(name);
 }
 
-/** "defaults" before the first write, "stale: vA of vS" while the bot lags, else "vA applied". */
+/** "defaults" before the first write, "vA applied" when current, "vS pending" while a push is in flight, "stale: vA of vS" when the push failed. */
 export function deliveryLabel(bot: Bot): string {
-  const { storedVersion, appliedVersion, stale } = bot.config;
+  const { storedVersion, appliedVersion, stale, lastError } = bot.config;
   if (storedVersion === 0) return 'defaults';
-  if (stale) return `stale: v${String(appliedVersion ?? 0)} of v${String(storedVersion)}`;
-  return `v${String(appliedVersion ?? storedVersion)} applied`;
+  if (!stale) return `v${String(appliedVersion ?? storedVersion)} applied`;
+  if (lastError === null) return `v${String(storedVersion)} pending`;
+  return `stale: v${String(appliedVersion ?? 0)} of v${String(storedVersion)}`;
 }
 
-/** Props for a stale delivery badge: the last delivery error becomes the title when there is one. */
+/** Badge tone for the delivery label: neutral before the first write and while pending, warn when the push failed. */
+export function deliveryTone(bot: Bot): 'good' | 'warn' | 'neutral' {
+  const { storedVersion, stale, lastError } = bot.config;
+  if (storedVersion === 0) return 'neutral';
+  if (!stale) return 'good';
+  return lastError === null ? 'neutral' : 'warn';
+}
+
+/** Props for the delivery badge: the last delivery error becomes the title only for a failed push. */
 export function deliveryBadgeProps(bot: Bot): { title?: string } {
-  const props: { title?: string } = {};
-  if (bot.config.lastError !== null) props.title = bot.config.lastError;
-  return props;
+  const { lastError } = bot.config;
+  if (deliveryTone(bot) !== 'warn' || lastError === null) return {};
+  return { title: lastError };
 }
 
 /** Compact JSON text for an untyped payload, cut to `maxLength` characters with an ellipsis. */

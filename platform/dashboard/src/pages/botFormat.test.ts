@@ -3,6 +3,7 @@ import type { Bot } from '../api/types';
 import {
   deliveryBadgeProps,
   deliveryLabel,
+  deliveryTone,
   discordLine,
   discordSummary,
   healthChecks,
@@ -30,6 +31,7 @@ function makeBot(overrides: Partial<Bot>): Bot {
     intents: [],
     capabilities: {},
     guildCount: null,
+    manifest: null,
     ...overrides,
   };
 }
@@ -75,17 +77,30 @@ describe('deliveryLabel', () => {
     expect(deliveryLabel(bot)).toBe('stale: v2 of v4');
   });
 
-  it('counts a never-applied version as 0 when stale', () => {
+  it('counts a never-applied version as 0 when the push failed', () => {
     const bot = makeBot({
       config: {
         storedVersion: 1,
         pushedVersion: null,
         appliedVersion: null,
         stale: true,
-        lastError: null,
+        lastError: 'timeout',
       },
     });
     expect(deliveryLabel(bot)).toBe('stale: v0 of v1');
+  });
+
+  it('says pending while a push is in flight, with no error', () => {
+    const bot = makeBot({
+      config: {
+        storedVersion: 4,
+        pushedVersion: 4,
+        appliedVersion: 3,
+        stale: true,
+        lastError: null,
+      },
+    });
+    expect(deliveryLabel(bot)).toBe('v4 pending');
   });
 });
 
@@ -105,6 +120,39 @@ describe('deliveryBadgeProps', () => {
 
   it('has no title when there is no error', () => {
     expect(deliveryBadgeProps(makeBot({}))).toEqual({});
+  });
+
+  it('has no title while a push is pending', () => {
+    const bot = makeBot({
+      config: {
+        storedVersion: 4,
+        pushedVersion: 4,
+        appliedVersion: 3,
+        stale: true,
+        lastError: null,
+      },
+    });
+    expect(deliveryBadgeProps(bot)).toEqual({});
+  });
+});
+
+describe('deliveryTone', () => {
+  it('is neutral before the first write, good when applied, neutral while pending, warn when failed', () => {
+    const config = (
+      storedVersion: number,
+      stale: boolean,
+      lastError: string | null,
+    ): Bot['config'] => ({
+      storedVersion,
+      pushedVersion: null,
+      appliedVersion: 1,
+      stale,
+      lastError,
+    });
+    expect(deliveryTone(makeBot({ config: config(0, false, null) }))).toBe('neutral');
+    expect(deliveryTone(makeBot({ config: config(3, false, null) }))).toBe('good');
+    expect(deliveryTone(makeBot({ config: config(3, true, null) }))).toBe('neutral');
+    expect(deliveryTone(makeBot({ config: config(3, true, 'timeout') }))).toBe('warn');
   });
 });
 

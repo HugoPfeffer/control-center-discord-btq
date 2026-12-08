@@ -42,6 +42,7 @@ function makeBot(overrides: Partial<Bot>): Bot {
     intents: ['Guilds'],
     capabilities: {},
     guildCount: 2,
+    manifest: null,
     ...overrides,
   };
 }
@@ -96,6 +97,7 @@ describe('BotsPage', () => {
     );
     expect(screen.getByText('v3 applied')).toBeInTheDocument();
     expect(screen.getByText('stale: v2 of v4')).toBeInTheDocument();
+    expect(screen.getByText('stale: v2 of v4')).toHaveAttribute('title', 'timeout');
     expect(screen.getByText('running')).toBeInTheDocument();
     expect(screen.getByText('stopped')).toBeInTheDocument();
     expect(screen.getAllByText('no data')).toHaveLength(2);

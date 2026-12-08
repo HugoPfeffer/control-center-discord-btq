@@ -347,6 +347,7 @@ components:
           intents,
           capabilities,
           guildCount,
+          manifest,
         ]
       properties:
         id: { type: string }
@@ -388,6 +389,12 @@ components:
         intents: { type: array, items: { type: string } }
         capabilities: { type: object, additionalProperties: { type: boolean } }
         guildCount: { type: [integer, 'null'] }
+        manifest:
+          {
+            type: [object, 'null'],
+            additionalProperties: true,
+            description: "The bot's manifest as last fetched, or null before the first fetch.",
+          }
     ConfigView:
       type: object
       required: [schema, global, guilds, version, delivery]

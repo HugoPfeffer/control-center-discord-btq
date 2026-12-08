@@ -77,6 +77,8 @@ class DevDocker extends cp.FakeDockerClient {
     super();
     /** containerId -> { bot, child, lines, listeners, exited } */
     this.procs = new Map();
+    /** Resolve functions of every active followLogs call, so shutdown can end them. */
+    this.followers = new Set();
     for (const bot of bots) {
       this.add(bot.id, 'exited');
       this.procs.set(containerIdFor(bot.id), newEntry(bot));
@@ -191,15 +193,19 @@ class DevDocker extends cp.FakeDockerClient {
         onLine(item);
       };
       e.listeners.add(listener);
-      signal.addEventListener(
-        'abort',
-        () => {
-          e.listeners.delete(listener);
-          resolve();
-        },
-        { once: true },
-      );
+      const end = () => {
+        e.listeners.delete(listener);
+        this.followers.delete(end);
+        resolve();
+      };
+      this.followers.add(end);
+      signal.addEventListener('abort', end, { once: true });
     });
+  }
+
+  /** Ends every active followLogs call; the route then ends its response. */
+  endFollows() {
+    for (const end of [...this.followers]) end();
   }
 
   async shutdownAll() {
@@ -335,6 +341,10 @@ let stopping = false;
 async function shutdown(signal) {
   if (stopping) return;
   stopping = true;
+  // Hard deadline, as in server.ts: an open connection must never keep the stack alive.
+  setTimeout(() => process.exit(0), 3000).unref();
+  // End open log streams first, so app.close() is not waiting on them.
+  docker.endFollows();
   logger.info('dev stack stopping', { signal });
   if (refreshTimer) clearInterval(refreshTimer);
   poller.stop();
@@ -348,8 +358,9 @@ async function shutdown(signal) {
     process.exit(1);
   }
 }
+// on, not once: a second signal while stopping reaches shutdown() and does nothing.
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.once(signal, () => {
+  process.on(signal, () => {
     void shutdown(signal);
   });
 }

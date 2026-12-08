@@ -5,7 +5,7 @@ import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SchemaForm } from './SchemaForm';
 import { defaultFor } from './model';
-import type { ConfigSchema } from './types';
+import type { ConfigSchema, SchemaFormProps } from './types';
 
 interface Target {
   id: string;
@@ -13,6 +13,10 @@ interface Target {
 }
 
 type Doc = Record<string, unknown>;
+
+/** global: the full document. guild-overridden: some overrides. guild-inherited: none. */
+const VARIANTS = ['global', 'guild-overridden', 'guild-inherited'] as const;
+type Variant = (typeof VARIANTS)[number];
 
 const fixturePath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -61,24 +65,39 @@ function documentFor(schema: ConfigSchema, mode: 'global' | 'guild'): Doc {
   return doc;
 }
 
+function formPropsFor(
+  schema: ConfigSchema,
+  variant: Variant,
+): Pick<SchemaFormProps, 'mode' | 'value' | 'inherited'> {
+  const globals = documentFor(schema, 'global');
+  switch (variant) {
+    case 'global':
+      return { mode: 'global', value: globals };
+    case 'guild-overridden':
+      return { mode: 'guild', value: documentFor(schema, 'guild'), inherited: globals };
+    case 'guild-inherited':
+      return { mode: 'guild', value: {}, inherited: globals };
+  }
+}
+
 const targets = loadTargets();
 
 describe('every bot config schema renders', () => {
   for (const target of targets) {
-    for (const mode of ['global', 'guild'] as const) {
-      it(`${target.id} in ${mode} mode`, () => {
+    for (const variant of VARIANTS) {
+      it(`${target.id} in ${variant}`, () => {
         const { container } = render(
           <SchemaForm
             schema={target.schema}
-            mode={mode}
-            value={documentFor(target.schema, mode)}
-            inherited={documentFor(target.schema, 'global')}
             onChange={() => undefined}
+            {...formPropsFor(target.schema, variant)}
           />,
         );
         expect(container.querySelector('[data-fallback]')).toBeNull();
-        expect(container.querySelector('textarea[data-json]')).toBeNull();
-        expect(container.innerHTML).toMatchSnapshot(`${target.id}-${mode}`);
+        for (const textarea of container.querySelectorAll('textarea')) {
+          expect(textarea).toHaveAttribute('data-widget', 'textarea');
+        }
+        expect(container.innerHTML).toMatchSnapshot(`${target.id}-${variant}`);
       });
     }
   }

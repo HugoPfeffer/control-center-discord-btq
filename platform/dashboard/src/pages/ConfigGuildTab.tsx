@@ -1,4 +1,5 @@
 import type * as React from 'react';
+import { useEffect } from 'react';
 import { deleteGuildConfig, putGuildConfig } from '../api/client';
 import type { ConfigView } from '../api/types';
 import { ConfirmButton } from '../components/ConfirmButton';
@@ -13,6 +14,8 @@ export interface ConfigGuildTabProps {
   config: ConfigView;
   schema: ConfigSchema;
   onChanged: () => void;
+  /** Reports whether this tab has unsaved edits, so the tab bar can mark it. */
+  onDirtyChange: (dirty: boolean) => void;
 }
 
 /** The override document of one guild, edited as one draft. Unset fields show the global value. */
@@ -22,9 +25,13 @@ export function ConfigGuildTab({
   config,
   schema,
   onChanged,
+  onDirtyChange,
 }: ConfigGuildTabProps): React.JSX.Element {
   const stored = config.guilds[guildId] ?? {};
   const draft = useConfigDraft(stored, schema, onChanged);
+  useEffect(() => {
+    onDirtyChange(draft.dirty);
+  }, [draft.dirty, onDirtyChange]);
   const hasStored = Object.keys(stored).length > 0;
 
   const save = (): void => {

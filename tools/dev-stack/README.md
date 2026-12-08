@@ -30,4 +30,4 @@ Fake:
 | 18082 | `demo-tracker` protocol port                         |
 | 5173  | Vite dev server, if you run it                       |
 
-Stop the stack with Ctrl-C; it stops the bot processes too.
+Stop the stack with Ctrl-C; it stops the bot processes too. Open log streams (a browser tab on the Logs page, or `curl -N` on the stream) are ended first, and the process exits within 3 seconds even if a connection stays open. A second Ctrl-C while it is stopping does nothing.

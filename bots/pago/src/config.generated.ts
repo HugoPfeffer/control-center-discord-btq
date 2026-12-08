@@ -3,8 +3,8 @@
 
 export interface BotConfig {
   /**
-   * Timezone whose midnight starts a new /pago day. Each server can pick its own.
-   * A member's /pago counts once per calendar day in this timezone.
+   * Timezone the /pago day is counted in. Each server can pick its own.
+   * A member's /pago counts once per day in this timezone.
    * @scope guild
    * @default "America/Sao_Paulo"
    */
@@ -15,4 +15,82 @@ export interface BotConfig {
     | 'America/Noronha'
     | 'Europe/Lisbon'
     | 'UTC';
+  /**
+   * Hour, in the timezone above, at which a new /pago day starts.
+   * 0 is midnight. With 4, a /pago at 01:30 still counts for the previous day and the daily limit resets at 04:00.
+   * @scope guild
+   * @default 0
+   */
+  dayStartHour: number;
+  /**
+   * Points one counted /pago is worth.
+   * Applies to check-ins made after the change. Earlier check-ins keep the points they were recorded with.
+   * @scope guild
+   * @default 1
+   */
+  pointsPerCheckin: number;
+  /**
+   * How many members the ranking lists before it says how many more there are.
+   * @scope guild
+   * @default 25
+   */
+  rankingSize: number;
+  /**
+   * Title of the ranking embed.
+   * {season} is replaced by the current season number.
+   * @scope guild
+   * @default "🏆 Ranking de treinos"
+   */
+  embedTitle: string;
+  /**
+   * Colour of the bar on the left of the ranking embed.
+   * @scope guild
+   * @default "#2ecc71"
+   */
+  embedColor: string;
+  /**
+   * Small text under the ranking. Leave empty for no footer.
+   * {season} is replaced by the current season number.
+   * @scope guild
+   * @default "Só um /pago por dia conta para o ranking."
+   */
+  embedFooter: string;
+  /**
+   * Shown in the embed while nobody has points in the current season.
+   * @scope guild
+   * @default "Ninguém pagou o treino ainda."
+   */
+  emptyRankingText: string;
+  /**
+   * Show 🥇 🥈 🥉 for the first three positions instead of numbers.
+   * @scope guild
+   * @default true
+   */
+  showMedals: boolean;
+  /**
+   * Word after a total of exactly one, as in "1 treino".
+   * @scope guild
+   * @default "treino"
+   */
+  pointLabelSingular: string;
+  /**
+   * Word after any other total, as in "12 treinos".
+   * @scope guild
+   * @default "treinos"
+   */
+  pointLabelPlural: string;
+  /**
+   * Message above the ranking when a /pago counts.
+   * {user} mentions the member, {total} is their total with its label, {season} is the season number.
+   * @scope guild
+   * @default "✅ Treino pago, {user}! Você agora tem **{total}** no ranking."
+   */
+  countedMessage: string;
+  /**
+   * Message above the ranking when the member already used /pago that day.
+   * Same placeholders as the message above: {user}, {total}, {season}.
+   * @scope guild
+   * @default "⚠️ {user}, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking."
+   */
+  repeatMessage: string;
 }

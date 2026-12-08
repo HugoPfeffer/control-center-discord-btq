@@ -3,7 +3,7 @@
   "id": "pago",
   "name": "Pago",
   "description": "Daily training check-in: /pago counts once per member per day and shows the server ranking.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "runtime": {
     "language": "typescript",
     "sdkVersion": "0.1.0"
@@ -28,11 +28,164 @@
           "UTC"
         ],
         "default": "America/Sao_Paulo",
-        "description": "Timezone whose midnight starts a new /pago day. Each server can pick its own.",
+        "description": "Timezone the /pago day is counted in. Each server can pick its own.",
         "x-ui": {
           "group": "Ranking",
           "order": 1,
-          "help": "A member's /pago counts once per calendar day in this timezone."
+          "help": "A member's /pago counts once per day in this timezone."
+        }
+      },
+      "dayStartHour": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 23,
+        "default": 0,
+        "description": "Hour, in the timezone above, at which a new /pago day starts.",
+        "x-ui": {
+          "group": "Ranking",
+          "order": 2,
+          "help": "0 is midnight. With 4, a /pago at 01:30 still counts for the previous day and the daily limit resets at 04:00."
+        }
+      },
+      "pointsPerCheckin": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 1,
+        "description": "Points one counted /pago is worth.",
+        "x-ui": {
+          "group": "Ranking",
+          "order": 3,
+          "help": "Applies to check-ins made after the change. Earlier check-ins keep the points they were recorded with."
+        }
+      },
+      "rankingSize": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 25,
+        "default": 25,
+        "description": "How many members the ranking lists before it says how many more there are.",
+        "x-ui": {
+          "group": "Ranking",
+          "order": 4
+        }
+      },
+      "embedTitle": {
+        "x-scope": "guild",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+        "default": "🏆 Ranking de treinos",
+        "description": "Title of the ranking embed.",
+        "x-ui": {
+          "group": "Embed",
+          "order": 1,
+          "help": "{season} is replaced by the current season number."
+        }
+      },
+      "embedColor": {
+        "x-scope": "guild",
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$",
+        "default": "#2ecc71",
+        "description": "Colour of the bar on the left of the ranking embed.",
+        "x-ui": {
+          "group": "Embed",
+          "order": 2,
+          "widget": "color"
+        }
+      },
+      "embedFooter": {
+        "x-scope": "guild",
+        "type": "string",
+        "maxLength": 200,
+        "default": "Só um /pago por dia conta para o ranking.",
+        "description": "Small text under the ranking. Leave empty for no footer.",
+        "x-ui": {
+          "group": "Embed",
+          "order": 3,
+          "help": "{season} is replaced by the current season number."
+        }
+      },
+      "emptyRankingText": {
+        "x-scope": "guild",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+        "default": "Ninguém pagou o treino ainda.",
+        "description": "Shown in the embed while nobody has points in the current season.",
+        "x-ui": {
+          "group": "Embed",
+          "order": 4
+        }
+      },
+      "showMedals": {
+        "x-scope": "guild",
+        "type": "boolean",
+        "default": true,
+        "description": "Show 🥇 🥈 🥉 for the first three positions instead of numbers.",
+        "x-ui": {
+          "group": "Embed",
+          "order": 5
+        }
+      },
+      "pointLabelSingular": {
+        "x-scope": "guild",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 30,
+        "default": "treino",
+        "description": "Word after a total of exactly one, as in \"1 treino\".",
+        "x-ui": {
+          "group": "Embed",
+          "order": 6
+        }
+      },
+      "pointLabelPlural": {
+        "x-scope": "guild",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 30,
+        "default": "treinos",
+        "description": "Word after any other total, as in \"12 treinos\".",
+        "x-ui": {
+          "group": "Embed",
+          "order": 7
+        }
+      },
+      "countedMessage": {
+        "x-scope": "guild",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300,
+        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+        "default": "✅ Treino pago, {user}! Você agora tem **{total}** no ranking.",
+        "description": "Message above the ranking when a /pago counts.",
+        "x-ui": {
+          "group": "Messages",
+          "order": 1,
+          "widget": "textarea",
+          "help": "{user} mentions the member, {total} is their total with its label, {season} is the season number."
+        }
+      },
+      "repeatMessage": {
+        "x-scope": "guild",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300,
+        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+        "default": "⚠️ {user}, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.",
+        "description": "Message above the ranking when the member already used /pago that day.",
+        "x-ui": {
+          "group": "Messages",
+          "order": 2,
+          "widget": "textarea",
+          "help": "Same placeholders as the message above: {user}, {total}, {season}."
         }
       }
     }

@@ -1,4 +1,4 @@
-"""Verify one release from the VM. curl --resolve retains the real TLS hostname."""
+"""Verify one release from the VM. Connect to local Caddy while verifying the certificate for the public IP."""
 
 import json
 import os
@@ -7,13 +7,13 @@ import sys
 import time
 
 
-def fetch(url, deadline, resolve=None):
+def fetch(url, deadline, connect_to=None):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise ValueError("smoke deadline reached")
     args = ["curl", "-fsS", "--noproxy", "*", "--max-time", str(min(4, remaining))]
-    if resolve:
-        args.extend(["--resolve", resolve])
+    if connect_to:
+        args.extend(["--connect-to", connect_to])
     result = subprocess.run([*args, url], capture_output=True, text=True)
     if result.returncode:
         raise ValueError(f"{url}: curl exit {result.returncode}")
@@ -25,7 +25,7 @@ def healthy(body, tag, endpoint):
         raise ValueError(f"{endpoint}: status={body.get('status')} version={body.get('version')}")
 
 
-def check(tag, domain, expected, declared, deadline, live_bot=None):
+def check(tag, address, expected, declared, deadline, live_bot=None):
     base = "http://127.0.0.1:8080"
     healthy(fetch(base + "/healthz", deadline), tag, "control plane")
     report = fetch(base + "/internal/smoke", deadline)
@@ -45,16 +45,16 @@ def check(tag, domain, expected, declared, deadline, live_bot=None):
         # with an existing row must still be accounted for.
         if bot_id in declared or bots[bot_id]["containerState"] is not None:
             raise ValueError(f"{bot_id}: discovered but absent from configured services")
-    healthy(fetch(f"https://{domain}/healthz", deadline, f"{domain}:443:127.0.0.1"), tag, "Caddy")
+    healthy(fetch(f"https://{address}/healthz", deadline, f"{address}:443:127.0.0.1:443"), tag, "Caddy")
 
 
 def main():
-    tag, domain, timeout, selected, declared = sys.argv[1:]
+    tag, address, timeout, selected, declared = sys.argv[1:]
     deadline = time.monotonic() + int(timeout)
     reason = "no response"
     while time.monotonic() < deadline:
         try:
-            check(tag, domain, set(selected.split()), set(declared.split()), deadline,
+            check(tag, address, set(selected.split()), set(declared.split()), deadline,
                   os.environ.get("LIVE_DISCORD_BOT"))
             print(f"Smoke passed for {tag}")
             return 0

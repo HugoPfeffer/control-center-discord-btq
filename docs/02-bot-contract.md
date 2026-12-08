@@ -2,6 +2,8 @@
 
 Last updated 2026-12-07. This is the most important document in the repository. Anything that can be checked here is checked by `platform/contract-tests`.
 
+The dashboard uses the VM’s public HTTPS IP origin (D-41). The bot-facing URLs below use Compose service names on the internal network.
+
 The contract has four layers:
 
 1. **Manifest.** A file the bot ships describing itself.

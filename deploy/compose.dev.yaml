@@ -1,6 +1,9 @@
 # Override for local runs and the CI end-to-end test: build from source instead of pulling.
 #   docker compose -f compose.yaml -f compose.dev.yaml up --build -d
 services:
+  caddy:
+    volumes:
+      - ./Caddyfile.dev:/etc/caddy/Caddyfile:ro
   control-plane:
     build:
       context: ..

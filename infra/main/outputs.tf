@@ -11,12 +11,12 @@ output "vm_zone" {
 }
 
 output "external_ip" {
-  description = "Set this as the A record for domain if manage_dns is false."
+  description = "Reserved external IPv4 for dashboard HTTPS and the Discord OAuth callback."
   value       = google_compute_address.vm.address
 }
 
 output "domain" {
-  description = "GitHub variable PLATFORM_DOMAIN. Null until OD-05 is decided."
+  description = "Optional DNS hostname for deployments that manage DNS."
   value       = var.domain
 }
 

@@ -9,7 +9,7 @@ work=$(mktemp -d)
 export PLATFORM_ROOT="$work/platform" CURL_CA_BUNDLE="$work/test.crt"
 bundle="$work/bundle"
 project="release-test-$$"
-domain=release.test
+public_ip=192.0.2.23
 first=$(printf '%040x' 1)
 good=$(printf '%040x' 2)
 bad=$(printf '%040x' 3)
@@ -27,12 +27,15 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$bundle" "$PLATFORM_ROOT/env"
-cp -a "$deploy"/{deploy.sh,smoke.py,discord_env.py,compose.yaml,Caddyfile,env.example,postgres} "$bundle/"
+cp -a "$deploy"/{deploy.sh,smoke.py,discord_env.py,compose.yaml,Caddyfile,routes.caddy,env.example,postgres} "$bundle/"
 # Isolate Compose's containers, volumes and network, including the explicit network name.
 sed -i "s/^name: platform$/name: $project/;s/^    name: platform$/    name: $project/" "$bundle/compose.yaml"
 sed -i '/- .\/Caddyfile:/a\      - ./env/test.crt:/certs/test.crt:ro\n      - ./env/test.key:/certs/test.key:ro' "$bundle/compose.yaml"
-sed -i '/^{\$SITE_ADDRESS::80} {/a\  tls /certs/test.crt /certs/test.key' "$bundle/Caddyfile"
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$domain" -addext "subjectAltName=DNS:$domain" \
+# Validate the real ACME configuration before substituting the disposable IP certificate.
+docker run --rm -e SITE_ADDRESS="$public_ip" -v "$bundle/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  -v "$bundle/routes.caddy:/etc/caddy/routes.caddy:ro" caddy:2.11.9 caddy validate --config /etc/caddy/Caddyfile
+sed -i '/^	tls {$/,/^	}$/c\	tls /certs/test.crt /certs/test.key' "$bundle/Caddyfile"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$public_ip" -addext "subjectAltName=IP:$public_ip" \
   -keyout "$PLATFORM_ROOT/env/test.key" -out "$CURL_CA_BUNDLE" 2>/dev/null
 cp "$CURL_CA_BUNDLE" "$PLATFORM_ROOT/env/test.crt"
 
@@ -61,11 +64,11 @@ for id in control-plane dashboard hello platform-bot; do
   docker push --all-tags "$prefix/$id" > /dev/null
 done
 
-run_release() { bash "$bundle/deploy.sh" "$1" "$prefix" "$domain"; }
+run_release() { bash "$bundle/deploy.sh" "$1" "$prefix" "$public_ip"; }
 current() (cd "$PLATFORM_ROOT/current" && docker compose "$@";)
 assert_live() {
   [[ "$(basename "$(readlink "$PLATFORM_ROOT/current")")" == "$1" ]]
-  curl --noproxy '*' -fsS --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" |
+  curl --noproxy '*' -fsS --connect-to "$public_ip:443:127.0.0.1:443" "https://$public_ip/healthz" |
     jq -e --arg tag "$1" '.status == "ok" and .version == $tag'
 }
 
@@ -77,7 +80,8 @@ chmod 444 "$PLATFORM_ROOT/env/postgres_password"
 db_url="postgres://platform_cp:${password}@postgres:5432/platform" # trufflehog:ignore
 cat > "$PLATFORM_ROOT/env/platform.env" <<ENV
 PLATFORM_DB_URL=$db_url
-PUBLIC_URL=https://$domain
+PUBLIC_URL=http://stale.invalid
+OAUTH_REDIRECT_URL=http://stale.invalid/auth/callback
 SESSION_SECRET=$(openssl rand -hex 24)
 ALERT_WEBHOOK_URL=http://127.0.0.1:$(cat "$work/port")/hook
 ENV
@@ -85,6 +89,8 @@ chmod 600 "$PLATFORM_ROOT/env/platform.env"
 run_release "$first"
 assert_live "$first"
 [[ ! -f "$PLATFORM_ROOT/env/hello.env" ]]
+[[ "$(current exec -T control-plane printenv PUBLIC_URL)" == "https://$public_ip" ]]
+[[ "$(current exec -T control-plane printenv OAUTH_REDIRECT_URL)" == "https://$public_ip/auth/callback" ]]
 
 current run --rm --user "$(id -u):$(id -g)" control-plane provision hello
 sed -i 's/^DISCORD_TOKEN=$/DISCORD_TOKEN=contract-test/;s/^DISCORD_APPLICATION_ID=$/DISCORD_APPLICATION_ID=0/' "$PLATFORM_ROOT/env/hello.env"
@@ -96,7 +102,10 @@ run_release "$good"
 [[ "$(current ps -q control-plane)" == "$container" && "$(cat "$PLATFORM_ROOT/.previous-tag")" == "$first" ]]
 # If a candidate only restored the image tag, this broken Caddyfile would remain live.
 cat > "$bundle/Caddyfile" <<EOF
-$domain {
+{
+    default_sni $public_ip
+}
+$public_ip {
     tls /certs/test.crt /certs/test.key
     respond /healthz \`{"status":"degraded","version":"$bad"}\`
 }

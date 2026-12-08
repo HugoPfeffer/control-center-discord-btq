@@ -62,7 +62,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - `.claude/rules/infra.md` and `infra/README.md` with the bring-up procedure.
 - Needs `gcloud` and `terraform` locally for the one-time bootstrap only. Does not need Docker. Independent of M1 to M5, so it can start now.
 - Done when: `infra.yml` apply and verify are green, the VM exists with Docker active and an empty `/opt/platform`, and the decision log records OD-01, OD-02 and OD-05 as decided or explicitly defaulted.
-- M6 infrastructure has been applied and verified. The VM and Docker are ready. DNS (OD-05) is deferred until the first live deploy.
+- M6 infrastructure has been applied and verified. The VM and Docker are ready. The reserved IP is the public endpoint (D-41).
 
 ### M7. Deploy pipeline
 
@@ -70,11 +70,11 @@ Each milestone is independently mergeable and leaves `main` green.
 - Control plane gains `GET /healthz` (public, via Caddy) and `GET /internal/smoke` (loopback only), and publishes `127.0.0.1:8080`.
 - `ci.yml` gains `images` (build and contract test on every push), `publish` and `deploy` (main only) per [13-deploy-pipeline.md](13-deploy-pipeline.md).
 - Done when: a push to `main` reaches the VM with the platform services up and `/healthz` green from the runner, and a deliberate commit that breaks `/healthz` is rolled back automatically with an alert in Discord.
-- The release workflow and disposable rollback test are implemented. Live HTTPS, rollback and Discord alert acceptance remain pending DNS, public images and VM secrets.
+- The release workflow and disposable rollback test are implemented. Live acceptance checks public HTTPS on the reserved IP and a deliberate rollback with a Discord alert.
 
 ### M8. Production bring-up and acceptance
 
-- Platform env file created, platform bot and `hello` provisioned with real Discord applications, Caddy holding a real certificate for the domain.
+- Platform env file created, platform bot and `hello` provisioned with real Discord applications, Caddy serving a publicly trusted certificate for the external IP.
 - Done when: the acceptance checklist passes.
 
 Suggested order is M0, then M6 and M1 in parallel, then M2, M3, M4, M5, M7, M8. M4 can be done any time after M1. M5 can start after M1 and finish after M3. M7 needs M2 for the smoke endpoints and M6 for the VM.

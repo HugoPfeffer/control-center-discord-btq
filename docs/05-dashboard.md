@@ -4,7 +4,7 @@ Last updated 2026-12-07.
 
 ## Access
 
-Reachable only over HTTPS through Caddy. Every API route and the SPA itself require a session.
+In production the dashboard is served at `https://<reserved-external-ip>/` through Caddy. Register the exact redirect URI `https://<reserved-external-ip>/auth/callback` with Discord. Every API route and the SPA itself require a session.
 
 **Login:** Discord OAuth2 authorization code flow with the `identify` scope only. The control plane exchanges the code, reads the user ID, and compares it to `PLATFORM_ADMIN_DISCORD_IDS`, a comma-separated allowlist in the control plane env file. Anyone not on the list gets a 403 page and an event row. Sessions are opaque random IDs in an `HttpOnly; Secure; SameSite=Lax` cookie, stored in `platform.sessions`, 7-day expiry, rotated on login.
 

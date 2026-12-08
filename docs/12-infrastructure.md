@@ -23,9 +23,9 @@ Only `infra/main` is on the normal pipeline. `infra/bootstrap` is deliberately m
 | `google_compute_firewall.web`         | Ingress TCP 80 and 443 from `0.0.0.0/0` to the VM's network tag.                                                                                                                                                                                                                                                                                                                                  |
 | `google_compute_firewall.iap_ssh`     | Ingress TCP 22 only from `35.235.240.0/20`, the IAP TCP forwarding range. There is no other way to SSH in.                                                                                                                                                                                                                                                                                        |
 | `google_service_account.vm`           | Attached to the VM. No roles in stage 1: images are pulled anonymously from GitHub Container Registry and secrets are env files. It exists so OS Login has an identity to act as, and so `roles/secretmanager.secretAccessor` is one binding away when OD-11 closes. The deployer gets `roles/iam.serviceAccountUser` on it, which OS Login SSH requires for a VM that runs as a service account. |
-| `google_dns_managed_zone` and records | Only when `var.manage_dns = true`. An `A` record for `var.domain` to the static IP. If the domain's DNS stays at the registrar, this is off and the A record is set there by hand, recorded in the open decision OD-05.                                                                                                                                                                           |
+| `google_dns_managed_zone` and records | Only when `var.manage_dns = true`. An `A` record for `var.domain` to the static IP. DNS management is optional. The stage 1 endpoint uses the reserved IP (D-41).                                                                                                                                                                                                                                 |
 
-Outputs: `vm_name`, `vm_zone`, `external_ip`, `domain`, `dns_nameservers`. The deploy pipeline reads `VM_NAME`, `VM_ZONE` and `PLATFORM_DOMAIN` from GitHub repository variables that are set from these outputs once. Images are not a GCP concern: they live on GitHub Container Registry (D-34).
+Outputs: `vm_name`, `vm_zone`, `external_ip`, `domain`, `dns_nameservers`. Set `VM_NAME` and `VM_ZONE` as GitHub variables once. The deploy workflow looks up the attached external IPv4 on each run. Images are not a GCP concern: they live on GitHub Container Registry (D-34).
 
 ## Resources in `infra/bootstrap`
 
@@ -61,21 +61,21 @@ Provider and Terraform versions are pinned in `versions.tf` with a `.terraform.l
 
 ## Variables that are still decisions
 
-| Variable               | Default                        | Open decision                                                                                                                                                                                                     |
-| ---------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `machine_type`         | `e2-small`                     | OD-01. Change the variable, apply.                                                                                                                                                                                |
-| `os_image`             | `debian-cloud/debian-12`       | OD-02. Switching to Rocky changes `startup.sh` too.                                                                                                                                                               |
-| `region`, `zone`       | `us-central1`, `us-central1-a` | Decided, D-33.                                                                                                                                                                                                    |
-| `domain`, `manage_dns` | `null`, `false`                | OD-05. The infrastructure applies without a domain; the VM, IP and firewall do not need one. Caddy's certificate and the Discord OAuth2 redirect do, so `domain` must be set before M7. `manage_dns` requires it. |
+| Variable               | Default                        | Open decision                                                         |
+| ---------------------- | ------------------------------ | --------------------------------------------------------------------- |
+| `machine_type`         | `e2-small`                     | OD-01. Change the variable, apply.                                    |
+| `os_image`             | `debian-cloud/debian-12`       | OD-02. Switching to Rocky changes `startup.sh` too.                   |
+| `region`, `zone`       | `us-central1`, `us-central1-a` | Decided, D-33.                                                        |
+| `domain`, `manage_dns` | `null`, `false`                | Optional DNS resources. Stage 1 uses HTTPS on the reserved IP (D-41). |
 
 ## Bring-up procedure (M6)
 
 1. Install `gcloud` and `terraform` locally. `gcloud auth login` and `gcloud auth application-default login` with Hugo's account, which is owner of the project.
 2. `cd infra/bootstrap && terraform init && terraform apply`. Review the plan. Copy the four outputs into GitHub repository variables: `GCP_WIF_PROVIDER`, `GCP_TERRAFORM_SA`, `GCP_DEPLOYER_SA`, `TF_STATE_BUCKET`, plus `GCP_PROJECT_ID`.
 3. Migrate bootstrap state into the bucket: uncomment the backend block, `terraform init -migrate-state`.
-4. In GitHub, create the `production` environment with yourself as required reviewer. Open a pull request that adds `infra/main/terraform.tfvars`, committed since it holds no secrets, with `project_id`, `deployer_sa_email` from the bootstrap output, `domain` once it exists, and any non-default variable. The `infra.yml` workflow posts the plan in the job summary.
-5. Merge. The apply job waits for approval on the `production` environment. Approve. Copy outputs `VM_NAME`, `VM_ZONE` and `PLATFORM_DOMAIN` into repository variables.
-6. If `manage_dns` is false, set the A record at the registrar to `external_ip`.
+4. In GitHub, create the `production` environment with yourself as required reviewer. Open a pull request that adds `infra/main/terraform.tfvars`, committed since it holds no secrets, with `project_id`, `deployer_sa_email` from the bootstrap output and any non-default variable. The `infra.yml` workflow posts the plan in the job summary.
+5. Merge. The apply job waits for approval on the `production` environment. Approve. Set `VM_NAME` and `VM_ZONE` from the outputs.
+6. Register `https://<external_ip>/auth/callback` in Discord.
 7. The `infra.yml` verify job, which runs after apply, confirms over IAP SSH that Docker is active on the VM. M6 is done when it is green.
 
 The VM now exists with Docker and an empty `/opt/platform`. Nothing is running yet. The first deploy (M7) brings the platform up.

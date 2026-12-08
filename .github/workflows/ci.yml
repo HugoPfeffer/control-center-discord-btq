@@ -124,10 +124,9 @@ jobs:
         env:
           DISCORD_TOKEN: ${{ secrets.PLATFORM_BOT_DISCORD_TOKEN }}
           DISCORD_APPLICATION_ID: ${{ vars.DISCORD_APPLICATION_ID }}
-          CHECK_GATEWAY: ${{ vars.PLATFORM_DOMAIN == '' && 'true' || 'false' }}
         run: |
           docker run --rm -i --read-only --cap-drop ALL --security-opt no-new-privileges \
-            -e DISCORD_TOKEN -e DISCORD_APPLICATION_ID -e CHECK_GATEWAY \
+            -e DISCORD_TOKEN -e DISCORD_APPLICATION_ID \
             "platform-release/platform-bot:$GITHUB_SHA" node --input-type=module < deploy/test/discord-live.mjs
       - name: Save the tested release image
         if: matrix.image.id != env.GENERATED_BOT_ID
@@ -243,7 +242,7 @@ jobs:
   deploy:
     name: Deploy and check public HTTPS
     needs: publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PLATFORM_DOMAIN != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -252,7 +251,6 @@ jobs:
       VM_NAME: ${{ vars.VM_NAME }}
       VM_ZONE: ${{ vars.VM_ZONE }}
       PROJECT: ${{ vars.GCP_PROJECT_ID }}
-      PLATFORM_DOMAIN: ${{ vars.PLATFORM_DOMAIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -262,6 +260,12 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOYER_SA }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Resolve the deployment VM's external IPv4
+        run: |
+          ip=$(gcloud compute instances describe "$VM_NAME" --project "$PROJECT" --zone "$VM_ZONE" \
+            --format='value(networkInterfaces[0].accessConfigs[0].natIP)')
+          python3 -c 'import ipaddress, sys; sys.exit(0 if ipaddress.IPv4Address(sys.argv[1]).is_global else "Expected a public IPv4 address")' "$ip"
+          echo "VM_PUBLIC_IP=$ip" >> "$GITHUB_ENV"
       - name: Transfer the release and run the VM smoke test
         env:
           DISCORD_TOKEN: ${{ secrets.PLATFORM_BOT_DISCORD_TOKEN }}
@@ -271,9 +275,8 @@ jobs:
           ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
         run: |
           set -euo pipefail
-          [[ "$PLATFORM_DOMAIN" =~ ^[a-z0-9.-]+$ ]]
           bundle="platform-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tgz"
-          tar -czf "$RUNNER_TEMP/$bundle" -C deploy compose.yaml Caddyfile deploy.sh smoke.py discord_env.py postgres/init env.example
+          tar -czf "$RUNNER_TEMP/$bundle" -C deploy compose.yaml Caddyfile routes.caddy deploy.sh smoke.py discord_env.py postgres/init env.example
           flags=(--project "$PROJECT" --zone "$VM_ZONE" --tunnel-through-iap --quiet)
           gcloud compute scp "${flags[@]}" "$RUNNER_TEMP/$bundle" "$VM_NAME:~/$bundle"
           # OS Login can write to its home; /opt/platform is root-owned.
@@ -282,11 +285,11 @@ jobs:
             stage=\$(mktemp -d)
             trap 'rm -rf \"\$stage\"; rm -f \"\$HOME/$bundle\"' EXIT
             tar -xzf \"\$HOME/$bundle\" -C \"\$stage\"
-            sudo -n env DISCORD_SETTINGS_STDIN=1 bash \"\$stage/deploy.sh\" '$GITHUB_SHA' 'ghcr.io/${GITHUB_REPOSITORY,,}' '$PLATFORM_DOMAIN'
+            sudo -n env DISCORD_SETTINGS_STDIN=1 bash \"\$stage/deploy.sh\" '$GITHUB_SHA' 'ghcr.io/${GITHUB_REPOSITORY,,}' '$VM_PUBLIC_IP'
           " -- -T
-      - name: Verify DNS, TLS and the deployed version from outside the VM
+      - name: Verify IP certificate and deployed version from outside the VM
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 15 --retry 2 "https://$PLATFORM_DOMAIN/healthz" |
+          curl --fail --silent --show-error --max-time 15 --retry 2 "https://$VM_PUBLIC_IP/healthz" |
             jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .version == $sha' ||
-            { echo 'External smoke failed after on-VM verification. Check public DNS, TLS and firewall.' >&2; exit 1; }
+            { echo 'External smoke failed after on-VM verification. Check the external IP, TLS certificate and firewall.' >&2; exit 1; }

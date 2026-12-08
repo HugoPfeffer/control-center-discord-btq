@@ -10,10 +10,10 @@ The platform's own bot (D-19). It tells a server how its bots are managed and wh
 
 ## Configuration
 
-| Field          | Scope  | Default                               | Meaning                                                                    |
-| -------------- | ------ | ------------------------------------- | -------------------------------------------------------------------------- |
-| `dashboardUrl` | global | `null`                                | Public `http(s)` address of the dashboard. `null` until the domain exists. |
-| `helpText`     | guild  | A short paragraph on how bots are run | What `/help` says. Each server can have its own. Max 1500 characters.      |
+| Field          | Scope  | Default                               | Meaning                                                               |
+| -------------- | ------ | ------------------------------------- | --------------------------------------------------------------------- |
+| `dashboardUrl` | global | `null`                                | Public `http(s)` address of the dashboard. `null` until configured.   |
+| `helpText`     | guild  | A short paragraph on how bots are run | What `/help` says. Each server can have its own. Max 1500 characters. |
 
 Edit both in the dashboard. The change reaches the running bot without a restart. Discord rejects messages over 2000 characters, so the help text is truncated with `…` if the reply would exceed that; the dashboard line is never cut.
 
@@ -27,10 +27,10 @@ The bot's token and secret values are never committed and never pasted into chat
 
 1. In the Discord developer portal create an application named Control Center.
 2. Bot tab: reset and copy the token; leave all privileged intents off.
-3. OAuth2 tab: add the redirect `https://<dashboard domain>/auth/callback` (for local runs `http://127.0.0.1:8080/auth/callback`); copy the client id and client secret.
+3. OAuth2 tab: add the redirect `https://<reserved-external-ip>/auth/callback` (for local runs `http://127.0.0.1:8080/auth/callback`); copy the client id and client secret.
 4. Invite the bot to a server with `https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=0`.
 5. On the VM: `docker compose run --rm control-plane provision platform-bot`, then put `DISCORD_TOKEN` and `DISCORD_APPLICATION_ID` in `env/platform-bot.env`, and `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `PLATFORM_ADMIN_DISCORD_IDS` (your own Discord user id) in `env/platform.env`; `docker compose up -d platform-bot` and restart `control-plane`.
-6. In the dashboard open the bot's configuration and set the dashboard address; in Discord run `/help`.
+6. In the dashboard open the bot's global configuration and set `dashboardUrl` to `https://<reserved-external-ip>`; in Discord run `/help`.
 
 ## Develop
 

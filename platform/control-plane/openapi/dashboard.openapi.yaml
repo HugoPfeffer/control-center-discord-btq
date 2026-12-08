@@ -109,7 +109,7 @@ paths:
                         status:
                           { type: string, enum: [ok, degraded, starting, stopping, unreachable] }
                         configVersion: { type: [integer, 'null'] }
-                        payload: { type: object }
+                        payload: { type: object, additionalProperties: true }
   /api/v1/bots/{id}/guilds:
     get:
       parameters: [{ $ref: '#/components/parameters/botId' }]
@@ -159,6 +159,7 @@ paths:
                 schema:
                   {
                     type: object,
+                    additionalProperties: true,
                     description: Full global document. Missing fields take schema defaults.,
                   },
               },
@@ -180,6 +181,7 @@ paths:
                 schema:
                   {
                     type: object,
+                    additionalProperties: true,
                     description: Only x-scope guild properties. Replaces the override.,
                   },
               },
@@ -213,7 +215,7 @@ paths:
                       properties:
                         version: { type: integer }
                         guildId: { type: string, description: "'*' for the global document." }
-                        document: { type: object }
+                        document: { type: object, additionalProperties: true }
                         changedBy: { type: string }
                         changedAt: { type: string, format: date-time }
   /api/v1/bots/{id}/config/revisions/{version}/restore:
@@ -345,6 +347,7 @@ components:
           intents,
           capabilities,
           guildCount,
+          manifest,
         ]
       properties:
         id: { type: string }
@@ -368,7 +371,12 @@ components:
             status: { type: string }
             checkedAt: { type: string, format: date-time }
             configVersion: { type: [integer, 'null'] }
-            payload: { type: object, description: The bot's raw /v1/health response. }
+            payload:
+              {
+                type: object,
+                additionalProperties: true,
+                description: The bot's raw /v1/health response.,
+              }
         config:
           type: object
           required: [storedVersion, pushedVersion, appliedVersion, stale, lastError]
@@ -381,13 +389,29 @@ components:
         intents: { type: array, items: { type: string } }
         capabilities: { type: object, additionalProperties: { type: boolean } }
         guildCount: { type: [integer, 'null'] }
+        manifest:
+          {
+            type: [object, 'null'],
+            additionalProperties: true,
+            description: "The bot's manifest as last fetched, or null before the first fetch.",
+          }
     ConfigView:
       type: object
       required: [schema, global, guilds, version, delivery]
       properties:
-        schema: { type: object, description: The bot's configSchema from its manifest. }
-        global: { type: object, description: Effective global document, defaults applied. }
-        guilds: { type: object, additionalProperties: { type: object } }
+        schema:
+          {
+            type: object,
+            additionalProperties: true,
+            description: The bot's configSchema from its manifest.,
+          }
+        global:
+          {
+            type: object,
+            additionalProperties: true,
+            description: 'Effective global document, defaults applied.',
+          }
+        guilds: { type: object, additionalProperties: { type: object, additionalProperties: true } }
         version: { type: integer, description: 0 before the first write. }
         delivery:
           type: object
@@ -411,5 +435,5 @@ components:
               id: { type: integer }
               botId: { type: [string, 'null'] }
               kind: { type: string }
-              payload: { type: [object, 'null'] }
+              payload: { type: [object, 'null'], additionalProperties: true }
               occurredAt: { type: string, format: date-time }

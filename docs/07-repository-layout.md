@@ -29,7 +29,8 @@ Last updated 2026-12-07. One monorepo on GitHub.
 │   ├── bot-typescript/
 │   └── bot-python/                # stage 2
 ├── tools/
-│   └── new-bot/                   # the generator
+│   ├── new-bot/                   # the generator
+│   └── dev-stack/                 # real control plane + real bots, fake Docker, in-memory store; for UI work and Playwright
 ├── deploy/
 │   ├── compose.yaml               # image references, what the VM runs
 │   ├── compose.dev.yaml           # override with build contexts for local runs

@@ -30,3 +30,7 @@ infra/bootstrap/terraform.tfstate*
 *.tfplan
 tfplan
 plan.txt
+
+# dashboard e2e
+test-results/
+playwright-report/

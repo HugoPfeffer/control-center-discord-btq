@@ -11,3 +11,8 @@ services:
       context: ..
       dockerfile: bots/hello/Dockerfile
     image: platform/hello:dev
+  dashboard:
+    build:
+      context: ..
+      dockerfile: platform/dashboard/Dockerfile
+    image: platform/dashboard:dev

@@ -1,0 +1,75 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "mapPool": {
+      "x-scope": "global",
+      "x-ui": { "group": "Maps", "order": 1 },
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 25,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slug", "name", "thumbUrl"],
+        "properties": {
+          "slug": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "name": { "type": "string" },
+          "thumbUrl": { "type": "string", "format": "uri" }
+        }
+      },
+      "default": [
+        { "slug": "mirage", "name": "Mirage", "thumbUrl": "https://example.com/mirage.png" }
+      ]
+    },
+    "timezone": {
+      "x-scope": "guild",
+      "type": "string",
+      "default": "UTC",
+      "x-ui": { "help": "IANA zone used for day boundaries in the training tracker." }
+    },
+    "announceChannelId": {
+      "x-scope": "guild",
+      "type": ["string", "null"],
+      "default": null,
+      "x-ui": { "widget": "channel" }
+    },
+    "embedColor": {
+      "x-scope": "global",
+      "type": "string",
+      "x-ui": { "widget": "color" },
+      "default": "#5865f2"
+    },
+    "reminderMinutes": {
+      "x-scope": "guild",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1440,
+      "default": 30,
+      "x-ui": { "group": "Reminders", "order": 1 }
+    },
+    "limits": {
+      "x-scope": "global",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxPerDay": { "type": "integer", "default": 5 },
+        "strict": { "type": "boolean", "default": false }
+      },
+      "default": { "maxPerDay": 5, "strict": false }
+    },
+    "mode": {
+      "x-scope": "global",
+      "type": "string",
+      "enum": ["quiet", "loud"],
+      "default": "quiet",
+      "x-restartRequired": true
+    },
+    "notes": {
+      "x-scope": "guild",
+      "type": "string",
+      "x-ui": { "widget": "textarea" },
+      "default": ""
+    }
+  }
+}

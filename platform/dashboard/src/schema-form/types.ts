@@ -1,0 +1,55 @@
+/** Config-schema subset the dashboard renders, and the SchemaForm props. */
+
+/** A validation error from a 400 response. `path` is a JSON pointer into the document. */
+export interface FieldError {
+  path: string;
+  message: string;
+}
+
+export interface XUi {
+  widget?: string;
+  order?: number;
+  group?: string;
+  help?: string;
+}
+
+export interface PropertySchema {
+  type?: string | string[];
+  description?: string;
+  default?: unknown;
+  enum?: unknown[];
+  const?: unknown;
+  properties?: Record<string, PropertySchema>;
+  required?: string[];
+  items?: PropertySchema;
+  additionalProperties?: boolean | PropertySchema;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  minItems?: number;
+  maxItems?: number;
+  format?: string;
+  'x-scope'?: 'global' | 'guild';
+  'x-restartRequired'?: boolean;
+  'x-ui'?: XUi;
+  [keyword: string]: unknown;
+}
+
+export interface ConfigSchema {
+  type?: string | string[];
+  properties?: Record<string, PropertySchema>;
+  required?: string[];
+  [keyword: string]: unknown;
+}
+
+export interface SchemaFormProps {
+  schema: ConfigSchema; // the bot's configSchema, verbatim from GET /bots/:id/config
+  mode: 'global' | 'guild';
+  value: Record<string, unknown>; // global: the full document. guild: the override document (only overridden keys)
+  inherited?: Record<string, unknown>; // guild mode: effective global values, shown read-only for fields not overridden
+  errors?: FieldError[]; // server-side validation details from a 400
+  disabled?: boolean;
+  onChange: (next: Record<string, unknown>) => void; // always a new object; never mutate value
+}

@@ -65,7 +65,7 @@ export class FakeDockerClient implements DockerClient {
     return Promise.resolve();
   }
   logs(containerId: string, tail: number): Promise<LogLine[]> {
-    return Promise.resolve((this.logLines.get(containerId) ?? []).slice(-tail));
+    return Promise.resolve(lastLines(this.logLines.get(containerId) ?? [], tail));
   }
   followLogs(
     containerId: string,
@@ -73,7 +73,8 @@ export class FakeDockerClient implements DockerClient {
     onLine: (line: LogLine) => void,
     signal: AbortSignal,
   ): Promise<void> {
-    for (const l of (this.logLines.get(containerId) ?? []).slice(-tail)) onLine(l);
+    this.calls.push(`follow:${containerId}:${String(tail)}`);
+    for (const l of lastLines(this.logLines.get(containerId) ?? [], tail)) onLine(l);
     return new Promise((resolve) => {
       if (signal.aborted) {
         resolve();
@@ -96,4 +97,9 @@ export class FakeDockerClient implements DockerClient {
   info(): Promise<DockerInfo> {
     return Promise.resolve({ serverVersion: 'fake', containersRunning: this.containers.size });
   }
+}
+
+/** Like Docker's `tail`: 0 means no backlog. `slice(-0)` would return everything. */
+function lastLines(lines: readonly LogLine[], tail: number): LogLine[] {
+  return tail <= 0 ? [] : lines.slice(-tail);
 }

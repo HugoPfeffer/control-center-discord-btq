@@ -1,0 +1,165 @@
+import { useState } from 'react';
+import { ApiError } from '../api/client';
+import { deepEqual } from '../schema-form/model';
+import type { ConfigSchema, FieldError } from '../schema-form/types';
+
+export type Doc = Record<string, unknown>;
+
+/** Top-level properties whose value differs between two documents and whose schema needs a restart. */
+export function restartRequiredChanges(schema: ConfigSchema, next: Doc, previous: Doc): string[] {
+  const names = new Set([...Object.keys(next), ...Object.keys(previous)]);
+  return [...names].filter((name) => {
+    if (deepEqual(next[name], previous[name])) return false;
+    return schema.properties?.[name]?.['x-restartRequired'] === true;
+  });
+}
+
+/** Whether two documents agree on one top-level key. A key absent from both agrees. */
+function sameKey(a: Doc, b: Doc, key: string): boolean {
+  const inA = Object.hasOwn(a, key);
+  const inB = Object.hasOwn(b, key);
+  if (!inA || !inB) return !inA && !inB;
+  return deepEqual(a[key], b[key]);
+}
+
+export interface RebaseResult {
+  draft: Doc;
+  /** True when a key the user edited also changed on the server. */
+  conflict: boolean;
+}
+
+/**
+ * Three-way merge of one document when the server document changed under a draft.
+ * `base` is the server document the draft was made from, `draft` holds the user's edits and
+ * `server` is the document the server now holds. A top-level key the user did not edit takes the
+ * server's state (value, or absence). A key the user edited keeps the draft's state.
+ */
+export function rebaseDraft(base: Doc, draft: Doc, server: Doc): RebaseResult {
+  const keys = new Set([...Object.keys(base), ...Object.keys(draft), ...Object.keys(server)]);
+  const merged: Doc = {};
+  let conflict = false;
+  for (const key of keys) {
+    const edited = !sameKey(base, draft, key);
+    if (edited && !sameKey(base, server, key)) conflict = true;
+    const source = edited ? draft : server;
+    if (Object.hasOwn(source, key)) merged[key] = source[key];
+  }
+  return { draft: merged, conflict };
+}
+
+export interface SaveStatus {
+  saving: boolean;
+  errors: FieldError[];
+  failure: unknown;
+  savedVersion: number | null;
+  restartPending: boolean;
+}
+
+export interface ConfigDraft {
+  draft: Doc;
+  dirty: boolean;
+  /** Edits were kept over a server change to the same fields. Cleared when the draft is clean. */
+  conflict: boolean;
+  setDraft: (next: Doc) => void;
+  discard: () => void;
+  /** Sends `send`; on success the draft becomes the new baseline. Resolves to whether it succeeded. */
+  commit: (next: Doc, send: () => Promise<number>) => Promise<boolean>;
+  status: SaveStatus;
+  clearRestart: () => void;
+}
+
+const IDLE: SaveStatus = {
+  saving: false,
+  errors: [],
+  failure: null,
+  savedVersion: null,
+  restartPending: false,
+};
+
+/**
+ * A draft of one document. `base` is the baseline edits are compared with, `seen` is the last
+ * server document this hook has looked at. Only a change in `seen` brings server data in, and it is
+ * merged with the draft so that untouched fields follow the server and edited fields are kept.
+ * A successful save moves `base` but not `seen`, so the form keeps the saved values until the
+ * server reports them.
+ */
+export function useConfigDraft(
+  server: Doc,
+  schema: ConfigSchema,
+  onChanged: () => void,
+): ConfigDraft {
+  const [base, setBase] = useState<Doc>(server);
+  const [seen, setSeen] = useState<Doc>(server);
+  const [draft, setDraftState] = useState<Doc>(server);
+  const [conflict, setConflict] = useState(false);
+  const [status, setStatus] = useState<SaveStatus>(IDLE);
+
+  // Adopt a changed server document during render (React's "storing information from previous
+  // renders" pattern). Repeated renders with the same server document do nothing.
+  if (!deepEqual(server, seen)) {
+    const rebased = rebaseDraft(base, draft, server);
+    setSeen(server);
+    setBase(server);
+    setDraftState(rebased.draft);
+    setConflict(rebased.conflict && !deepEqual(rebased.draft, server));
+  }
+
+  const clearStatus = (): void => {
+    setStatus((previous) => ({
+      ...previous,
+      errors: [],
+      failure: null,
+      savedVersion: null,
+    }));
+  };
+
+  const setDraft = (next: Doc): void => {
+    setDraftState(next);
+    if (deepEqual(next, base)) setConflict(false);
+    clearStatus();
+  };
+
+  const discard = (): void => {
+    setDraftState(base);
+    setConflict(false);
+    clearStatus();
+  };
+
+  const commit = async (next: Doc, send: () => Promise<number>): Promise<boolean> => {
+    const restart = restartRequiredChanges(schema, next, base).length > 0;
+    setStatus((previous) => ({ ...previous, saving: true, errors: [], failure: null }));
+    try {
+      const version = await send();
+      setBase(next);
+      setDraftState(next);
+      setConflict(false);
+      setStatus((previous) => ({
+        ...previous,
+        saving: false,
+        savedVersion: version,
+        restartPending: previous.restartPending || restart,
+      }));
+      onChanged();
+      return true;
+    } catch (error: unknown) {
+      const errors = error instanceof ApiError && error.status === 400 ? error.details : [];
+      setStatus((previous) => ({ ...previous, saving: false, errors, failure: error }));
+      return false;
+    }
+  };
+
+  const clearRestart = (): void => {
+    setStatus((previous) => ({ ...previous, restartPending: false }));
+  };
+
+  return {
+    draft,
+    dirty: !deepEqual(draft, base),
+    conflict,
+    setDraft,
+    discard,
+    commit,
+    status,
+    clearRestart,
+  };
+}

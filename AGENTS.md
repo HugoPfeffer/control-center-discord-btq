@@ -24,6 +24,7 @@ Status: **foundation design**. The documentation in `docs/` is written; no code 
 | `bots/<id>/`                       | One folder per bot. Each has its own `AGENTS.md`.                                                                                     |
 | `templates/`                       | What the generator copies. Keep in sync with the contract.                                                                            |
 | `tools/new-bot/`                   | The generator.                                                                                                                        |
+| `tools/dev-stack/`                 | `pnpm dev:stack`: real control plane and bots with fake Docker and an in-memory store. No Docker or Postgres needed.                  |
 | `deploy/`                          | `compose.yaml`, Caddyfile, `deploy.sh`, env templates, `test/e2e.sh`. What the pipeline copies to the VM.                             |
 | `infra/`                           | Terraform. `bootstrap/` is applied by hand once; `main/` is applied by `infra.yml` behind approval.                                   |
 
@@ -64,7 +65,10 @@ pnpm build                   # tsc per package into dist/
 pnpm contract-test bots/<id> # builds the image, runs the nine checks; add --local without Docker
 pnpm generate                # regenerate protocol types and every bot's config type
 pnpm generate:check          # same, then fail if anything changed (CI runs this)
-deploy/test/e2e.sh           # compose up from source, provision hello, drive the API; needs Docker
+deploy/test/e2e.sh           # compose up from source, provision hello, drive the API and Caddy; needs Docker
+pnpm dev:stack               # control plane + hello + demo bot on :8080, no Docker; open /dev/login
+pnpm --filter @platform/dashboard dev   # Vite on :5173 proxying to the dev stack
+pnpm --filter @platform/dashboard e2e   # Playwright browser flow against the dev stack (CI runs it)
 pnpm new-bot <id>            # arrives in M5; exits 1 with a pointer until then
 pre-commit install           # TruffleHog on staged changes (needs pre-commit from pip or your distro)
 terraform fmt -recursive infra
@@ -72,6 +76,6 @@ terraform -chdir=infra/main init -backend=false && terraform -chdir=infra/main v
 tflint --config "$PWD/.tflint.hcl" --chdir infra/main
 ```
 
-Workspace packages: `platform/protocol` (files only), `platform/control-plane`, `platform/contract-tests`, `sdks/typescript`, `tools/new-bot`, `bots/*`. Each code package has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.
+Workspace packages: `platform/protocol` (files only), `platform/control-plane`, `platform/dashboard` (React + Vite; its README is the UI spec), `platform/contract-tests`, `sdks/typescript`, `tools/new-bot`, `bots/*`. Each code package has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.
 
 TypeScript is pinned to the 6.0 line because typescript-eslint does not yet accept 7.x. Lift the pin when `pnpm peers check` is clean on 7.

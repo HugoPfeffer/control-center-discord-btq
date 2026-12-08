@@ -39,6 +39,7 @@ Each milestone is independently mergeable and leaves `main` green.
 - Login, bots list, bot detail, config form from schema with guild tabs, logs tail, platform page.
 - Snapshot test rendering every manifest's schema.
 - Done when: the M2 `curl` flow is done entirely through the browser.
+- Status 2026-12-08: **code complete, pull request open.** `platform/dashboard` is a React 19 + Vite SPA whose spec is its README: login gate, bots list, bot detail with health history and manifest, configuration with a hand-written schema form (D-38), global and per-server tabs, revision history and restore, live logs over server-sent events, and the platform page. A snapshot test renders every bot manifest in the repository. `tools/dev-stack` runs the real control plane and two real bots without Docker or Postgres (D-39); the `browser` CI job drives the built dashboard against it with Playwright through the whole flow: login, list, edit global config, add a per-server override, history, logs, restart, stop, start, a restart-required change, platform status, logout. Caddy and the build-only `dashboard` container are in `compose.yaml`; the compose e2e checks the SPA, deep links, assets, the proxied API, a live log event through the proxy, and that `/internal/*` and `/v1/*` are not public. Channel and role pickers are id inputs until the protocol carries the lists (OD-14). Built with Haiku agents for implementation and two Opus verification passes, whose findings are fixed.
 
 ### M4. Platform bot
 

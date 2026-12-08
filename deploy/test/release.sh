@@ -27,7 +27,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$bundle" "$PLATFORM_ROOT/env"
-cp -a "$deploy"/{deploy.sh,smoke.py,compose.yaml,Caddyfile,env.example,postgres} "$bundle/"
+cp -a "$deploy"/{deploy.sh,smoke.py,discord_env.py,compose.yaml,Caddyfile,env.example,postgres} "$bundle/"
 # Isolate Compose's containers, volumes and network, including the explicit network name.
 sed -i "s/^name: platform$/name: $project/;s/^    name: platform$/    name: $project/" "$bundle/compose.yaml"
 sed -i '/- .\/Caddyfile:/a\      - ./env/test.crt:/certs/test.crt:ro\n      - ./env/test.key:/certs/test.key:ro' "$bundle/compose.yaml"
@@ -54,7 +54,7 @@ PY
 listener=$!
 registry=$(docker run -d -p 127.0.0.1::5000 registry:2)
 prefix=$(docker port "$registry" 5000/tcp)
-for id in control-plane dashboard hello; do
+for id in control-plane dashboard hello platform-bot; do
   for tag in "$first" "$good" "$bad"; do
     docker tag "$image_prefix/$id:$image_tag" "$prefix/$id:$tag"
   done
@@ -109,4 +109,14 @@ grep -Fq "Caddy: status=degraded" "$work/alerts"
 if run_release "$missing"; then echo "expected image pull failure" >&2; exit 1; fi
 assert_live "$good"
 grep -Fq "failed during image pull" "$work/alerts"
-echo "Release verification passed: first deploy, provisioned bot, repeat, failed smoke, rollback and failed pull"
+
+# Exercise the same SSH stdin payload as main, using the SDK's offline sentinel.
+# Provisioning should succeed and the live gateway check should reject it.
+DISCORD_TOKEN=contract-test DISCORD_APPLICATION_ID=123 python3 "$deploy/discord_env.py" send > "$work/settings"
+if DISCORD_SETTINGS_STDIN=1 SMOKE_TIMEOUT_SECONDS=40 run_release "$good" < "$work/settings" > "$work/managed-log" 2>&1; then
+  echo "expected the offline bot to fail the managed gateway check" >&2; exit 1
+fi
+grep -Fq 'platform-bot: state=running container=running health=degraded' "$work/managed-log"
+grep -q '^PLATFORM_BOT_TOKEN=.' "$PLATFORM_ROOT/env/platform-bot.env"
+[[ "$(stat -c %a "$PLATFORM_ROOT/env/platform-bot.discord.env")" == 600 ]]
+echo "Release verification passed, including Discord settings, provisioning and offline gateway rejection"

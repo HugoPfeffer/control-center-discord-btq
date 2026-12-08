@@ -21,7 +21,7 @@ if [[ ! -d "$release" ]]; then
   }
   stage=$(mktemp -d "$root/releases/.stage.XXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
-  cp -a "$source_dir"/{compose.yaml,Caddyfile,deploy.sh,smoke.py,env.example,postgres} "$stage/"
+  cp -a "$source_dir"/{compose.yaml,Caddyfile,deploy.sh,smoke.py,discord_env.py,env.example,postgres} "$stage/"
   ln -s ../../env "$stage/env"
   printf 'IMAGE_PREFIX=%s\nTAG=%s\nSITE_ADDRESS=%s\n' "$2" "$tag" "$3" > "$stage/.env"
   mv -T "$stage" "$release"
@@ -36,6 +36,9 @@ for file in platform.env postgres_password; do
     echo "Prepare $root/env/$file using $release/env.example before retrying." >&2; exit 1;
   }
 done
+if [[ ${DISCORD_SETTINGS_STDIN:-} == 1 ]]; then
+  python3 "$source_dir/discord_env.py" install "$root/env"
+fi
 
 # Compose loads the release's .env and anchors mounts to that release. Secrets
 # and project-named volumes are shared across versions.
@@ -56,7 +59,7 @@ select_services() {
     case "$service" in
       postgres|control-plane|dashboard|caddy) selected+=("$service");;
       *) declared+=("$service")
-         if [[ -f "$root/env/$service.env" ]]; then
+         if [[ -f "$root/env/$service.env" || ( "$service" == platform-bot && -f "$root/env/platform-bot.discord.env" ) ]]; then
            selected+=("$service")
            bots+=("$service")
          fi;;
@@ -67,22 +70,34 @@ select_services() {
 smoke() {
   local domain
   domain=$(sed -n 's/^SITE_ADDRESS=//p' "$root/releases/$1/.env")
-  python3 "$root/releases/$1/smoke.py" "$1" "$domain" "${SMOKE_TIMEOUT_SECONDS:-120}" "${bots[*]}" "${declared[*]}"
+  local live_bot=''
+  if [[ -f "$root/env/platform-bot.discord.env" ]]; then live_bot=platform-bot; fi
+  LIVE_DISCORD_BOT="$live_bot" python3 "$root/releases/$1/smoke.py" "$1" "$domain" "${SMOKE_TIMEOUT_SECONDS:-120}" "${bots[*]}" "${declared[*]}"
 }
 
 activate() {
   select_services "$1" || return 1
+  if [[ -f "$root/env/platform-bot.discord.env" && " ${bots[*]} " == *" platform-bot "* ]]; then
+    local bot_env="$root/env/platform-bot.env"
+    if ! [[ -s "$bot_env" ]] || ! grep -q '^PLATFORM_BOT_TOKEN=.' "$bot_env"; then
+      compose "$1" run --rm --pull never --user "$(id -u):$(id -g)" control-plane provision platform-bot || return 1
+      grep -q '^PLATFORM_BOT_TOKEN=.' "$bot_env" || {
+        echo 'Missing provisioned platform-bot credentials. Restore its VM env file.' >&2; return 1;
+      }
+    fi
+  fi
   compose "$1" up -d --no-build --pull never --remove-orphans "${selected[@]}" || return 1
   smoke "$1"
 }
 
 notify() {
   # Read only the webhook setting. Never source the secrets file or log the URL.
-  python3 - "$root/env/platform.env" "$1" "${2:-}" <<'PY' || echo "Deploy alert delivery failed" >&2
+  python3 - "$root/env" "$1" "${2:-}" <<'PY' || echo "Deploy alert delivery failed" >&2
 import json, sys, urllib.request
 from pathlib import Path
 env, message, details = sys.argv[1:]
-for line in Path(env).read_text().splitlines():
+files = [Path(env) / name for name in ("platform.discord.env", "platform.env")]
+for line in (line for path in files if path.is_file() for line in path.read_text().splitlines()):
     key, _, value = line.partition("=")
     if key.strip() == "ALERT_WEBHOOK_URL":
         url = value.strip().strip("\"'")
@@ -92,7 +107,7 @@ for line in Path(env).read_text().splitlines():
                 request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "User-Agent": "Control-Center-Deploy"})
                 with urllib.request.urlopen(request, timeout=5):
                     pass
-            except OSError:
+            except (OSError, ValueError):
                 sys.exit(1)
         break
 PY
@@ -112,7 +127,11 @@ if [[ -f "$root/.deploying" ]]; then
 fi
 select_services "$tag"
 if [[ "$previous" == "$tag" ]]; then
-  if smoke "$tag"; then exit 0; fi
+  # A retry can carry rotated GitHub secrets even at the same image SHA.
+  if [[ ${DISCORD_SETTINGS_STDIN:-} == 1 ]]; then
+    compose "$tag" pull --policy missing "${selected[@]}" || exit 1
+    if activate "$tag"; then exit 0; fi
+  elif smoke "$tag"; then exit 0; fi
   notify "Health check failed for the current release $tag"
   exit 1
 fi

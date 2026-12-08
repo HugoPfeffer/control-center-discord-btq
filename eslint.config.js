@@ -32,6 +32,7 @@ export default tseslint.config(
           // Plain scripts with no tsconfig of their own.
           allowDefaultProject: [
             'deploy/dev-bot.mjs',
+            'deploy/test/discord-live.mjs',
             'tools/dev-stack/*.mjs',
             'tools/dev-stack/demo-bot/*.mjs',
           ],
@@ -61,7 +62,7 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['deploy/dev-bot.mjs', 'tools/dev-stack/**/*.mjs'],
+    files: ['deploy/dev-bot.mjs', 'deploy/test/*.mjs', 'tools/dev-stack/**/*.mjs'],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: { globals: globals.node },
   },

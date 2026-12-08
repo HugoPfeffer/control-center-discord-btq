@@ -68,7 +68,7 @@ Alerts are rate limited to one per bot per event kind per 15 minutes.
 
 A green push to `main` publishes SHA-tagged images. Once DNS and `PLATFORM_DOMAIN` are configured, the pipeline installs the release over IAP, checks it through Caddy and restores the previous healthy release on activation failure. For package visibility, first-time secrets and recovery, follow the [deploy pipeline runbook](13-deploy-pipeline.md#first-deploy-and-recovery).
 
-To provision a bot after the core services are healthy, open an IAP SSH session, enter a root shell and run the following with the bot's actual id.
+For the platform bot, set the Discord credentials in GitHub Actions. CI provisions it during live deployment. For each additional bot, open an IAP SSH session after the core services are healthy, enter a root shell and run the following with its actual id.
 
 ```bash
 cd /opt/platform/current

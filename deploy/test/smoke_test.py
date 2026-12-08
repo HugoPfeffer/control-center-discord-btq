@@ -10,11 +10,18 @@ import smoke
 
 
 class SmokeTest(unittest.TestCase):
-    def check_bots(self, bots, expected, declared):
+    def check_bots(self, bots, expected, declared, live_bot=None):
         healthy = {"status": "ok", "version": "sha"}
         report = {"version": "sha", "bots": bots}
         with patch.object(smoke, "fetch", side_effect=[healthy, report, healthy]):
-            smoke.check("sha", "release.test", expected, declared, 120)
+            smoke.check("sha", "release.test", expected, declared, 120, live_bot)
+
+    def test_configured_discord_bot_must_be_healthy(self):
+        bot = {"id": "platform-bot", "state": "running", "containerState": "running", "health": "degraded"}
+        with self.assertRaisesRegex(ValueError, "health=degraded"):
+            self.check_bots([bot], {"platform-bot"}, {"platform-bot"}, "platform-bot")
+        bot["health"] = "ok"
+        self.check_bots([bot], {"platform-bot"}, {"platform-bot"}, "platform-bot")
 
     def test_empty_discovery_during_startup(self):
         with self.assertRaisesRegex(ValueError, "hello: missing"):

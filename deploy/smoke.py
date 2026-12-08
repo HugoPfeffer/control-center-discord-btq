@@ -1,6 +1,7 @@
 """Verify one release from the VM. curl --resolve retains the real TLS hostname."""
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -24,7 +25,7 @@ def healthy(body, tag, endpoint):
         raise ValueError(f"{endpoint}: status={body.get('status')} version={body.get('version')}")
 
 
-def check(tag, domain, expected, declared, deadline):
+def check(tag, domain, expected, declared, deadline, live_bot=None):
     base = "http://127.0.0.1:8080"
     healthy(fetch(base + "/healthz", deadline), tag, "control plane")
     report = fetch(base + "/internal/smoke", deadline)
@@ -35,8 +36,9 @@ def check(tag, domain, expected, declared, deadline):
         bot = bots.get(bot_id)
         if not bot:
             raise ValueError(f"{bot_id}: missing from discovery")
+        allowed_health = ("ok",) if bot_id == live_bot else ("ok", "degraded")
         if (bot["state"] != "running" or bot["containerState"] != "running"
-                or bot["health"] not in ("ok", "degraded")):
+                or bot["health"] not in allowed_health):
             raise ValueError(f"{bot_id}: state={bot['state']} container={bot['containerState']} health={bot['health']}")
     for bot_id in bots.keys() - expected:
         # Removed bots retain database rows. A live container or a declared bot
@@ -52,7 +54,8 @@ def main():
     reason = "no response"
     while time.monotonic() < deadline:
         try:
-            check(tag, domain, set(selected.split()), set(declared.split()), deadline)
+            check(tag, domain, set(selected.split()), set(declared.split()), deadline,
+                  os.environ.get("LIVE_DISCORD_BOT"))
             print(f"Smoke passed for {tag}")
             return 0
         except (ValueError, KeyError, TypeError, AttributeError) as error:

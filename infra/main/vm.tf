@@ -46,6 +46,14 @@ resource "google_compute_instance" "vm" {
 
   lifecycle {
     # Image updates are a deliberate rebuild, not a side effect of a provider bump.
-    ignore_changes = [boot_disk[0].initialize_params[0].image]
+    # metadata_startup_script is ForceNew in the google provider: an edit to startup.sh
+    # would plan a replacement of the VM, whose boot disk holds the only copy of the
+    # Postgres data. Ignoring it keeps startup.sh edits out of the plan. To apply an edit,
+    # run `gcloud compute instances add-metadata` with startup-script=infra/main/startup.sh
+    # and reboot the VM. See infra/README.md, "Everyday changes".
+    ignore_changes = [
+      boot_disk[0].initialize_params[0].image,
+      metadata_startup_script,
+    ]
   }
 }

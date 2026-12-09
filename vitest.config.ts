@@ -8,6 +8,13 @@ export default defineConfig({
       'tools/new-bot',
       'templates/bot-typescript',
       'bots/*/vitest.config.ts',
+      {
+        test: {
+          name: 'ops-config',
+          root: '.',
+          include: ['deploy/test/*.test.ts'],
+        },
+      },
     ],
     coverage: {
       provider: 'v8',

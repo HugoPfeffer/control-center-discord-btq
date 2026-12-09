@@ -17,11 +17,12 @@ Local run from source, with Docker:
 
 ```sh
 cd deploy
+export COMPOSE_FILE=compose.yaml:compose.dev.yaml   # every command below uses the source build
 mkdir -p env && cp env.example/* env/ && $EDITOR env/platform.env env/postgres_password
-docker compose -f compose.yaml -f compose.dev.yaml up --build -d postgres control-plane dashboard caddy
-docker compose run --rm control-plane provision hello     # then fill env/hello.env
-docker compose run --rm control-plane provision platform-bot  # then fill env/platform-bot.env; see bots/platform-bot/README.md
-docker compose -f compose.yaml -f compose.dev.yaml up -d hello platform-bot
+docker compose up --build -d postgres control-plane dashboard caddy
+docker compose run --rm --user "$(id -u):$(id -g)" control-plane provision hello     # then fill env/hello.env
+docker compose run --rm --user "$(id -u):$(id -g)" control-plane provision platform-bot  # then fill env/platform-bot.env; see bots/platform-bot/README.md
+docker compose up -d hello platform-bot
 docker compose run --rm control-plane session create --user <your discord id>   # cookie for curl
 ```
 

@@ -12,7 +12,7 @@ paths:
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/trufflesecurity/trufflehog
-    rev: v3.93.4
+    rev: v3.100.1
     hooks:
       - id: trufflehog
 ```

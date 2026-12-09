@@ -4,9 +4,9 @@ Last updated 2026-12-09.
 
 ## Access
 
-In production the dashboard is served at `https://<reserved-external-ip>/` through Caddy. Register the exact redirect URI `https://<reserved-external-ip>/auth/callback` with Discord. Every API route and the SPA itself require a session.
+In production the dashboard is served at `https://<reserved-external-ip>/` through Caddy. Register the exact redirect URI `https://<reserved-external-ip>/auth/callback` with Discord. Every API route requires a session. The static SPA is public and shows a login gate until `/api/v1/me` succeeds.
 
-**Login:** Discord OAuth2 authorization code flow with the `identify` scope only. The control plane exchanges the code, reads the user ID, and compares it to `PLATFORM_ADMIN_DISCORD_IDS`, a comma-separated allowlist in the control plane env file. Anyone not on the list gets a 403 page and an event row. Sessions are opaque random IDs in an `HttpOnly; Secure; SameSite=Lax` cookie, stored in `platform.sessions`, 7-day expiry, rotated on login.
+**Login:** Discord OAuth2 authorization code flow with the `identify` scope only. The control plane exchanges the code, reads the user ID, and compares it to `PLATFORM_ADMIN_DISCORD_IDS`, a comma-separated allowlist in the control plane env file. Anyone not on the list gets a 403 page and an event row. Sessions are opaque random IDs in an `HttpOnly; SameSite=Lax` cookie (`Secure` when the public URL is https), stored in `platform.sessions`, 7-day expiry. Each login issues a new session ID. The allowlist is checked at login and again on every API request, so removing an ID and restarting the control plane ends that user's sessions.
 
 The OAuth application used for login is the platform bot's Discord application. No separate app to manage.
 
@@ -20,7 +20,7 @@ Google IAP was considered and dropped for stage 1. It needs a global HTTPS load 
 | Bot detail    | Header with name, id, version, state and health badges. Overview: health history for 24 h, gateway latency (`discord.latencyMs`), guilds, manifest, recent events. No Configuration tab for an unprovisioned bot.                         | Same as above, plus the Configuration and Logs tabs.                                                      |
 | Configuration | A form generated from the bot's schema. Tabs: Global, then one per guild for guild-scoped fields. Shows which version is stored and which the bot applied; a failed push offers "Send again".                                             | Save, revert a field to default, view revision history, restore a revision, send the configuration again. |
 | Logs          | Live tail from the container with level filter and text search over the buffered lines. Buffer is the last 2,000 lines, client side.                                                                                                      | Pause, clear, download the buffer.                                                                        |
-| Platform      | Control plane version, Postgres status, disk usage on the VM, Docker info, alert webhook test button, allowlist (read only, it is env).                                                                                                   | Send test alert.                                                                                          |
+| Platform      | Control plane version, startup time, Postgres status, Docker info, whether an alert webhook is configured, the allowlist (read only, it is env), and the platform event log.                                                              | Send test alert.                                                                                          |
 
 There is no page for adding a bot. Bots are added through the repository and compose. The dashboard discovers them.
 

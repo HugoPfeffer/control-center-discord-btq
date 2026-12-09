@@ -1,6 +1,6 @@
 # Coding assistants
 
-Last updated 2026-12-07. Future bots will be written partly by coding assistants: Claude Code, Codex and whatever comes next. This document says how the repository teaches them the platform, so an assistant-written bot drifts no more than a human-written one.
+Last updated 2026-12-09. Future bots will be written partly by coding assistants: Claude Code, Codex and whatever comes next. This document says how the repository teaches them the platform, so an assistant-written bot drifts no more than a human-written one.
 
 ## Single source: `AGENTS.md`
 
@@ -13,13 +13,13 @@ Last updated 2026-12-07. Future bots will be written partly by coding assistants
 
 Step-by-step procedures live as plain Markdown in `docs/playbooks/`, so every assistant and every human can read them. Claude Code skills in `.claude/skills/<name>/SKILL.md` are thin wrappers: a trigger description and a pointer to the playbook. Codex reaches the same playbooks through links in `AGENTS.md`.
 
-| Playbook              | Skill              | Covers                                                                                                                                                                                                |
-| --------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `new-bot.md`          | `new-bot`          | Run the generator, create the Discord application, fill the env file, start it, verify in the dashboard, fill in the bot's `AGENTS.md`.                                                               |
-| `add-config-field.md` | `add-config-field` | Add a property to the manifest schema with `x-scope`, a default and `x-ui`; regenerate types; read it through the accessor; handle `onConfigChange` if it affects commands; run the contract tests.   |
-| `add-command.md`      | `add-command`      | Declare a members' slash command in the SDK's builder, handle it, test it, confirm per-guild registration. Operator actions are config fields.                                                        |
-| `add-migration.md`    | `add-migration`    | Create `NNNN_description.sql` in the bot's migrations folder, keep `guild_id` in keys, add `updated_at` for read-modify-write rows, run locally.                                                      |
-| `change-protocol.md`  | none               | How to change `platform/protocol`: bump `contractVersion`, update both SDKs and the contract tests in one PR, append to the decision log. Deliberately not a skill. It should be rare and considered. |
+| Playbook              | Skill              | Covers                                                                                                                                                                                                                                                                                        |
+| --------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new-bot.md`          | `new-bot`          | Run the generator, create the Discord application, fill the env file, start it, verify in the dashboard, fill in the bot's `AGENTS.md`.                                                                                                                                                       |
+| `add-config-field.md` | `add-config-field` | Add a property to the manifest schema with `x-scope`, a default and `x-ui`; regenerate types; read it through the accessor; derive command choices inside `commands(config)` (the SDK re-registers on change); use `onConfigChange` only for other bot-specific work; run the contract tests. |
+| `add-command.md`      | `add-command`      | Declare a members' slash command in the SDK's builder, handle it, test it, confirm per-guild registration. Operator actions are config fields.                                                                                                                                                |
+| `add-migration.md`    | `add-migration`    | Create `NNNN_description.sql` in the bot's migrations folder, keep `guild_id` in keys, add `updated_at` for read-modify-write rows, run locally.                                                                                                                                              |
+| `change-protocol.md`  | none               | How to change `platform/protocol`: bump `contractVersion`, update both SDKs and the contract tests in one PR, append to the decision log. Deliberately not a skill. It should be rare and considered.                                                                                         |
 
 ## Subagents
 
@@ -30,7 +30,7 @@ Step-by-step procedures live as plain Markdown in `docs/playbooks/`, so every as
 `.claude/rules/*.md` are path-scoped and auto-loaded by Claude Code; `AGENTS.md` lists them so Codex sees them too. Carried over from the previous repository:
 
 - `no-secrets-in-code.md`: secret handling, applies to config and source file paths.
-- `github-actions-security.md`, `reusable-workflows.md`, `secret-scanning-workflow.md`, `trufflehog-config.md`, `pre-commit-trufflehog.md`: workflow pinning and scanning.
+- `github-actions-security.md`, `secret-scanning-workflow.md`, `trufflehog-config.md`, `pre-commit-trufflehog.md`: workflow pinning and scanning.
 
 New for this repository:
 

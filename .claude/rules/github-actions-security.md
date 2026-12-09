@@ -16,7 +16,7 @@ paths:
 ## SHA pinning (supply chain defense)
 
 - Pin all third-party actions to full 40-character commit SHAs, not mutable tags.
-- Add a trailing comment with the version for readability: `@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2`
+- Add a trailing comment with the version for readability: `@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`
 - Mutable tags (`@v2`, `@main`) can be silently redirected to malicious commits (see CVE-2025-30066, tj-actions attack affecting 23,000+ repos).
 
 ## Dependabot for action updates

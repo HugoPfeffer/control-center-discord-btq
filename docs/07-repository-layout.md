@@ -1,6 +1,6 @@
 # Repository layout
 
-Last updated 2026-12-07. One monorepo on GitHub.
+Last updated 2026-12-09. One monorepo on GitHub.
 
 ```
 .
@@ -36,8 +36,10 @@ Last updated 2026-12-07. One monorepo on GitHub.
 │   ├── compose.yaml               # image references, what the VM runs
 │   ├── compose.dev.yaml           # override with build contexts for local runs
 │   ├── Caddyfile
+│   ├── routes.caddy               # Caddy routes, included by Caddyfile
 │   ├── deploy.sh                  # pull, up, smoke test, rollback; runs on the VM
-│   ├── test/                      # bash tests for deploy.sh
+│   ├── smoke.py, discord_env.py   # on-VM smoke check; Discord settings writer
+│   ├── test/                      # tests: release.sh and e2e.sh, Python unittest, ops-config vitest
 │   ├── env.example/
 │   └── postgres/init/
 └── infra/
@@ -49,31 +51,35 @@ Last updated 2026-12-07. One monorepo on GitHub.
 
 ## Tooling
 
-| Concern                                | Choice                                                                                                                                                                                                                                                         |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Package manager, TS                    | pnpm workspaces. Workspace packages: `platform/*`, `sdks/typescript`, `bots/*` with a TS manifest, `templates/bot-typescript`, `tools/*`.                                                                                                                      |
-| TypeScript                             | Strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, ESM only, Node 26 (`.node-version`), engines `>=24`. TypeScript pinned to 6.0.x until typescript-eslint supports 7.                                                                     |
-| Lint and format, TS                    | ESLint 10 flat config, typescript-eslint `strictTypeChecked` + `stylisticTypeChecked`, Prettier. `--max-warnings 0`.                                                                                                                                           |
-| Tests, TS                              | Vitest.                                                                                                                                                                                                                                                        |
-| Python, stage 2                        | uv, ruff, mypy strict, pytest.                                                                                                                                                                                                                                 |
-| Discord library, TS                    | discord.js.                                                                                                                                                                                                                                                    |
-| HTTP server, control plane and SDK     | Fastify. Small, typed, fast enough.                                                                                                                                                                                                                            |
-| Database access, control plane and SDK | `postgres` (porsager) with hand-written SQL. No ORM. Bots may choose their own query layer on top of the SDK's connection.                                                                                                                                     |
-| Protocol and config types, TS          | `openapi-typescript` generates wire types from the OpenAPI files into `sdks/typescript/src/generated/`; `platform-sdk generate-config` generates each bot's config type from its manifest. Both committed, both drift-checked by `pnpm generate:check` (D-35). |
-| Schema validation                      | Ajv with 2020-12 support, in the control plane and the TS SDK. Python SDK will use `jsonschema`.                                                                                                                                                               |
-| Task runner                            | pnpm scripts at the root: `check`, `lint`, `format`, `typecheck`, `test`, `build`, `contract-test`, `new-bot`.                                                                                                                                                 |
-| Infrastructure                         | Terraform with pinned provider versions and a committed lock file, `tflint` with the GCP ruleset.                                                                                                                                                              |
-| Commits                                | Conventional commits. Scope is the package: `feat(sdk-ts): ...`, `fix(control-plane): ...`, `feat(bot/hello): ...`.                                                                                                                                            |
+| Concern                                | Choice                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Package manager, TS                    | pnpm workspaces. Workspace packages: `platform/*`, `sdks/typescript`, `bots/*` with a TS manifest, `templates/bot-typescript`, `tools/*`.                                                                                                                                                                                              |
+| TypeScript                             | Strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, ESM only, Node 26 (`.node-version`), engines `>=24`. TypeScript pinned to 6.0.x until typescript-eslint supports 7.                                                                                                                                             |
+| Lint and format, TS                    | ESLint 10 flat config, typescript-eslint `strictTypeChecked` + `stylisticTypeChecked`, Prettier. `--max-warnings 0`.                                                                                                                                                                                                                   |
+| Tests, TS                              | Vitest.                                                                                                                                                                                                                                                                                                                                |
+| Python, stage 2                        | uv, ruff, mypy strict, pytest.                                                                                                                                                                                                                                                                                                         |
+| Discord library, TS                    | discord.js.                                                                                                                                                                                                                                                                                                                            |
+| HTTP server, control plane and SDK     | Fastify. Small, typed, fast enough.                                                                                                                                                                                                                                                                                                    |
+| Database access, control plane and SDK | `postgres` (porsager) with hand-written SQL. No ORM. Bots may choose their own query layer on top of the SDK's connection.                                                                                                                                                                                                             |
+| Protocol and config types, TS          | `openapi-typescript` generates wire types from `bot.openapi.yaml` into `sdks/typescript/src/generated/`; `platform-sdk generate-config` generates each bot's config type from its manifest. Both committed, both drift-checked by `pnpm generate:check` (D-35, clarified by D-47: `control-plane.openapi.yaml` is not generated from). |
+| Schema validation                      | Ajv with 2020-12 support, in the control plane and the TS SDK. Python SDK will use `jsonschema`.                                                                                                                                                                                                                                       |
+| Task runner                            | pnpm scripts at the root: `check`, `lint`, `format`, `typecheck`, `test`, `build`, `contract-test`, `new-bot`.                                                                                                                                                                                                                         |
+| Infrastructure                         | Terraform with pinned provider versions and a committed lock file, `tflint` with the GCP ruleset.                                                                                                                                                                                                                                      |
+| Commits                                | Conventional commits. Scope is the package: `feat(sdk-ts): ...`, `fix(control-plane): ...`, `feat(bot/hello): ...`.                                                                                                                                                                                                                    |
 
 ## CI and deploy
 
-`ci.yml` on every push and pull request:
+`ci.yml` on every push and pull request runs these jobs:
 
-1. `check`: install, lint, format check, typecheck, unit test for all workspace packages.
-2. `images`: build every image under `bots/` and `platform/`, run `contract-tests` against every bot image with a throwaway Postgres service container, run the dashboard schema snapshot test over every bot manifest.
-3. On `main` only, after both are green: `publish` pushes the images to GitHub Container Registry and `deploy` runs `deploy.sh` on the VM over IAP SSH, with smoke test and automatic rollback. See [13-deploy-pipeline.md](13-deploy-pipeline.md).
+1. `check`: install, lint, format check, build, typecheck, then `pnpm test` for every workspace package. The dashboard schema snapshot test over every bot manifest runs here.
+2. `images`: builds every image under `bots/` and `platform/`, runs `contract-tests` against each bot image with a throwaway Postgres service container, and generates a bot from the template (`pnpm new-bot`) and contract-tests it the same way.
+3. `e2e`: `deploy/test/e2e.sh`, the Compose flow from source with Docker and Postgres.
+4. `browser`: builds the dashboard and runs its Playwright flow against the dev stack.
+5. `release-test`: the release archives are loaded and the VM deploy script is run against a disposable Compose project. See [13-deploy-pipeline.md](13-deploy-pipeline.md).
 
-`infra.yml` on changes under `infra/main`: `terraform fmt -check`, `validate`, `tflint`, `plan` on pull requests; `apply` on `main` behind the `production` environment approval; `verify` after apply. See [12-infrastructure.md](12-infrastructure.md).
+On `main` only, after all five are green: `publish` pushes the images to GitHub Container Registry and `deploy` runs `deploy.sh` on the VM over IAP SSH, with smoke test and automatic rollback.
+
+`infra.yml` on changes under `infra/` (both modules): `terraform fmt -check`, `validate`, `tflint`, `plan` on pull requests against `infra/main`; `apply` on `main` behind the `production` environment approval; `verify` after apply. See [12-infrastructure.md](12-infrastructure.md).
 
 A failure anywhere blocks merge to `main`. GitHub authenticates to GCP through Workload Identity Federation; there are no cloud keys in repository secrets. All third-party actions pinned to full commit SHAs with a version comment, kept current by Dependabot, as in the previous repository.
 

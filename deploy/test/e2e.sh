@@ -15,7 +15,7 @@ ENV_DIR="$(pwd)/env"
 ADMIN_ID=100000000000000001
 API=http://127.0.0.1:8080
 WEB=http://127.0.0.1:8088
-PASS="e2e-postgres-password-$(date +%s)"
+PASS="$(openssl rand -hex 24)"
 
 cleanup() {
   echo "--- control-plane logs (tail)"
@@ -52,7 +52,7 @@ cat > "$ENV_DIR/platform.env" <<ENV
 PLATFORM_DB_URL=${DB_URL}
 PUBLIC_URL=http://127.0.0.1:8088
 PLATFORM_ADMIN_DISCORD_IDS=${ADMIN_ID}
-SESSION_SECRET=e2e-session-secret-0123456789abcdef
+SESSION_SECRET=$(openssl rand -hex 32)
 LOG_LEVEL=debug
 ENV
 # hello.env must exist before compose can create the container; provision fills it in.

@@ -10,7 +10,7 @@ What the pipeline copies to `/opt/platform` on the VM and what runs there. See `
 | `postgres/init/`        | Runs once on an empty volume: creates the `platform_cp` role.                                                                                                                                                           |
 | `env.example/`          | Every env file with every variable name and no values. Copy to `env/` on the VM.                                                                                                                                        |
 | `deploy.sh`, `smoke.py` | Install a release, verify the control plane, configured bots and HTTPS, and restore the previous bundle on failure.                                                                                                     |
-| `test/release.sh`       | Runs the production scripts against disposable images in a local registry and verifies alerts and rollback.                                                                                                             |
+| `test/release.sh`       | Runs the production scripts against disposable images in a local registry and verifies alerts and rollback. Needs the `TEST_*` Discord settings exported; see `docs/13-deploy-pipeline.md`.                             |
 | `test/e2e.sh`           | Brings the stack up with Docker, provisions `hello` and `platform-bot`, and drives the API: config push, restart, logs, stop, the platform bot's dashboard address. Checks the dashboard through Caddy.                 |
 
 Local run from source, with Docker:

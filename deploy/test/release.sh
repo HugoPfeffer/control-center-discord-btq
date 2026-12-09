@@ -16,6 +16,11 @@ bad=$(printf '%040x' 3)
 missing=$(printf '%040x' 4)
 registry=''
 listener=''
+# Discord fixture identities come from the environment (GitHub TEST_* secrets and
+# variables in CI), never from this file. hello's token must be the SDK's offline sentinel.
+for key in TEST_DISCORD_TOKEN TEST_DISCORD_APPLICATION_ID TEST_HELLO_DISCORD_TOKEN TEST_HELLO_DISCORD_APPLICATION_ID; do
+  [[ -n "${!key:-}" ]] || { echo "release.sh: $key is not set" >&2; exit 1; }
+done
 
 cleanup() {
   if [[ -n "$listener" ]]; then kill "$listener" 2>/dev/null || true; fi
@@ -95,7 +100,8 @@ assert_live "$first"
 # Use the real GitHub payload format to supply hello's identity. The other
 # identity is kept out of the stack until the separate platform-bot test below.
 mkdir "$work/identities"
-DISCORD_TOKEN=platform-fixture DISCORD_APPLICATION_ID=123 HELLO_DISCORD_TOKEN=contract-test HELLO_DISCORD_APPLICATION_ID=456 \
+DISCORD_TOKEN=$TEST_DISCORD_TOKEN DISCORD_APPLICATION_ID=$TEST_DISCORD_APPLICATION_ID \
+  HELLO_DISCORD_TOKEN=$TEST_HELLO_DISCORD_TOKEN HELLO_DISCORD_APPLICATION_ID=$TEST_HELLO_DISCORD_APPLICATION_ID \
   python3 "$deploy/discord_env.py" send | python3 "$deploy/discord_env.py" install "$work/identities"
 mv "$work/identities/hello.env" "$PLATFORM_ROOT/env/hello.env"
 # The prior release did not run hello. Rollback must fetch its uncached image.
@@ -116,7 +122,7 @@ assert_live "$first"
 [[ ! -e "$PLATFORM_ROOT/.deploying" && ! -e "$PLATFORM_ROOT/.previous-tag" ]]
 docker image inspect "$prefix/hello:$first" >/dev/null
 grep -q '^PLATFORM_BOT_TOKEN=.' "$PLATFORM_ROOT/env/hello.env"
-grep -Fxq 'DISCORD_APPLICATION_ID=456' "$PLATFORM_ROOT/env/hello.env"
+grep -Fxq "DISCORD_APPLICATION_ID=$TEST_HELLO_DISCORD_APPLICATION_ID" "$PLATFORM_ROOT/env/hello.env"
 grep -Fq "rolled back to $first" "$work/alerts"
 grep -Fq "Caddy: status=degraded" "$work/alerts"
 
@@ -133,7 +139,7 @@ grep -Fq "failed during image pull" "$work/alerts"
 
 # Exercise the same SSH stdin payload as main, using the SDK's offline sentinel.
 # Provisioning should succeed and the live gateway check should reject it.
-DISCORD_TOKEN=contract-test DISCORD_APPLICATION_ID=123 python3 "$deploy/discord_env.py" send > "$work/settings"
+DISCORD_TOKEN=contract-test DISCORD_APPLICATION_ID=$TEST_DISCORD_APPLICATION_ID python3 "$deploy/discord_env.py" send > "$work/settings"
 if DISCORD_SETTINGS_STDIN=1 SMOKE_TIMEOUT_SECONDS=40 run_release "$good" < "$work/settings" > "$work/managed-log" 2>&1; then
   echo "expected the offline bot to fail the managed gateway check" >&2; exit 1
 fi

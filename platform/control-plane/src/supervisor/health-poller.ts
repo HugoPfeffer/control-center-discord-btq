@@ -62,7 +62,8 @@ export class HealthPoller {
         status = health.status;
         configVersion = health.configVersion;
         payload = health;
-        if (rt.row.manifest === null) await this.o.supervisor.fetchManifest(rt.row);
+        // The bot answered, so a manifest the refresh could not read yet is readable now.
+        await this.o.supervisor.syncManifest(rt.row);
       } catch (err) {
         status = 'unreachable';
         payload = { error: err instanceof Error ? err.message : String(err) };

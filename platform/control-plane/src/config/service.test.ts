@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GLOBAL_GUILD } from '../db/types.js';
-import { GUILD, harness } from '../test-helpers.js';
+import { GUILD, harness, helloManifest } from '../test-helpers.js';
 import { ConfigError } from './service.js';
 
 describe('ConfigService', () => {
@@ -75,6 +75,32 @@ describe('ConfigService', () => {
     });
     await expect(h.config.view('nope')).rejects.toBeInstanceOf(ConfigError);
     await expect(h.config.restore('hello', 99, 'u')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('leaves out of the payload what the current manifest no longer declares', async () => {
+    const h = await harness();
+    await h.config.putGlobal('hello', { mode: 'loud', greeting: 'Hi' }, 'u');
+    await h.config.putGuild('hello', GUILD, { greeting: 'Oi' }, 'u');
+    await h.config.settled('hello');
+
+    // A later release drops `mode` and makes `greeting` global-only.
+    const manifest = helloManifest();
+    manifest['configSchema'] = {
+      type: 'object',
+      additionalProperties: false,
+      properties: { greeting: { 'x-scope': 'global', type: 'string', default: 'Hello' } },
+    };
+    await h.store.updateBot('hello', { manifest });
+
+    expect(await h.config.effectivePayload('hello')).toEqual({
+      version: 2,
+      global: { greeting: 'Hi' },
+      guilds: { [GUILD]: {} },
+    });
+    // The dashboard edits what the payload shows, so the next save is valid again.
+    const view = await h.config.view('hello');
+    expect(view.global).toEqual({ greeting: 'Hi' });
+    expect(await h.config.putGlobal('hello', view.global, 'u')).toBe(3);
   });
 
   it('refuses writes until the manifest has been seen', async () => {

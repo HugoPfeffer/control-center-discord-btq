@@ -1,5 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
-import { harness } from '../test-helpers.js';
+import { harness, helloManifest, type Harness } from '../test-helpers.js';
+import { HealthPoller } from './health-poller.js';
+
+/** The manifest of a later release of the fixture bot: a new version and a new config field. */
+function nextManifest(): Record<string, unknown> {
+  const manifest = helloManifest();
+  const schema = manifest['configSchema'] as { properties: Record<string, unknown> };
+  schema.properties['farewell'] = { 'x-scope': 'guild', type: 'string', default: 'Bye' };
+  return { ...manifest, version: '0.2.0' };
+}
+
+const manifestReads = (h: Harness) =>
+  h.bot.requests.filter((request) => request === 'GET /v1/manifest').length;
+
+/** What `docker compose up -d` does on a deploy: a new container from a new image. */
+function redeploy(h: Harness): void {
+  const old = h.docker.containers.get('ctr-hello');
+  if (!old) throw new Error('fixture container missing');
+  h.docker.containers.delete(old.id);
+  h.docker.containers.set('ctr-hello-next', {
+    ...old,
+    id: 'ctr-hello-next',
+    image: 'ghcr.io/x/hello:next',
+    startedAt: new Date(),
+  });
+}
 
 describe('Supervisor', () => {
   it('discovers labelled containers, marks provisioned bots running and fetches the manifest', async () => {
@@ -9,6 +34,106 @@ describe('Supervisor', () => {
     expect(rt?.row?.state).toBe('running');
     expect((await h.store.getBot('hello'))?.manifest).not.toBeNull();
     expect((await h.store.getBot('hello'))?.name).toBe('Hello');
+  });
+
+  it('reads the manifest once per container start, not on every refresh', async () => {
+    const h = await harness();
+    expect(manifestReads(h)).toBe(1);
+    await h.supervisor.refresh();
+    await h.supervisor.refresh();
+    expect(manifestReads(h)).toBe(1);
+  });
+
+  it('re-reads the manifest when a deploy replaces the container', async () => {
+    const h = await harness();
+    h.bot.manifest = nextManifest();
+    // The old container is still the one running: its manifest cannot have changed.
+    await h.supervisor.refresh();
+    expect((await h.store.getBot('hello'))?.version).toBe('0.1.0');
+
+    redeploy(h);
+    await h.supervisor.refresh();
+    expect((await h.store.getBot('hello'))?.version).toBe('0.2.0');
+    expect(h.supervisor.get('hello')?.row?.version).toBe('0.2.0');
+    // The dashboard's form and the control plane's validation follow the new schema.
+    const view = await h.config.view('hello');
+    expect(view.schema).toMatchObject({ properties: { farewell: { default: 'Bye' } } });
+    expect(view.global).toMatchObject({ farewell: 'Bye' });
+    expect(await h.config.putGlobal('hello', { farewell: 'Tchau' }, 'test')).toBe(1);
+  });
+
+  it('re-reads the manifest when the same container restarts', async () => {
+    const h = await harness();
+    h.bot.manifest = nextManifest();
+    h.docker.emit({
+      action: 'start',
+      containerId: 'ctr-hello',
+      time: new Date(Date.now() + 60_000),
+    });
+    await h.supervisor.refresh();
+    expect((await h.store.getBot('hello'))?.version).toBe('0.2.0');
+  });
+
+  it('keeps the stored manifest when the new one cannot be read yet, and the health poll catches up', async () => {
+    const h = await harness();
+    h.bot.manifest = nextManifest();
+    redeploy(h);
+    // The new container is up but its protocol server is not listening yet.
+    h.bot.reachable = false;
+    await h.supervisor.refresh();
+    expect((await h.store.getBot('hello'))?.version).toBe('0.1.0');
+
+    h.bot.reachable = true;
+    const poller = new HealthPoller({
+      store: h.store,
+      supervisor: h.supervisor,
+      alerter: h.alerter,
+      logger: (await import('../logger.js')).memoryLogger().logger,
+    });
+    await poller.tick();
+    expect((await h.store.getBot('hello'))?.version).toBe('0.2.0');
+    const reads = manifestReads(h);
+    await poller.tick();
+    expect(manifestReads(h)).toBe(reads);
+  });
+
+  it("asks a container serving another bot's manifest once, not on every refresh", async () => {
+    const h = await harness();
+    h.bot.manifest = { ...nextManifest(), id: 'impostor' };
+    redeploy(h);
+    await h.supervisor.refresh();
+    const reads = manifestReads(h);
+    await h.supervisor.refresh();
+    await h.supervisor.refresh();
+    expect(manifestReads(h)).toBe(reads);
+    expect((await h.store.getBot('hello'))?.version).toBe('0.1.0');
+    expect(
+      h.logs.filter((line) => line['msg'] === 'manifest id does not match container label'),
+    ).toHaveLength(1);
+  });
+
+  it('shows the new manifest on a row that was listed before the health poll stored it', async () => {
+    const h = await harness();
+    h.bot.manifest = nextManifest();
+    redeploy(h);
+    // The refresh reads its rows, and only then the poll's write lands.
+    const listBots = h.store.listBots.bind(h.store);
+    const poller = new HealthPoller({
+      store: h.store,
+      supervisor: h.supervisor,
+      alerter: h.alerter,
+      logger: (await import('../logger.js')).memoryLogger().logger,
+    });
+    h.bot.reachable = false;
+    await h.supervisor.refresh();
+    h.bot.reachable = true;
+    vi.spyOn(h.store, 'listBots').mockImplementationOnce(async () => {
+      const rows = await listBots();
+      await poller.tick();
+      return rows;
+    });
+    await h.supervisor.refresh();
+    expect(h.supervisor.get('hello')?.row?.version).toBe('0.2.0');
   });
 
   it('reports unprovisioned containers and unknown rows', async () => {

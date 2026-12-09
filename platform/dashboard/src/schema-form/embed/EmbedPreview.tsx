@@ -2,6 +2,7 @@ import type * as React from 'react';
 import { useContext, useState } from 'react';
 import { EmbedDocumentContext } from './EmbedDocumentContext';
 import { embedTextLength, fillPlaceholders, safeUrl } from './discordJson';
+import { resolvePreviewValues } from './previewSamples';
 import { renderMarkdown } from './markdown';
 import { labelFor } from '../model';
 import type { PropertySchema } from '../types';
@@ -87,7 +88,8 @@ export function EmbedPreview(props: EmbedPreviewProps): React.JSX.Element {
   const { idBase, schema, embed, now, disabled } = props;
   const documentValues = useContext(EmbedDocumentContext);
   const xui = schema['x-ui'];
-  const values: Readonly<Record<string, string>> = xui?.previewValues ?? {};
+  // The samples as they read now: conditional ones by their boolean, {field} from the document.
+  const values = resolvePreviewValues(xui?.previewValues ?? {}, documentValues);
   const messages = xui?.previewMessages ?? [];
   const sampleKeys = Object.keys(values);
   const [choice, setChoice] = useState<string>(messages[0] ?? '');
@@ -141,6 +143,7 @@ export function EmbedPreview(props: EmbedPreviewProps): React.JSX.Element {
           <label htmlFor={selectId}>Message above the embed</label>
           <select
             id={selectId}
+            className="control"
             disabled={disabled}
             value={choice}
             onChange={(event) => {

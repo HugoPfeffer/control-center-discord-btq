@@ -12,7 +12,7 @@ import type { DiscordOAuth } from '../auth/oauth.js';
 import { SESSION_COOKIE, type Sessions } from '../auth/sessions.js';
 import { ConfigError, type ConfigService } from '../config/service.js';
 import type { DockerClient } from '../docker/client.js';
-import type { SessionRow, Store } from '../db/types.js';
+import type { HealthStatus, SessionRow, Store } from '../db/types.js';
 import type { ControlPlaneEnv } from '../env.js';
 import type { Logger } from '../logger.js';
 import { SupervisorError, type Supervisor } from '../supervisor/supervisor.js';
@@ -29,6 +29,8 @@ export interface AppDeps {
   oauth: DiscordOAuth | null;
   logger: Logger;
   startedAt?: Date;
+  /** The clock for time-windowed answers. Tests pass a fixed one. */
+  now?: () => Date;
 }
 
 declare module 'fastify' {
@@ -39,6 +41,16 @@ declare module 'fastify' {
 
 const STATE_COOKIE = 'platform_oauth';
 const BOT_ID = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+const BUCKET_MINUTES = [5, 15, 30, 60] as const;
+
+/** Parses an integer query parameter. Absent means the default; anything else must be in range. */
+function intQuery(raw: string | undefined, fallback: number, min: number, max: number): number {
+  if (raw === undefined) return fallback;
+  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(n) || n < min || n > max)
+    throw new ConfigError(400, `expected an integer from ${String(min)} to ${String(max)}`);
+  return n;
+}
 
 function digest(s: string): Buffer {
   return createHash('sha256').update(s).digest();
@@ -53,6 +65,7 @@ function isLocalOrPrivate(ip: string): boolean {
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { env, store, supervisor, config, alerter, sessions, logger } = deps;
   const startedAt = deps.startedAt ?? new Date();
+  const now = deps.now ?? ((): Date => new Date());
   const secure = env.publicUrl.startsWith('https://');
   const app = Fastify({ logger: false, trustProxy: true, forceCloseConnections: 'idle' });
   void app.register(cookie);
@@ -331,6 +344,21 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           return { version };
         },
       );
+      api.post<{ Params: { id: string } }>('/bots/:id/config/push', async (request, reply) => {
+        const id = requireBot(request.params.id);
+        const rt = supervisor.get(id);
+        if (!rt?.row) throw new ConfigError(409, `bot "${id}" is not provisioned`);
+        const version = await config.latestVersion(id);
+        if (version === 0)
+          throw new ConfigError(409, 'nothing stored yet; save a configuration first');
+        // The Discord user id, as config.saved and bot.stop record it.
+        await store.insertEvent(id, 'config.resent', { version, changedBy: actor(request) });
+        // The push runs in the background; its outcome is recorded as config.applied or config.failed.
+        config.push(id).catch((err: unknown) => {
+          logger.error('config push failed to start', { botId: id, err });
+        });
+        return reply.code(202).send({ version });
+      });
       api.get<{ Params: { id: string } }>('/bots/:id/config/revisions', async (request) => {
         const id = requireBot(request.params.id);
         const rows = await config.revisions(id);
@@ -401,6 +429,42 @@ export function buildApp(deps: AppDeps): FastifyInstance {
             clearInterval(keepalive);
             raw.end();
           }
+        },
+      );
+
+      api.get<{ Querystring: { hours?: string; bucketMinutes?: string } }>(
+        '/health/summary',
+        async (request) => {
+          const hours = intQuery(request.query.hours, 24, 1, 168);
+          const bucketMinutes = intQuery(request.query.bucketMinutes, 15, 5, 60);
+          if (!(BUCKET_MINUTES as readonly number[]).includes(bucketMinutes))
+            throw new ConfigError(400, 'bucketMinutes must be one of 5, 15, 30, 60');
+          const until = now();
+          const from = new Date(until.getTime() - hours * 3_600_000);
+          const count = (hours * 60) / bucketMinutes;
+          const empty = (): (HealthStatus | null)[] => Array.from({ length: count }, () => null);
+          const byBot = new Map<string, (HealthStatus | null)[]>();
+          // An unprovisioned bot has no samples by definition, so only provisioned ids are queried.
+          const provisioned = supervisor.list().flatMap((rt) => (rt.row ? [rt.id] : []));
+          for (const w of await store.worstHealthByBucket(
+            provisioned,
+            from,
+            until,
+            bucketMinutes,
+          )) {
+            const buckets = byBot.get(w.botId) ?? empty();
+            if (w.bucket >= 0 && w.bucket < count) buckets[w.bucket] = w.status;
+            byBot.set(w.botId, buckets);
+          }
+          return {
+            from: from.toISOString(),
+            bucketMinutes,
+            // Same order as GET /bots. An unprovisioned bot has no samples by definition.
+            bots: supervisor.list().map((rt) => ({
+              id: rt.id,
+              buckets: rt.row ? (byBot.get(rt.id) ?? empty()) : empty(),
+            })),
+          };
         },
       );
 

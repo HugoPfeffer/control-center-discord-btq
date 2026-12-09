@@ -17,3 +17,6 @@ export type Revision =
   paths['/api/v1/bots/{id}/config/revisions']['get']['responses'][200]['content']['application/json']['revisions'][number];
 export type PlatformStatus =
   paths['/api/v1/platform/status']['get']['responses'][200]['content']['application/json'];
+export type HealthSummary =
+  paths['/api/v1/health/summary']['get']['responses'][200]['content']['application/json'];
+export type HealthBucket = HealthSummary['bots'][number]['buckets'][number];

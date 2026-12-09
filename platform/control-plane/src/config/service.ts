@@ -61,6 +61,7 @@ export class ConfigService {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly retryDelays: number[];
   private readonly pushing = new Map<string, Promise<void>>();
+  private readonly queued = new Map<string, Promise<void>>();
 
   constructor(private readonly o: ConfigServiceOptions) {
     this.sleep =
@@ -195,23 +196,36 @@ export class ConfigService {
     return next;
   }
 
+  /** Resolves once no push is in flight or queued for the bot. For tests and shutdown. */
+  settled(botId: string): Promise<void> {
+    return this.queued.get(botId) ?? this.pushing.get(botId) ?? Promise.resolve();
+  }
+
   /**
    * Pushes the current effective payload to the bot, retrying on unreachable.
    * Concurrent calls for one bot coalesce into the in-flight push plus one more.
    */
-  /** Resolves once no push is in flight for the bot. For tests and shutdown. */
-  settled(botId: string): Promise<void> {
-    return this.pushing.get(botId) ?? Promise.resolve();
-  }
-
   push(botId: string): Promise<void> {
     const inflight = this.pushing.get(botId);
-    if (inflight) return inflight.then(() => this.push(botId));
-    const run = this.doPush(botId).finally(() => {
-      this.pushing.delete(botId);
-    });
-    this.pushing.set(botId, run);
-    return run;
+    if (!inflight) {
+      const run = this.doPush(botId).finally(() => {
+        this.pushing.delete(botId);
+      });
+      this.pushing.set(botId, run);
+      return run;
+    }
+    // One follow-up push is enough for any number of callers: it reads the latest payload when it starts.
+    const queued = this.queued.get(botId);
+    if (queued) return queued;
+    // The follow-up runs whether the in-flight push resolved or rejected, so the queued entry always clears.
+    const next = inflight
+      .catch(() => undefined)
+      .then(() => {
+        this.queued.delete(botId);
+        return this.push(botId);
+      });
+    this.queued.set(botId, next);
+    return next;
   }
 
   private async doPush(botId: string): Promise<void> {
@@ -226,10 +240,17 @@ export class ConfigService {
       return;
     }
     if (!client) {
+      // The outcome is an event like any other push, so a dashboard waiting for it is not left hanging.
+      // No alert: a stopped bot is an operator choice, not an outage to page about.
+      const error = 'bot container not running';
       await this.o.store.setDelivery(botId, {
         pushedVersion: payload.version,
         lastPushAt: new Date(),
-        lastError: 'bot container not running',
+        lastError: error,
+      });
+      await this.o.store.insertEvent(botId, 'config.failed', {
+        version: payload.version,
+        error,
       });
       return;
     }

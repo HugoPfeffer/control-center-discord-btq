@@ -1,10 +1,15 @@
 import type * as React from 'react';
 import { useCallback, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ApiError, getBot, getConfig, getGuilds, listRevisions } from '../api/client';
+import { ApiError, getBot, getConfig, getGuilds, listRevisions, resendConfig } from '../api/client';
 import type { ConfigView } from '../api/types';
+import { useAnnounce } from '../components/Announcer';
+import { BotHeader } from '../components/BotHeader';
+import { Card } from '../components/Card';
 import { ErrorNote } from '../components/ErrorNote';
+import { PageHeader } from '../components/PageHeader';
 import { Spinner } from '../components/Spinner';
+import { useAsyncAction } from '../hooks/useAsyncAction';
 import { usePolling } from '../hooks/usePolling';
 import type { ConfigSchema } from '../schema-form/types';
 import { ConfigGlobalTab } from './ConfigGlobalTab';
@@ -14,6 +19,7 @@ import { ConfigHistoryTab } from './ConfigHistoryTab';
 const GLOBAL_TAB = 'global';
 const HISTORY_TAB = 'history';
 const GUILD_PREFIX = 'guild:';
+const GLOBAL_SCOPE = '*';
 const SNOWFLAKE = /^[0-9]{15,22}$/;
 
 /** The one place the API's opaque schema object meets the form's schema type. */
@@ -65,7 +71,7 @@ interface ConfigPageInnerProps {
 }
 
 function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element {
-  const encodedId = encodeURIComponent(id);
+  const announce = useAnnounce();
   const tabIdBase = useId();
   const tabButtons = useRef(new Map<string, HTMLButtonElement>());
   const configPoll = usePolling(() => getConfig(id), 10_000, [id]);
@@ -78,47 +84,78 @@ function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element
   const [guildError, setGuildError] = useState<string | null>(null);
   const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
   const guildInputId = useId();
+
+  const config = configPoll.data;
+  const error = configPoll.error;
+  const bot = botPoll.data;
+  const botName = bot?.name ?? id;
+
   const setTabDirty = useCallback((key: string, dirty: boolean): void => {
     setDirtyTabs((previous) =>
       previous[key] === dirty ? previous : { ...previous, [key]: dirty },
     );
   }, []);
 
-  const config = configPoll.data;
-  const error = configPoll.error;
+  const refreshAll = (): void => {
+    void configPoll.refresh();
+    void revisionsPoll.refresh();
+    void botPoll.refresh();
+  };
+
+  const resend = useAsyncAction(async (): Promise<void> => {
+    const version = await resendConfig(id);
+    refreshAll();
+    announce(`Sent v${String(version)} to ${botName} again.`);
+  });
+
+  const pageHeader = (
+    <PageHeader
+      title={botName}
+      crumb={
+        <>
+          <Link to="/">Overview</Link> / {botName}
+        </>
+      }
+    />
+  );
 
   if (config === undefined && error instanceof ApiError && error.status === 404) {
     return (
       <div className="page">
-        <p>
-          <Link to="/">Back to bots</Link>
-        </p>
-        <h1>Unknown bot</h1>
-        <p>
-          No bot has the id <span className="mono">{id}</span>.
-        </p>
+        {bot === undefined ? (
+          <>
+            <PageHeader title="Unknown bot" />
+            <p>
+              <Link to="/">Back to bots</Link>
+            </p>
+            <p>
+              No bot has the id <span className="mono">{id}</span>.
+            </p>
+          </>
+        ) : (
+          <>
+            <PageHeader title={bot.name} />
+            <p>
+              <Link to="/">Back to bots</Link>
+            </p>
+            <p>
+              {bot.name} is not provisioned, so it has no configuration yet. Provision it first,
+              then configure it here.
+            </p>
+          </>
+        )}
       </div>
     );
   }
 
-  const botName = botPoll.data?.name ?? id;
-  const header = (
-    <div className="page-header">
-      <div>
-        <h1>{`Configuration: ${botName}`}</h1>
-        <div className="row">
-          <Link to={`/bots/${encodedId}`}>Back to bot</Link>
-          <Link to={`/bots/${encodedId}/logs`}>Logs</Link>
-        </div>
-      </div>
-    </div>
-  );
+  const botHeader = bot === undefined ? null : <BotHeader bot={bot} onChanged={refreshAll} />;
 
   if (config === undefined) {
     const manifestMissing = error instanceof ApiError && error.status === 409;
     return (
       <div className="page">
-        {header}
+        {pageHeader}
+        {botHeader}
         {manifestMissing ? (
           <p className="notice notice-warn" role="status">
             This bot&apos;s manifest has not been seen yet. Start the bot once so the control plane
@@ -135,7 +172,7 @@ function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element
   const guilds = guildsPoll.data?.guilds ?? [];
   const guildName = (guildId: string): string =>
     guilds.find((guild) => guild.id === guildId)?.name ?? guildId;
-  const overridesSupported = botPoll.data?.capabilities['guildOverrides'] === true;
+  const overridesSupported = bot?.capabilities['guildOverrides'] === true;
   const liveAndStored = unique([...guilds.map((guild) => guild.id), ...Object.keys(config.guilds)]);
   const guildIds = overridesSupported ? unique([...liveAndStored, ...added]) : [];
   const showAddForm = overridesSupported && liveAndStored.length === 0;
@@ -149,6 +186,14 @@ function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element
   const tabDomId = (key: string): string => `${tabIdBase}-tab-${domKey(key)}`;
   const panelDomId = (key: string): string => `${tabIdBase}-panel-${domKey(key)}`;
 
+  // Scopes with unsaved edits, named the way revisions name them: '*' for the global document.
+  const dirtyScopes = new Set<string>();
+  for (const [key, dirty] of Object.entries(dirtyTabs)) {
+    if (!dirty) continue;
+    if (key === GLOBAL_TAB) dirtyScopes.add(GLOBAL_SCOPE);
+    else if (key.startsWith(GUILD_PREFIX)) dirtyScopes.add(key.slice(GUILD_PREFIX.length));
+  }
+
   const onTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number): void => {
     const nextIndex = nextTabIndex(event.key, index, tabs.length);
     if (nextIndex === null) return;
@@ -157,11 +202,6 @@ function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element
     event.preventDefault();
     setSelected(target.key);
     tabButtons.current.get(target.key)?.focus();
-  };
-
-  const refreshConfig = (): void => {
-    void configPoll.refresh();
-    void revisionsPoll.refresh();
   };
 
   const addGuild = (event: React.SyntheticEvent<HTMLFormElement>): void => {
@@ -177,120 +217,141 @@ function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element
     setGuildError(null);
   };
 
+  const failedPush = config.delivery.stale && config.delivery.lastError !== null;
+
   return (
     <div className="page">
-      {header}
-      <p className="muted">{statusLine(config)}</p>
-      {config.delivery.stale && config.delivery.lastError !== null ? (
-        <div className="notice notice-warn" role="status">
-          <p>The bot has not applied the stored configuration.</p>
-          <p>{config.delivery.lastError}</p>
-        </div>
-      ) : null}
-      <ErrorNote error={error} />
-      <div className="tabs" role="tablist" aria-label="Configuration sections">
-        {tabs.map((tab, index) => (
-          <button
-            key={tab.key}
-            ref={(element) => {
-              if (element === null) tabButtons.current.delete(tab.key);
-              else tabButtons.current.set(tab.key, element);
-            }}
-            id={tabDomId(tab.key)}
-            type="button"
-            role="tab"
-            aria-selected={tab.key === active}
-            aria-controls={panelDomId(tab.key)}
-            tabIndex={tab.key === active ? 0 : -1}
-            className={tab.key === active ? 'tab tab-active' : 'tab'}
-            onClick={() => {
-              setSelected(tab.key);
-            }}
-            onKeyDown={(event) => {
-              onTabKeyDown(event, index);
-            }}
-          >
-            {dirtyTabs[tab.key] === true ? `${tab.label} (unsaved)` : tab.label}
-          </button>
-        ))}
-      </div>
-      {showAddForm ? (
-        <form className="row" onSubmit={addGuild} noValidate>
-          <label htmlFor={guildInputId}>Add server by id</label>
-          <input
-            id={guildInputId}
-            type="text"
-            inputMode="numeric"
-            value={guildInput}
-            onChange={(event) => {
-              setGuildInput(event.target.value);
-            }}
-          />
-          <button type="submit" className="btn btn-small">
-            Add
-          </button>
-          {guildError === null ? null : (
-            <span className="field-error" role="alert">
-              {guildError}
-            </span>
-          )}
-        </form>
-      ) : null}
-      <div>
-        <div
-          id={panelDomId(GLOBAL_TAB)}
-          role="tabpanel"
-          hidden={active !== GLOBAL_TAB}
-          aria-label="Global"
-        >
-          <ConfigGlobalTab
-            botId={id}
-            config={config}
-            schema={schema}
-            onChanged={refreshConfig}
-            onDirtyChange={(dirty) => {
-              setTabDirty(GLOBAL_TAB, dirty);
-            }}
-          />
-        </div>
-        {guildIds.map((guildId) => {
-          const tabKey = `${GUILD_PREFIX}${guildId}`;
-          return (
-            <div
-              key={tabKey}
-              id={panelDomId(tabKey)}
-              role="tabpanel"
-              hidden={active !== tabKey}
-              aria-label={guildName(guildId)}
+      {pageHeader}
+      {botHeader}
+      <Card title="Configuration" sub={statusLine(config)}>
+        {failedPush ? (
+          <div className="notice notice-warn" role="status">
+            <p>{`The bot did not apply v${String(config.version)}: ${String(config.delivery.lastError)}`}</p>
+            <button
+              type="button"
+              className="btn btn-small"
+              disabled={resend.pending}
+              onClick={() => {
+                void resend.run();
+              }}
             >
-              <ConfigGuildTab
-                botId={id}
-                guildId={guildId}
-                config={config}
-                schema={schema}
-                onChanged={refreshConfig}
-                onDirtyChange={(dirty) => {
-                  setTabDirty(tabKey, dirty);
+              Send again
+            </button>
+            <ErrorNote error={resend.error} />
+          </div>
+        ) : null}
+        <ErrorNote error={error} />
+        <div className="row">
+          <span className="muted small">Editing</span>
+          <div className="scope-tabs" role="tablist" aria-label="Configuration scope">
+            {tabs.map((tab, index) => (
+              <button
+                key={tab.key}
+                ref={(element) => {
+                  if (element === null) tabButtons.current.delete(tab.key);
+                  else tabButtons.current.set(tab.key, element);
                 }}
-              />
-            </div>
-          );
-        })}
-        <div
-          id={panelDomId(HISTORY_TAB)}
-          role="tabpanel"
-          hidden={active !== HISTORY_TAB}
-          aria-label="History"
-        >
-          <ConfigHistoryTab
-            botId={id}
-            revisions={revisionsPoll.data}
-            error={revisionsPoll.error}
-            guildName={guildName}
-            onRestored={refreshConfig}
-          />
+                id={tabDomId(tab.key)}
+                type="button"
+                role="tab"
+                aria-selected={tab.key === active}
+                aria-controls={panelDomId(tab.key)}
+                tabIndex={tab.key === active ? 0 : -1}
+                className={tab.key === active ? 'tab tab-active' : 'tab'}
+                onClick={() => {
+                  setSelected(tab.key);
+                }}
+                onKeyDown={(event) => {
+                  onTabKeyDown(event, index);
+                }}
+              >
+                {dirtyTabs[tab.key] === true ? `${tab.label} (unsaved)` : tab.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+        {showAddForm ? (
+          <form className="row add-guild-form" onSubmit={addGuild} noValidate>
+            <label htmlFor={guildInputId}>Add server by id</label>
+            <input
+              id={guildInputId}
+              className="control"
+              type="text"
+              inputMode="numeric"
+              value={guildInput}
+              onChange={(event) => {
+                setGuildInput(event.target.value);
+              }}
+            />
+            <button type="submit" className="btn btn-small">
+              Add
+            </button>
+            {guildError === null ? null : (
+              <span className="field-error" role="alert">
+                {guildError}
+              </span>
+            )}
+          </form>
+        ) : null}
+        <div>
+          <div
+            id={panelDomId(GLOBAL_TAB)}
+            role="tabpanel"
+            hidden={active !== GLOBAL_TAB}
+            aria-label="Global"
+          >
+            <ConfigGlobalTab
+              botId={id}
+              bot={bot}
+              config={config}
+              schema={schema}
+              onChanged={refreshAll}
+              onDirtyChange={(dirty) => {
+                setTabDirty(GLOBAL_TAB, dirty);
+              }}
+            />
+          </div>
+          {guildIds.map((guildId) => {
+            const tabKey = `${GUILD_PREFIX}${guildId}`;
+            return (
+              <div
+                key={tabKey}
+                id={panelDomId(tabKey)}
+                role="tabpanel"
+                hidden={active !== tabKey}
+                aria-label={guildName(guildId)}
+              >
+                <ConfigGuildTab
+                  botId={id}
+                  guildId={guildId}
+                  bot={bot}
+                  config={config}
+                  schema={schema}
+                  onChanged={refreshAll}
+                  onDirtyChange={(dirty) => {
+                    setTabDirty(tabKey, dirty);
+                  }}
+                />
+              </div>
+            );
+          })}
+          <div
+            id={panelDomId(HISTORY_TAB)}
+            role="tabpanel"
+            hidden={active !== HISTORY_TAB}
+            aria-label="History"
+          >
+            <ConfigHistoryTab
+              botId={id}
+              revisions={revisionsPoll.data}
+              error={revisionsPoll.error}
+              guildName={guildName}
+              dirtyScopes={dirtyScopes}
+              onRestored={refreshAll}
+            />
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }

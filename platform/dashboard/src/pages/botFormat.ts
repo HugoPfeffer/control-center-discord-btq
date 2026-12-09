@@ -1,4 +1,5 @@
-import type { Bot } from '../api/types';
+import type { Bot, HealthSummary } from '../api/types';
+import type { Tone } from '../components/Badge';
 
 /** Intents Discord only grants after the application enables them in the developer portal. */
 const PRIVILEGED_INTENTS: readonly string[] = ['GuildMembers', 'GuildPresences', 'MessageContent'];
@@ -81,4 +82,58 @@ export function discordLine(payload: unknown): string {
   const latency =
     discord.latencyMs === null ? 'latency unknown' : `latency ${String(discord.latencyMs)} ms`;
   return `connected, ${guilds}, ${latency}`;
+}
+
+/**
+ * "1 problem", "2 problems": the count and the word, with a plural s unless the count is 1. Pass `plural` for
+ * words that do not take a plain s ("push" becomes "pushes").
+ */
+export function pluralize(count: number, word: string, plural = `${word}s`): string {
+  return `${String(count)} ${count === 1 ? word : plural}`;
+}
+
+/** Overview wording for the delivery badge: "v4 not applied" when the push failed, otherwise deliveryLabel. */
+export function deliveryShortLabel(bot: Bot): string {
+  const { storedVersion, stale, lastError } = bot.config;
+  if (storedVersion !== 0 && stale && lastError !== null) {
+    return `v${String(storedVersion)} not applied`;
+  }
+  return deliveryLabel(bot);
+}
+
+export interface OkShare {
+  ok: number;
+  total: number;
+  /** Percent of the buckets with data that are ok, or null when no bucket has data. */
+  percent: number | null;
+}
+
+/** The ok share over every bot's buckets that have data. Unprovisioned bots and null buckets do not count. */
+export function healthOkShare(summary: HealthSummary | undefined): OkShare {
+  let ok = 0;
+  let total = 0;
+  for (const bot of summary?.bots ?? []) {
+    for (const bucket of bot.buckets) {
+      if (bucket === null) continue;
+      total += 1;
+      if (bucket === 'ok') ok += 1;
+    }
+  }
+  return { ok, total, percent: total === 0 ? null : (ok / total) * 100 };
+}
+
+/** Tile tone for the ok share: good from 99 %, warn from 90 %, bad below; neutral with no data. */
+export function okShareTone(percent: number | null): Tone {
+  if (percent === null) return 'neutral';
+  if (percent >= 99) return 'good';
+  if (percent >= 90) return 'warn';
+  return 'bad';
+}
+
+/** The buckets of one bot in the health summary, or undefined when the summary does not list it. */
+export function bucketsFor(
+  summary: HealthSummary | undefined,
+  botId: string,
+): HealthSummary['bots'][number]['buckets'] | undefined {
+  return summary?.bots.find((entry) => entry.id === botId)?.buckets;
 }

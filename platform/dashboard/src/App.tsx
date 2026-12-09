@@ -1,11 +1,13 @@
 import type * as React from 'react';
 import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import { ApiError, getMe, logout, onUnauthorized } from './api/client';
+import { ApiError, getMe, listBots, logout, onUnauthorized } from './api/client';
 import type { Me } from './api/types';
+import { Announcer } from './components/Announcer';
 import { ErrorNote } from './components/ErrorNote';
 import { Layout } from './components/Layout';
 import { Spinner } from './components/Spinner';
+import { usePolling } from './hooks/usePolling';
 import { BotDetailPage } from './pages/BotDetailPage';
 import { BotsPage } from './pages/BotsPage';
 import { ConfigPage } from './pages/ConfigPage';
@@ -18,6 +20,31 @@ type AuthState =
   | { status: 'anonymous' }
   | { status: 'error'; error: unknown }
   | { status: 'user'; me: Me };
+
+const NO_DEPS: readonly unknown[] = [];
+
+interface SignedInProps {
+  me: Me;
+  onLogout: () => void;
+}
+
+/** Everything behind the auth gate. It owns the bot list poll the sidebar needs, so it only runs once signed in. */
+function SignedIn({ me, onLogout }: SignedInProps): React.JSX.Element {
+  const bots = usePolling(listBots, 5000, NO_DEPS);
+  return (
+    <Announcer>
+      <Layout user={me} bots={bots.data} onLogout={onLogout}>
+        <Routes>
+          <Route path="/" element={<BotsPage />} />
+          <Route path="/bots/:id" element={<BotDetailPage />} />
+          <Route path="/bots/:id/config" element={<ConfigPage />} />
+          <Route path="/bots/:id/logs" element={<LogsPage />} />
+          <Route path="/platform" element={<PlatformPage />} />
+        </Routes>
+      </Layout>
+    </Announcer>
+  );
+}
 
 /** The router lives in main.tsx so tests can wrap App in a MemoryRouter. */
 export function App(): React.JSX.Element {
@@ -56,15 +83,5 @@ export function App(): React.JSX.Element {
     window.location.assign('/');
   };
 
-  return (
-    <Layout user={auth.me} onLogout={() => void handleLogout()}>
-      <Routes>
-        <Route path="/" element={<BotsPage />} />
-        <Route path="/bots/:id" element={<BotDetailPage />} />
-        <Route path="/bots/:id/config" element={<ConfigPage />} />
-        <Route path="/bots/:id/logs" element={<LogsPage />} />
-        <Route path="/platform" element={<PlatformPage />} />
-      </Routes>
-    </Layout>
-  );
+  return <SignedIn me={auth.me} onLogout={() => void handleLogout()} />;
 }

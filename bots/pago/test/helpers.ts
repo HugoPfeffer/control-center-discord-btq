@@ -26,7 +26,7 @@ export interface SchemaNode {
   properties?: Record<string, SchemaNode>;
   items?: SchemaNode;
   'x-ui'?: {
-    previewValues?: Record<string, string>;
+    previewValues?: Record<string, string | { when: string; true: string; false: string }>;
     previewMessages?: string[];
   };
 }

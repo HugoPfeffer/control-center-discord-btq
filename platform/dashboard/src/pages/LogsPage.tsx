@@ -1,7 +1,14 @@
 import type * as React from 'react';
 import { memo, useEffect, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { logStreamUrl } from '../api/client';
+import { ApiError, getBot, logStreamUrl } from '../api/client';
+import type { Bot } from '../api/types';
+import { Badge, type Tone } from '../components/Badge';
+import { BotHeader } from '../components/BotHeader';
+import { Card } from '../components/Card';
+import { ErrorNote } from '../components/ErrorNote';
+import { PageHeader } from '../components/PageHeader';
+import { usePolling } from '../hooks/usePolling';
 import {
   appendCapped,
   isStructured,
@@ -20,6 +27,12 @@ const TAIL_LINES = 500;
 const FOLLOW_SLACK_PX = 20;
 
 type Connection = 'connecting' | 'connected' | 'reconnecting';
+
+const CONNECTION_TONES: Record<Connection, Tone> = {
+  connecting: 'neutral',
+  connected: 'good',
+  reconnecting: 'warn',
+};
 
 interface LogEntry {
   key: number;
@@ -57,18 +70,18 @@ const LogLineView = memo(function LogLineView({ entry }: { entry: LogEntry }): R
   if (!isStructured(line)) {
     return (
       <div className={className}>
-        {stream === 'stderr' ? <span className="muted">stderr </span> : null}
+        {stream === 'stderr' ? <span className="log-dim">stderr </span> : null}
         {line.raw}
       </div>
     );
   }
   return (
     <div className={className}>
-      {line.ts === null ? null : <span className="muted">{`${timeOf(line.ts)} `}</span>}
+      {line.ts === null ? null : <span className="log-dim">{`${timeOf(line.ts)} `}</span>}
       {line.level === null ? null : <span>{`${line.level.toUpperCase()} `}</span>}
       {line.msg === null ? null : <span>{`${line.msg} `}</span>}
       {line.fields.map(([name, value], index) => (
-        <span key={`${name}-${String(index)}`} className="muted">
+        <span key={`${name}-${String(index)}`} className="log-dim">
           {`${name}=${value} `}
         </span>
       ))}
@@ -94,16 +107,48 @@ function download(botId: string, lines: readonly LogEntry[]): void {
 export function LogsPage(): React.JSX.Element {
   const params = useParams();
   const id = params['id'] ?? '';
+  const botPoll = usePolling(() => getBot(id), 5000, [id]);
+  if (botPoll.error instanceof ApiError && botPoll.error.status === 404) {
+    // No bot, so no log stream is opened.
+    return (
+      <PageHeader
+        crumb={<Link to="/">Overview</Link>}
+        title="Unknown bot"
+        sub={
+          <>
+            No bot has the id <span className="mono">{id}</span>.
+          </>
+        }
+      />
+    );
+  }
   // Keyed by bot so that navigating to another bot starts with fresh state.
-  return <LogsPageInner key={id} botId={id} />;
+  return (
+    <LogsPageInner
+      key={id}
+      botId={id}
+      bot={botPoll.data}
+      botError={botPoll.error}
+      onBotChanged={() => {
+        void botPoll.refresh();
+      }}
+    />
+  );
 }
 
 interface LogsPageInnerProps {
   botId: string;
+  bot: Bot | undefined;
+  botError: unknown;
+  onBotChanged: () => void;
 }
 
-function LogsPageInner({ botId }: LogsPageInnerProps): React.JSX.Element {
-  const encodedId = encodeURIComponent(botId);
+function LogsPageInner({
+  botId,
+  bot,
+  botError,
+  onBotChanged,
+}: LogsPageInnerProps): React.JSX.Element {
   const [connection, setConnection] = useState<Connection>('connecting');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feed, setFeed] = useState<Feed>(EMPTY_FEED);
@@ -193,91 +238,108 @@ function LogsPageInner({ botId }: LogsPageInnerProps): React.JSX.Element {
   };
 
   return (
-    <div className="page">
-      <p>
-        <Link to={`/bots/${encodedId}`}>Back to bot</Link> ·{' '}
-        <Link to={`/bots/${encodedId}/config`}>Configuration</Link>
-      </p>
-      <div className="page-header">
-        <h1>{`Logs: ${botId}`}</h1>
-      </div>
-      <div className="row">
-        <label htmlFor={levelId}>Minimum level</label>
-        <select
-          id={levelId}
-          value={minLevel}
-          onChange={(event) => {
-            setMinLevel(toLevel(event.target.value));
-          }}
+    <>
+      <PageHeader
+        crumb={
+          <>
+            <Link to="/">Overview</Link> / {bot?.name ?? botId}
+          </>
+        }
+        title={`Logs: ${botId}`}
+      />
+      {bot === undefined ? null : <BotHeader bot={bot} onChanged={onBotChanged} />}
+      <ErrorNote error={botError} />
+      <div className="grid">
+        <Card
+          title="Live output"
+          span={3}
+          sub="Stdout and stderr from the container, newest at the bottom"
+          right={
+            <span role="status">
+              <Badge tone={CONNECTION_TONES[connection]}>{connection}</Badge>
+            </span>
+          }
         >
-          <option value="debug">All (debug)</option>
-          <option value="info">Info</option>
-          <option value="warn">Warn</option>
-          <option value="error">Error</option>
-        </select>
-        <label htmlFor={searchId}>Search</label>
-        <input
-          id={searchId}
-          type="text"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-          }}
-        />
-        <button type="button" className="btn btn-small" onClick={togglePause}>
-          {feed.paused ? 'Resume' : 'Pause'}
-        </button>
-        <button type="button" className="btn btn-small" onClick={clear}>
-          Clear
-        </button>
-        <button
-          type="button"
-          className="btn btn-small"
-          onClick={() => {
-            download(botId, feed.replaced ? feed.pending : [...feed.lines, ...feed.pending]);
-          }}
-        >
-          Download
-        </button>
-        <label htmlFor={followId} className="row">
-          <input
-            id={followId}
-            type="checkbox"
-            checked={follow}
-            onChange={(event) => {
-              setFollow(event.target.checked);
+          <div className="row">
+            <label htmlFor={levelId}>Minimum level</label>
+            <select
+              id={levelId}
+              className="control"
+              value={minLevel}
+              onChange={(event) => {
+                setMinLevel(toLevel(event.target.value));
+              }}
+            >
+              <option value="debug">All (debug)</option>
+              <option value="info">Info</option>
+              <option value="warn">Warn</option>
+              <option value="error">Error</option>
+            </select>
+            <label htmlFor={searchId}>Search</label>
+            <input
+              id={searchId}
+              className="control"
+              type="text"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+              }}
+            />
+            <button type="button" className="btn btn-small" onClick={togglePause}>
+              {feed.paused ? 'Resume' : 'Pause'}
+            </button>
+            <button type="button" className="btn btn-small" onClick={clear}>
+              Clear
+            </button>
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={() => {
+                download(botId, feed.replaced ? feed.pending : [...feed.lines, ...feed.pending]);
+              }}
+            >
+              Download
+            </button>
+            <label htmlFor={followId} className="row">
+              <input
+                id={followId}
+                type="checkbox"
+                checked={follow}
+                onChange={(event) => {
+                  setFollow(event.target.checked);
+                }}
+              />
+              Follow
+            </label>
+          </div>
+          <div className="row">
+            {errorMessage === null ? null : (
+              <span className="notice notice-error" role="alert">
+                {errorMessage}
+              </span>
+            )}
+            {feed.pending.length > 0 ? (
+              <span className="muted">{`${String(feed.pending.length)} new lines`}</span>
+            ) : null}
+          </div>
+          <div
+            ref={viewRef}
+            className="log-view"
+            role="log"
+            aria-label="Bot logs"
+            onScroll={(event) => {
+              const view = event.currentTarget;
+              const distance = view.scrollHeight - view.scrollTop - view.clientHeight;
+              setFollow(distance <= FOLLOW_SLACK_PX);
             }}
-          />
-          Follow
-        </label>
+          >
+            {visible.length === 0 ? <div className="log-empty">No log lines.</div> : null}
+            {visible.map((entry) => (
+              <LogLineView key={entry.key} entry={entry} />
+            ))}
+          </div>
+        </Card>
       </div>
-      <div className="row">
-        <span role="status">{connection}</span>
-        {errorMessage === null ? null : (
-          <span className="notice notice-error" role="alert">
-            {errorMessage}
-          </span>
-        )}
-        {feed.pending.length > 0 ? (
-          <span className="muted">{`${String(feed.pending.length)} new lines`}</span>
-        ) : null}
-      </div>
-      <div
-        ref={viewRef}
-        className="log-view"
-        role="log"
-        aria-label="Bot logs"
-        onScroll={(event) => {
-          const view = event.currentTarget;
-          const distance = view.scrollHeight - view.scrollTop - view.clientHeight;
-          setFollow(distance <= FOLLOW_SLACK_PX);
-        }}
-      >
-        {visible.length === 0 ? <div className="muted">No log lines.</div> : null}
-        {visible.map((entry) => (
-          <LogLineView key={entry.key} entry={entry} />
-        ))}
-      </div>
-    </div>
+    </>
   );
 }

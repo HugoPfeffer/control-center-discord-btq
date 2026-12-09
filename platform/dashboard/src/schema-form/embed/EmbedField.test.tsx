@@ -700,7 +700,10 @@ describe('EmbedField with the pago manifest', () => {
     setup({ schema: pago.configSchema, initial: {} });
     const preview = region();
     expect(within(preview).getByText('🏆 Ranking de treinos')).toBeInTheDocument();
-    expect(within(preview).getAllByText('9 treinos', { selector: 'strong' })).toHaveLength(2);
+    // The defaults print the four sample members with medals: 12, 9, 7 and 1 treinos.
+    expect(within(preview).getByText('9 treinos', { selector: 'strong' })).toBeInTheDocument();
+    expect(preview.querySelector('.discord')).toHaveTextContent('🥉 @user — 7 treinos');
+    expect(preview.querySelector('.discord')).toHaveTextContent('4. @user — 1 treino');
     const message = preview.querySelector('.discord');
     expect(message).not.toHaveTextContent('{ranking}');
     expect(message).not.toHaveTextContent('{season}');
@@ -726,6 +729,33 @@ describe('EmbedField with the pago manifest', () => {
     expect(region()).toHaveTextContent('Novo @user, 12 treinos!');
     expect(onDoc).toHaveBeenCalledTimes(1);
     expect(onDoc.mock.lastCall?.[0]).toMatchObject({ countedMessage: 'Novo {user}, {total}!' });
+  });
+
+  it('switches the ranking preview between medals and numbers with Show medals', () => {
+    setup({ schema: pago.configSchema, initial: {} });
+    const discord = (): Element | null => region().querySelector('.discord');
+    expect(discord()).toHaveTextContent('🥇');
+    expect(discord()).not.toHaveTextContent('**1.**');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /medals/i }));
+    expect(discord()).not.toHaveTextContent('🥇');
+    expect(discord()).toHaveTextContent('1. @user — 12 treinos');
+    expect(discord()).toHaveTextContent('3. @user — 7 treinos');
+  });
+
+  it('follows the point labels in the ranking and total previews', () => {
+    setup({ schema: pago.configSchema, initial: {} });
+    expect(region().querySelector('.discord')).toHaveTextContent('1 treino');
+
+    fireEvent.change(screen.getByLabelText('Point label singular'), {
+      target: { value: 'sessão' },
+    });
+    fireEvent.change(screen.getByLabelText('Point label plural'), {
+      target: { value: 'sessões' },
+    });
+    expect(region().querySelector('.discord')).toHaveTextContent('4. @user — 1 sessão');
+    expect(region().querySelector('.discord')).toHaveTextContent('🥇 @user — 12 sessões');
+    expect(region().querySelector('.discord')).not.toHaveTextContent('12 treinos');
   });
 
   it('lists the pago sample values under the preview', () => {
@@ -758,5 +788,128 @@ describe('EmbedField layout', () => {
       /@media \(max-width: 899px\) \{[\s\S]*?\.embed-preview-column \{\s*order: -1;/,
     );
     expect(css).toMatch(/\.embed-builder \{[^}]*align-items: start;/);
+  });
+});
+
+describe('EmbedPreview conditional samples (D-45)', () => {
+  const FLAGGED: ConfigSchema = {
+    type: 'object',
+    properties: {
+      flag: { type: 'boolean', 'x-scope': 'guild', default: true },
+      label: { type: 'string', 'x-scope': 'guild', default: 'Pts' },
+      embed: {
+        type: 'object',
+        additionalProperties: false,
+        'x-scope': 'guild',
+        'x-ui': {
+          widget: 'embed',
+          previewValues: {
+            ranking: {
+              when: 'flag',
+              true: 'ON {label} {ghost}',
+              false: 'OFF {label} {flag}',
+            },
+          },
+        },
+        properties: {
+          color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+          title: { type: 'string', maxLength: 20 },
+          url: { type: 'string', maxLength: 2048, pattern: '^(https?://\\S+)?$' },
+          description: { type: 'string', maxLength: 6000 },
+          author: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              name: { type: 'string', maxLength: 256 },
+              url: { type: 'string', maxLength: 2048 },
+              iconUrl: { type: 'string', maxLength: 2048 },
+            },
+          },
+          thumbnailUrl: { type: 'string', maxLength: 2048 },
+          imageUrl: { type: 'string', maxLength: 2048 },
+          fields: {
+            type: 'array',
+            maxItems: 2,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                name: { type: 'string', maxLength: 256 },
+                value: { type: 'string', maxLength: 1024 },
+                inline: { type: 'boolean' },
+              },
+            },
+          },
+          footer: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              text: { type: 'string', maxLength: 50 },
+              iconUrl: { type: 'string', maxLength: 2048 },
+            },
+          },
+          timestamp: { type: 'boolean' },
+        },
+      },
+    },
+  };
+  const flagged = (): Element | null => region().querySelector('.discord');
+
+  it('takes the true or false sample by the boolean, and toggling the field changes the preview', () => {
+    setup({
+      schema: FLAGGED,
+      initial: {
+        flag: true,
+        embed: {
+          ...BASE_EMBED,
+          fields: [],
+          footer: { text: '', iconUrl: '' },
+          title: '',
+          description: '{ranking}',
+        },
+      },
+    });
+    expect(flagged()).toHaveTextContent('ON Pts {ghost}');
+    fireEvent.click(screen.getByRole('checkbox', { name: /flag/i }));
+    expect(flagged()).toHaveTextContent('OFF Pts');
+    expect(flagged()).not.toHaveTextContent('ON Pts');
+  });
+
+  it('fills {field} from the current value of the edited field, and leaves unknown braces and booleans', () => {
+    setup({
+      schema: FLAGGED,
+      initial: {
+        flag: false,
+        embed: {
+          ...BASE_EMBED,
+          fields: [],
+          footer: { text: '', iconUrl: '' },
+          title: '',
+          description: '{ranking}',
+        },
+      },
+    });
+    expect(flagged()).toHaveTextContent('OFF Pts {flag}');
+    fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Pontos' } });
+    expect(flagged()).toHaveTextContent('OFF Pontos {flag}');
+    expect(flagged()).not.toHaveTextContent('{label}');
+  });
+
+  it('counts the filled text, not the placeholders', () => {
+    setup({
+      schema: FLAGGED,
+      initial: {
+        flag: false,
+        embed: {
+          ...BASE_EMBED,
+          fields: [],
+          footer: { text: '', iconUrl: '' },
+          title: '',
+          description: '{ranking}',
+        },
+      },
+    });
+    // "OFF Pts {flag}" is 14 characters once filled.
+    expect(region()).toHaveTextContent('14 / 6000 characters');
   });
 });

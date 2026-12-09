@@ -137,6 +137,50 @@ function checkEmbedObject(
   }
 }
 
+/**
+ * One x-ui.previewValues entry: a string, or { when, true, false } where `when` names a top-level
+ * boolean property (D-45). The keys of the object are exactly those three, and the two samples are strings.
+ */
+function checkPreviewSample(
+  entry: unknown,
+  name: string,
+  path: string,
+  rootProps: Schema,
+  ctx: CheckContext,
+): void {
+  const where = `${path} x-ui.previewValues.${name}`;
+  if (typeof entry === 'string') return;
+  if (!isObject(entry)) {
+    ctx.fail(`${where} must be a string or an object with when, true and false`);
+    return;
+  }
+  const expected = ['when', 'true', 'false'];
+  const keys = Object.keys(entry);
+  const missing = expected.filter((key) => !keys.includes(key));
+  const extra = keys.filter((key) => !expected.includes(key));
+  if (missing.length > 0 || extra.length > 0) {
+    ctx.fail(
+      `${where} must have exactly the keys when, true and false` +
+        (missing.length > 0 ? ` (missing: ${missing.join(', ')})` : '') +
+        (extra.length > 0 ? ` (extra: ${extra.join(', ')})` : ''),
+    );
+  }
+  if (typeof entry['true'] !== 'string' || typeof entry['false'] !== 'string') {
+    ctx.fail(`${where} true and false must be strings`);
+  }
+  const when = entry['when'];
+  if (typeof when !== 'string') {
+    ctx.fail(`${where}.when must be a string naming a top-level property`);
+    return;
+  }
+  const target = rootProps[when];
+  if (!isObject(target)) {
+    ctx.fail(`${where}.when names "${when}", which is not a top-level property`);
+  } else if (target['type'] !== 'boolean') {
+    ctx.fail(`${where}.when names "${when}", which is not a boolean property`);
+  }
+}
+
 /** x-ui.previewValues and x-ui.previewMessages: shape, the widget they need, and names that exist. */
 function checkPreviewKeys(ui: Schema, path: string, rootProps: Schema, ctx: CheckContext): void {
   const keys = rules.extensions['x-ui'].properties;
@@ -151,9 +195,13 @@ function checkPreviewKeys(ui: Schema, path: string, rootProps: Schema, ctx: Chec
         `${path} x-ui.previewValues is only allowed with widget "${widgetFor.previewValues}"`,
       );
     }
-    const isStringMap =
-      isObject(values) && Object.values(values).every((v) => typeof v === 'string');
-    if (!isStringMap) ctx.fail(`${path} x-ui.previewValues must be an object of strings`);
+    if (!isObject(values)) {
+      ctx.fail(`${path} x-ui.previewValues must be an object of samples`);
+    } else {
+      for (const [name, entry] of Object.entries(values)) {
+        checkPreviewSample(entry, name, path, rootProps, ctx);
+      }
+    }
   }
   const messages = ui['previewMessages'];
   if (messages !== undefined) {

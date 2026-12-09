@@ -22,6 +22,31 @@ function sameKey(a: Doc, b: Doc, key: string): boolean {
   return deepEqual(a[key], b[key]);
 }
 
+/** The top-level keys whose value differs between two documents. */
+export function changedKeys(a: Doc, b: Doc): string[] {
+  const names = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...names].filter((key) => !sameKey(a, b, key));
+}
+
+/** The top-level key a JSON pointer such as `/greeting` or `/mode/0` starts in. */
+export function pointerKey(pointer: string): string {
+  const first = pointer.split('/')[1] ?? '';
+  return first.replace(/~1/g, '/').replace(/~0/g, '~');
+}
+
+/** The value a JSON pointer such as `/embed/title` or `/adjustments/1/reason` reaches, or undefined. */
+export function valueAtPointer(doc: Doc, pointer: string): unknown {
+  let current: unknown = doc;
+  for (const raw of pointer.split('/').slice(1)) {
+    const key = raw.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (typeof current !== 'object' || current === null || !Object.hasOwn(current, key)) {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
+}
+
 export interface RebaseResult {
   draft: Doc;
   /** True when a key the user edited also changed on the server. */
@@ -47,6 +72,10 @@ export function rebaseDraft(base: Doc, draft: Doc, server: Doc): RebaseResult {
   return { draft: merged, conflict };
 }
 
+/** What a save produced: the new version, or the 400 field errors, or another failure's message. */
+export type SaveOutcome =
+  { ok: true; version: number } | { ok: false; errors: FieldError[]; message: string };
+
 export interface SaveStatus {
   saving: boolean;
   errors: FieldError[];
@@ -58,12 +87,14 @@ export interface SaveStatus {
 export interface ConfigDraft {
   draft: Doc;
   dirty: boolean;
+  /** How many top-level keys differ from the saved document. */
+  changedCount: number;
   /** Edits were kept over a server change to the same fields. Cleared when the draft is clean. */
   conflict: boolean;
   setDraft: (next: Doc) => void;
   discard: () => void;
-  /** Sends `send`; on success the draft becomes the new baseline. Resolves to whether it succeeded. */
-  commit: (next: Doc, send: () => Promise<number>) => Promise<boolean>;
+  /** Sends `send`; on success the draft becomes the new baseline. Resolves to the outcome. */
+  commit: (next: Doc, send: () => Promise<number>) => Promise<SaveOutcome>;
   status: SaveStatus;
   clearRestart: () => void;
 }
@@ -113,10 +144,27 @@ export function useConfigDraft(
     }));
   };
 
+  /**
+   * An edit clears the server error of each field whose value it changed, and only those: an error
+   * on a sibling field inside the same object stays. The failure message goes with the last of
+   * them, so a failed save reads as failed only while one of its fields still has an error. The
+   * saved-version line goes on any edit.
+   */
   const setDraft = (next: Doc): void => {
+    const previousDraft = draft;
     setDraftState(next);
     if (deepEqual(next, base)) setConflict(false);
-    clearStatus();
+    setStatus((previous) => {
+      const errors = previous.errors.filter((error) =>
+        deepEqual(valueAtPointer(previousDraft, error.path), valueAtPointer(next, error.path)),
+      );
+      return {
+        ...previous,
+        errors,
+        failure: errors.length > 0 ? previous.failure : null,
+        savedVersion: null,
+      };
+    });
   };
 
   const discard = (): void => {
@@ -125,7 +173,7 @@ export function useConfigDraft(
     clearStatus();
   };
 
-  const commit = async (next: Doc, send: () => Promise<number>): Promise<boolean> => {
+  const commit = async (next: Doc, send: () => Promise<number>): Promise<SaveOutcome> => {
     const restart = restartRequiredChanges(schema, next, base).length > 0;
     setStatus((previous) => ({ ...previous, saving: true, errors: [], failure: null }));
     try {
@@ -140,11 +188,12 @@ export function useConfigDraft(
         restartPending: previous.restartPending || restart,
       }));
       onChanged();
-      return true;
+      return { ok: true, version };
     } catch (error: unknown) {
       const errors = error instanceof ApiError && error.status === 400 ? error.details : [];
       setStatus((previous) => ({ ...previous, saving: false, errors, failure: error }));
-      return false;
+      const message = error instanceof Error ? error.message : 'unexpected error';
+      return { ok: false, errors, message };
     }
   };
 
@@ -155,6 +204,7 @@ export function useConfigDraft(
   return {
     draft,
     dirty: !deepEqual(draft, base),
+    changedCount: changedKeys(draft, base).length,
     conflict,
     setDraft,
     discard,

@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { Bot } from '../api/types';
+import type { Bot, HealthSummary } from '../api/types';
 import {
+  bucketsFor,
   deliveryBadgeProps,
   deliveryLabel,
+  deliveryShortLabel,
   deliveryTone,
   discordLine,
   discordSummary,
   healthChecks,
+  healthOkShare,
   isPrivilegedIntent,
+  okShareTone,
+  pluralize,
   summarizePayload,
 } from './botFormat';
 
@@ -207,5 +212,103 @@ describe('discordSummary and discordLine', () => {
     expect(discordLine({ discord: { connected: true, latencyMs: null, guildCount: 1 } })).toBe(
       'connected, 1 guilds, latency unknown',
     );
+  });
+});
+
+describe('pluralize', () => {
+  it('adds an s unless the count is one', () => {
+    expect(pluralize(1, 'problem')).toBe('1 problem');
+    expect(pluralize(0, 'bot')).toBe('0 bots');
+    expect(pluralize(3, 'guild')).toBe('3 guilds');
+  });
+
+  it('takes an explicit plural for words that do not add a plain s', () => {
+    expect(pluralize(1, 'push', 'pushes')).toBe('1 push');
+    expect(pluralize(2, 'push', 'pushes')).toBe('2 pushes');
+    expect(pluralize(0, 'push', 'pushes')).toBe('0 pushes');
+  });
+});
+
+describe('deliveryShortLabel', () => {
+  it('says "not applied" for a refused push and keeps the other labels', () => {
+    const refused = makeBot({
+      config: {
+        storedVersion: 4,
+        pushedVersion: 4,
+        appliedVersion: 2,
+        stale: true,
+        lastError: 'x',
+      },
+    });
+    expect(deliveryShortLabel(refused)).toBe('v4 not applied');
+    expect(deliveryShortLabel(makeBot({}))).toBe('v3 applied');
+    const pending = makeBot({
+      config: {
+        storedVersion: 4,
+        pushedVersion: 4,
+        appliedVersion: 3,
+        stale: true,
+        lastError: null,
+      },
+    });
+    expect(deliveryShortLabel(pending)).toBe('v4 pending');
+    expect(
+      deliveryShortLabel(
+        makeBot({
+          config: {
+            storedVersion: 0,
+            pushedVersion: null,
+            appliedVersion: null,
+            stale: false,
+            lastError: null,
+          },
+        }),
+      ),
+    ).toBe('defaults');
+  });
+});
+
+describe('healthOkShare and okShareTone', () => {
+  const summary: HealthSummary = {
+    from: '2026-12-08T12:00:00.000Z',
+    bucketMinutes: 15,
+    bots: [
+      { id: 'a', buckets: ['ok', 'ok', null, 'degraded'] },
+      { id: 'b', buckets: [null, 'ok', 'unreachable', 'ok'] },
+    ],
+  };
+
+  it('counts ok over the buckets that have data, across bots', () => {
+    expect(healthOkShare(summary)).toEqual({ ok: 4, total: 6, percent: (4 / 6) * 100 });
+  });
+
+  it('has no percent without a summary or without any data', () => {
+    expect(healthOkShare(undefined)).toEqual({ ok: 0, total: 0, percent: null });
+    expect(
+      healthOkShare({ ...summary, bots: [{ id: 'a', buckets: [null, null] }] }).percent,
+    ).toBeNull();
+  });
+
+  it('tones the share at 99 and 90 per cent', () => {
+    expect(okShareTone(null)).toBe('neutral');
+    expect(okShareTone(99)).toBe('good');
+    expect(okShareTone(98.9)).toBe('warn');
+    expect(okShareTone(90)).toBe('warn');
+    expect(okShareTone(89.9)).toBe('bad');
+    expect(okShareTone(98.57)).toBe('warn');
+    expect(okShareTone(98.99)).toBe('warn');
+  });
+});
+
+describe('bucketsFor', () => {
+  it('returns the buckets of one listed bot, or undefined', () => {
+    const summary: HealthSummary = {
+      from: '2026-12-08T12:00:00.000Z',
+      bucketMinutes: 15,
+      bots: [{ id: 'a', buckets: ['ok'] }],
+    };
+    expect(bucketsFor(summary, 'a')).toEqual(['ok']);
+    expect(bucketsFor(summary, 'b')).toBeUndefined();
+    expect(bucketsFor(undefined, 'a')).toBeUndefined();
   });
 });

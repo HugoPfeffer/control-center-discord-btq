@@ -46,7 +46,7 @@ describe('App auth gate', () => {
     });
     renderApp();
 
-    expect(await screen.findByRole('heading', { name: 'Bots' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getByText('hugo')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Log in with Discord' })).toBeNull();
   });

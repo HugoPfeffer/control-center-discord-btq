@@ -228,6 +228,19 @@ paths:
         '200':
           { content: { application/json: { schema: { $ref: '#/components/schemas/Version' } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /api/v1/bots/{id}/config/push:
+    post:
+      summary: Send the stored configuration to the bot again, without a new version (D-44)
+      description: >-
+        For a push that failed (delivery.lastError set). Answers once the push is queued; the
+        outcome shows up as config.applied or config.failed and in the bot's config delivery.
+        Records a config.resent event.
+      parameters: [{ $ref: '#/components/parameters/botId' }]
+      responses:
+        '202':
+          { content: { application/json: { schema: { $ref: '#/components/schemas/Version' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: Nothing stored yet (version 0), or the bot is not provisioned. }
   /api/v1/bots/{id}/logs/stream:
     get:
       summary: Server-sent events, one `log` event per line
@@ -241,6 +254,49 @@ paths:
               schema:
                 type: string
                 description: 'event: log / data: {"stream":"stdout"|"stderr","line":"..."}; event: error on failure.'
+  /api/v1/health/summary:
+    get:
+      summary: Every bot's health history, worst status per time bucket (D-44)
+      description: >-
+        Bucket i covers [from + i * bucketMinutes, from + (i + 1) * bucketMinutes), where from is
+        now minus hours. A bucket holds the worst status among its samples, in the order
+        unreachable, degraded, starting, stopping, ok; null when it has no sample. Every known
+        bot is listed, an unprovisioned one with all buckets null.
+      parameters:
+        - {
+            name: hours,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 168, default: 24 },
+          }
+        - {
+            name: bucketMinutes,
+            in: query,
+            schema: { type: integer, enum: [5, 15, 30, 60], default: 15 },
+          }
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, bucketMinutes, bots]
+                properties:
+                  from: { type: string, format: date-time }
+                  bucketMinutes: { type: integer }
+                  bots:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, buckets]
+                      properties:
+                        id: { type: string }
+                        buckets:
+                          type: array
+                          description: hours * 60 / bucketMinutes entries, oldest first.
+                          items:
+                            type: [string, 'null']
+                            enum: [ok, degraded, starting, stopping, unreachable, null]
+        '400': { $ref: '#/components/responses/Error' }
   /api/v1/platform/status:
     get:
       responses:

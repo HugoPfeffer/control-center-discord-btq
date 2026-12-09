@@ -21,9 +21,26 @@
         "help": { "type": "string" },
         "previewValues": {
           "type": "object",
-          "additionalProperties": { "type": "string" },
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["when", "true", "false"],
+                "properties": {
+                  "when": {
+                    "type": "string",
+                    "note": "A top-level boolean property of the same configSchema."
+                  },
+                  "true": { "type": "string" },
+                  "false": { "type": "string" }
+                }
+              }
+            ]
+          },
           "onlyWithWidget": "embed",
-          "note": "Sample text for {name} placeholders, used only by the dashboard's embed preview and character counter."
+          "note": "Sample text for {name} placeholders, used only by the dashboard's embed preview and character counter. A sample is a string, or { when, true, false } picked by the current value of the boolean property named in when. Inside the chosen sample, {field} is replaced by the current value of that top-level string, integer or number property; any other {name} stays as written."
         },
         "previewMessages": {
           "type": "array",

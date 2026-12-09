@@ -6,13 +6,20 @@ export interface FieldError {
   message: string;
 }
 
+/** One previewValues entry: plain sample text, or the sample picked by a top-level boolean. */
+export type PreviewSample = string | { when: string; true: string; false: string };
+
 export interface XUi {
   widget?: string;
   order?: number;
   group?: string;
   help?: string;
-  /** Sample text for `{name}` placeholders in the embed preview, keyed by the placeholder name. */
-  previewValues?: Record<string, string>;
+  /**
+   * Sample text for `{name}` placeholders in the embed preview, keyed by the placeholder name. A
+   * sample is a string, or `{ when, true, false }`: `when` names a top-level boolean property, and
+   * the preview uses `true` or `false` by its current value (D-45).
+   */
+  previewValues?: Record<string, PreviewSample>;
   /** Top-level string properties the embed preview can show as the message above the embed. */
   previewMessages?: string[];
 }

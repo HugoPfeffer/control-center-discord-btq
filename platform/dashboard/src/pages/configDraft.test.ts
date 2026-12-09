@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rebaseDraft } from './configDraft';
+import { changedKeys, pointerKey, rebaseDraft, valueAtPointer } from './configDraft';
 
 describe('rebaseDraft', () => {
   it('takes the server value for a key the user did not edit', () => {
@@ -55,5 +55,50 @@ describe('rebaseDraft', () => {
     const server = { a: 2, b: { c: [2] }, d: true };
     const result = rebaseDraft({ a: 1, b: { c: [1] } }, { a: 1, b: { c: [1] } }, server);
     expect(result).toEqual({ draft: server, conflict: false });
+  });
+});
+
+describe('changedKeys', () => {
+  it('lists the top-level keys whose value differs, including keys added or removed', () => {
+    expect(changedKeys({ a: 1, b: { x: 1 }, c: 3 }, { a: 1, b: { x: 2 }, d: 4 }).sort()).toEqual([
+      'b',
+      'c',
+      'd',
+    ]);
+  });
+
+  it('is empty for equal documents', () => {
+    expect(changedKeys({ a: [1, 2] }, { a: [1, 2] })).toEqual([]);
+  });
+});
+
+describe('pointerKey', () => {
+  it('returns the top-level key a JSON pointer starts in', () => {
+    expect(pointerKey('/greeting')).toBe('greeting');
+    expect(pointerKey('/mode/0/name')).toBe('mode');
+    expect(pointerKey('/a~1b')).toBe('a/b');
+    expect(pointerKey('')).toBe('');
+  });
+});
+
+describe('valueAtPointer', () => {
+  const doc = {
+    embed: { title: 'Hi', url: 'https://a' },
+    adjustments: [{ reason: 'a' }, { reason: 'b/c' }],
+  };
+
+  it('reaches nested objects and array items', () => {
+    expect(valueAtPointer(doc, '/embed/title')).toBe('Hi');
+    expect(valueAtPointer(doc, '/adjustments/1/reason')).toBe('b/c');
+  });
+
+  it('unescapes pointer segments', () => {
+    expect(valueAtPointer({ 'a/b': 1, 'c~d': 2 }, '/a~1b')).toBe(1);
+    expect(valueAtPointer({ 'a/b': 1, 'c~d': 2 }, '/c~0d')).toBe(2);
+  });
+
+  it('is undefined for a missing path and the document for the empty pointer', () => {
+    expect(valueAtPointer(doc, '/embed/missing/deeper')).toBeUndefined();
+    expect(valueAtPointer(doc, '')).toBe(doc);
   });
 });

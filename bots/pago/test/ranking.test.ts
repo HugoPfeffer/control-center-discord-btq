@@ -376,22 +376,48 @@ describe('buildRankingEmbed', () => {
     expect(config.schema.properties['rankingSize']?.maximum).toBe(MAX_RANKING_LINES);
   });
 
-  it('pins the preview ranking in the manifest to what the code prints for the four sample members', () => {
+  it('pins the preview samples in the manifest to what the code prints for the four sample members, both ways', () => {
     const at = (second: number) => new Date(Date.UTC(2026, 11, 1, 0, 0, second));
-    // 222 and 333 tie on 9; 222 checked in first.
+    // Four members, no ties: 12, 9, 7 and 1 treinos.
     const totals = [
       { userId: '111111111111111111', total: 12, lastAt: at(4) },
-      { userId: '333333333333333333', total: 9, lastAt: at(3) },
-      { userId: '222222222222222222', total: 9, lastAt: at(2) },
+      { userId: '222222222222222222', total: 9, lastAt: at(3) },
+      { userId: '333333333333333333', total: 7, lastAt: at(2) },
       { userId: '444444444444444444', total: 1, lastAt: at(1) },
     ];
     const ranked = buildRanking(totals, [], 1);
-    const printed = buildRankingEmbed(ranked, 1, DEFAULTS, NOW).description;
-    const preview = file.configSchema.properties['embed']?.['x-ui']?.previewValues;
-    expect(preview?.['ranking']).toBe(printed);
-    expect(preview?.['user']).toBe('<@111111111111111111>');
-    expect(preview?.['total']).toBe(pointsLabel(12, DEFAULTS));
-    expect(preview?.['season']).toBe('1');
+    // The dashboard fills {field} from the current values; the defaults are the values pinned here.
+    const labels = {
+      pointLabelSingular: DEFAULTS.pointLabelSingular,
+      pointLabelPlural: DEFAULTS.pointLabelPlural,
+    };
+    const filled = (sample: string): string => fillTemplate(sample, labels);
+    const samples = file.configSchema.properties['embed']?.['x-ui']?.previewValues;
+    const ranking = samples?.['ranking'];
+    if (typeof ranking !== 'object') throw new Error('ranking must be a conditional sample');
+    expect(ranking.when).toBe('showMedals');
+    expect(file.configSchema.properties['showMedals']?.type).toBe('boolean');
+
+    const printedWithMedals = buildRankingEmbed(
+      ranked,
+      1,
+      { ...DEFAULTS, showMedals: true },
+      NOW,
+    ).description;
+    const printedWithNumbers = buildRankingEmbed(
+      ranked,
+      1,
+      { ...DEFAULTS, showMedals: false },
+      NOW,
+    ).description;
+    expect(filled(ranking.true)).toBe(printedWithMedals);
+    expect(filled(ranking.false)).toBe(printedWithNumbers);
+
+    expect(samples?.['user']).toBe('<@111111111111111111>');
+    const total = samples?.['total'];
+    if (typeof total !== 'string') throw new Error('total must be a string sample');
+    expect(filled(total)).toBe(pointsLabel(12, DEFAULTS));
+    expect(samples?.['season']).toBe('1');
   });
 
   it('fits Discord limits in the worst case the manifest allows', () => {

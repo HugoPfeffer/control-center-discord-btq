@@ -13,7 +13,10 @@ const ENV = {
   PLATFORM_VERSION: 'test-sha',
 };
 
-async function appFor(h: Harness): Promise<{ app: FastifyInstance; cookie: string }> {
+async function appFor(
+  h: Harness,
+  now?: () => Date,
+): Promise<{ app: FastifyInstance; cookie: string }> {
   const sessions = new Sessions(h.store);
   const session = await sessions.create({ id: '42', username: 'hugo' });
   const app = buildApp({
@@ -26,6 +29,7 @@ async function appFor(h: Harness): Promise<{ app: FastifyInstance; cookie: strin
     sessions,
     oauth: null,
     logger: memoryLogger().logger,
+    ...(now ? { now } : {}),
   });
   await app.ready();
   return { app, cookie: `${SESSION_COOKIE}=${session.id}` };
@@ -351,5 +355,182 @@ describe('control plane http', () => {
     live.abort();
     expect(h.docker.calls).toContain('follow:ctr-hello:0');
     expect(h.docker.calls).toContain('follow:ctr-hello:10');
+  });
+
+  it('pushes the stored configuration again and records who asked', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const headers = { cookie: built.cookie };
+    const server: FastifyInstance = built.app;
+    const push = (botId: string) =>
+      server.inject({ method: 'POST', url: `/api/v1/bots/${botId}/config/push`, headers });
+
+    expect((await push('nope')).statusCode).toBe(404);
+    // Nothing stored yet: the bot has no revision.
+    const empty = await push('hello');
+    expect(empty.statusCode).toBe(409);
+    expect(empty.json<{ error: string }>().error).toBeTruthy();
+
+    await app.inject({
+      method: 'PUT',
+      url: '/api/v1/bots/hello/config/global',
+      headers,
+      payload: { greeting: 'Howdy' },
+    });
+    await h.config.settled('hello');
+    const pushesBefore = h.bot.pushes.length;
+    const accepted = await push('hello');
+    expect(accepted.statusCode).toBe(202);
+    expect(accepted.json()).toEqual({ version: 1 });
+    await h.config.settled('hello');
+    expect(h.bot.pushes.length).toBe(pushesBefore + 1);
+    expect(h.bot.pushes.at(-1)).toMatchObject({ version: 1, global: { greeting: 'Howdy' } });
+
+    const events = await app.inject({ method: 'GET', url: '/api/v1/bots/hello/events', headers });
+    const resent = events
+      .json<{ events: { kind: string; payload: Record<string, unknown> }[] }>()
+      .events.find((e) => e.kind === 'config.resent');
+    expect(resent?.payload).toEqual({ version: 1, changedBy: '42' });
+  });
+
+  it('answers a push to a stopped bot with 202 and records its failed outcome', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const headers = { cookie: built.cookie };
+    await app.inject({
+      method: 'PUT',
+      url: '/api/v1/bots/hello/config/global',
+      headers,
+      payload: { greeting: 'Howdy' },
+    });
+    await h.config.settled('hello');
+    await h.supervisor.stop('hello', '42');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/bots/hello/config/push',
+      headers,
+    });
+    expect(res.statusCode).toBe(202);
+    await h.config.settled('hello');
+    const events = await app.inject({ method: 'GET', url: '/api/v1/bots/hello/events', headers });
+    const kinds = events.json<{ events: { kind: string }[] }>().events.map((e) => e.kind);
+    expect(kinds).toContain('config.failed');
+    expect(kinds.indexOf('config.resent')).toBeGreaterThan(kinds.indexOf('config.failed'));
+  });
+
+  it('refuses to push to an unprovisioned bot', async () => {
+    const h = await harness();
+    h.docker.add('stray');
+    await h.supervisor.refresh();
+    const built = await appFor(h);
+    app = built.app;
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/bots/stray/config/push',
+      headers: { cookie: built.cookie },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json<{ error: string }>().error).toBeTruthy();
+  });
+
+  it('summarizes health per bucket with the worst status and boundary rules', async () => {
+    const h = await harness();
+    const T = new Date('2026-12-09T12:00:00Z');
+    const built = await appFor(h, () => T);
+    app = built.app;
+    const headers = { cookie: built.cookie };
+    const at = (iso: string, status: 'ok' | 'degraded' | 'unreachable' | 'starting'): void => {
+      void h.store.insertHealth({
+        botId: 'hello',
+        checkedAt: new Date(iso),
+        status,
+        configVersion: null,
+        payload: {},
+      });
+    };
+    at('2026-12-09T10:59:59Z', 'unreachable'); // before the window
+    at('2026-12-09T11:00:00Z', 'ok'); // boundary start, bucket 0
+    at('2026-12-09T11:14:59Z', 'degraded'); // bucket 0 worst
+    at('2026-12-09T11:15:00Z', 'ok'); // boundary, bucket 1
+    at('2026-12-09T11:20:00Z', 'unreachable'); // bucket 1 worst
+    at('2026-12-09T11:25:00Z', 'ok');
+    at('2026-12-09T11:45:00Z', 'starting'); // bucket 3
+    at('2026-12-09T12:00:00Z', 'unreachable'); // at now, excluded
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/health/summary?hours=1&bucketMinutes=15',
+      headers,
+    });
+    expect(res.json()).toEqual({
+      from: '2026-12-09T11:00:00.000Z',
+      bucketMinutes: 15,
+      bots: [{ id: 'hello', buckets: ['degraded', 'unreachable', null, 'starting'] }],
+    });
+  });
+
+  it('uses 24 hours of 15-minute buckets by default and lists unprovisioned bots as null', async () => {
+    const h = await harness();
+    h.docker.add('stray');
+    await h.supervisor.refresh();
+    const built = await appFor(h, () => new Date('2026-12-09T12:00:00Z'));
+    app = built.app;
+    await h.store.insertHealth({
+      botId: 'hello',
+      checkedAt: new Date('2026-12-09T11:59:00Z'),
+      status: 'ok',
+      configVersion: null,
+      payload: {},
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/health/summary',
+      headers: { cookie: built.cookie },
+    });
+    const body = res.json<{
+      from: string;
+      bucketMinutes: number;
+      bots: { id: string; buckets: (string | null)[] }[];
+    }>();
+    expect(body.from).toBe('2026-12-08T12:00:00.000Z');
+    expect(body.bucketMinutes).toBe(15);
+    expect(body.bots.map((b) => b.id)).toEqual(['hello', 'stray']);
+    expect(body.bots[0]?.buckets).toHaveLength(96);
+    expect(body.bots[0]?.buckets.at(-1)).toBe('ok');
+    expect(body.bots[0]?.buckets.filter((b) => b === null)).toHaveLength(95);
+    expect(body.bots[1]?.buckets).toEqual(Array.from({ length: 96 }, () => null));
+  });
+
+  it('rejects out-of-range or malformed summary parameters', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const headers = { cookie: built.cookie };
+    for (const query of [
+      'hours=0',
+      'hours=169',
+      'hours=1.5',
+      'hours=abc',
+      'bucketMinutes=10',
+      'bucketMinutes=',
+      'bucketMinutes=120',
+    ]) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/v1/health/summary?${query}`,
+        headers,
+      });
+      expect(res.statusCode, query).toBe(400);
+      expect(res.json<{ error: string }>().error).toBeTruthy();
+    }
+    const max = await app.inject({
+      method: 'GET',
+      url: '/api/v1/health/summary?hours=168&bucketMinutes=60',
+      headers,
+    });
+    expect(max.statusCode).toBe(200);
+    expect(max.json<{ bots: { buckets: unknown[] }[] }>().bots[0]?.buckets).toHaveLength(168);
   });
 });

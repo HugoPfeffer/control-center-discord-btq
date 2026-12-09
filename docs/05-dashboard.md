@@ -55,12 +55,14 @@ PUT    /api/v1/bots/:id/config/guilds/:guildId
 DELETE /api/v1/bots/:id/config/guilds/:guildId
 GET    /api/v1/bots/:id/config/revisions
 POST   /api/v1/bots/:id/config/revisions/:version/restore
+POST   /api/v1/bots/:id/config/push              -> 202 { version }, re-sends the stored configuration (D-44); records config.resent, then config.applied or config.failed (a stopped container records config.failed)
 
 GET    /api/v1/bots/:id/logs/stream            -> server-sent events, one log line per event
 
 GET    /api/v1/platform/status
 POST   /api/v1/platform/alerts/test
 GET    /api/v1/platform/events
+GET    /api/v1/health/summary?hours=&bucketMinutes=  -> { from, bucketMinutes, bots: [{ id, buckets }] } (D-44)
 ```
 
 For `curl` without a browser, `docker compose run --rm control-plane session create --user <discordId>` prints a session cookie for an allowlisted user; the operator already has database access over SSH, so this adds no new trust.

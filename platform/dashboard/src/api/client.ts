@@ -5,6 +5,7 @@ import type {
   ConfigView,
   Guild,
   HealthSample,
+  HealthSummary,
   Me,
   PlatformEvent,
   PlatformStatus,
@@ -194,6 +195,20 @@ export async function restoreRevision(id: string, version: number): Promise<numb
     `${botPath(id)}/config/revisions/${String(version)}/restore`,
   );
   return body.version;
+}
+
+/** Sends the stored configuration to the bot again (D-44). Resolves to the version re-sent. */
+export async function resendConfig(id: string): Promise<number> {
+  const body = await requestJson<Version>('POST', `${botPath(id)}/config/push`);
+  return body.version;
+}
+
+/** Every bot's health, worst status per bucket (D-44). */
+export async function getHealthSummary(hours = 24, bucketMinutes = 15): Promise<HealthSummary> {
+  return requestJson<HealthSummary>(
+    'GET',
+    `/api/v1/health/summary?hours=${String(hours)}&bucketMinutes=${String(bucketMinutes)}`,
+  );
 }
 
 export function logStreamUrl(id: string, tail?: number): string {

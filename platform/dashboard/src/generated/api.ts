@@ -726,6 +726,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/bots/{id}/config/push': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send the stored configuration to the bot again, without a new version (D-44)
+     * @description For a push that failed (delivery.lastError set). Answers once the push is queued; the outcome shows up as config.applied or config.failed and in the bot's config delivery. Records a config.resent event.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: components['parameters']['botId'];
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['Version'];
+          };
+        };
+        404: components['responses']['Error'];
+        /** @description Nothing stored yet (version 0) */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/bots/{id}/logs/stream': {
     parameters: {
       query?: never;
@@ -755,6 +803,57 @@ export interface paths {
             'text/event-stream': string;
           };
         };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/health/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Every bot's health history, worst status per time bucket (D-44)
+     * @description Bucket i covers [from + i * bucketMinutes, from + (i + 1) * bucketMinutes), where from is now minus hours. A bucket holds the worst status among its samples, in the order unreachable, degraded, starting, stopping, ok; null when it has no sample. Every known bot is listed, an unprovisioned one with all buckets null.
+     */
+    get: {
+      parameters: {
+        query?: {
+          hours?: number;
+          bucketMinutes?: 5 | 15 | 30 | 60;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** Format: date-time */
+              from: string;
+              bucketMinutes: number;
+              bots: {
+                id: string;
+                /** @description hours * 60 / bucketMinutes entries, oldest first. */
+                buckets: ('ok' | 'degraded' | 'starting' | 'stopping' | 'unreachable' | null)[];
+              }[];
+            };
+          };
+        };
+        400: components['responses']['Error'];
       };
     };
     put?: never;

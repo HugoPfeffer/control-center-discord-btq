@@ -1,11 +1,14 @@
 /** In-memory Store for unit tests. Same semantics as pg.ts, no persistence. */
 import {
   GLOBAL_GUILD,
+  HEALTH_WORST_FIRST,
+  healthRank,
   type BotPatch,
   type BotRow,
   type CurrentRow,
   type DeliveryRow,
   type EventRow,
+  type HealthBucketRow,
   type HealthRow,
   type RevisionRow,
   type SessionRow,
@@ -86,6 +89,34 @@ export class MemoryStore implements Store {
     const keep = this.health.filter((h) => h.checkedAt >= before);
     this.health.splice(0, n, ...keep);
     return Promise.resolve(n - keep.length);
+  }
+  worstHealthByBucket(
+    botIds: readonly string[],
+    since: Date,
+    until: Date,
+    bucketMinutes: number,
+  ): Promise<HealthBucketRow[]> {
+    const wanted = new Set(botIds);
+    const bucketMs = bucketMinutes * 60_000;
+    // Rank 0 is the worst status; a lower rank is worse.
+    const worst = new Map<string, { botId: string; bucket: number; rank: number }>();
+    for (const h of this.health) {
+      if (!wanted.has(h.botId)) continue;
+      const t = h.checkedAt.getTime();
+      if (t < since.getTime() || t >= until.getTime()) continue;
+      const bucket = Math.floor((t - since.getTime()) / bucketMs);
+      const key = `${h.botId}\u0000${String(bucket)}`;
+      const rank = healthRank(h.status);
+      const current = worst.get(key);
+      if (!current || rank < current.rank) worst.set(key, { botId: h.botId, bucket, rank });
+    }
+    return Promise.resolve(
+      [...worst.values()].map((w) => ({
+        botId: w.botId,
+        bucket: w.bucket,
+        status: HEALTH_WORST_FIRST[w.rank] ?? 'degraded',
+      })),
+    );
   }
 
   getConfigCurrent(botId: string): Promise<CurrentRow[]> {

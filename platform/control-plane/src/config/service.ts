@@ -226,10 +226,17 @@ export class ConfigService {
       return;
     }
     if (!client) {
+      // The outcome is an event like any other push, so a dashboard waiting for it is not left hanging.
+      // No alert: a stopped bot is an operator choice, not an outage to page about.
+      const error = 'bot container not running';
       await this.o.store.setDelivery(botId, {
         pushedVersion: payload.version,
         lastPushAt: new Date(),
-        lastError: 'bot container not running',
+        lastError: error,
+      });
+      await this.o.store.insertEvent(botId, 'config.failed', {
+        version: payload.version,
+        error,
       });
       return;
     }

@@ -140,4 +140,18 @@ describe('ConfigService', () => {
     await h.config.settled('hello');
     expect((await h.config.view('hello')).delivery.lastError).toMatch(/not running/);
   });
+
+  it('records config.failed when the container is not running, so the outcome is an event', async () => {
+    const h = await harness();
+    h.docker.emit({ action: 'die', containerId: 'ctr-hello', exitCode: 1 });
+    await h.supervisor.refresh();
+    await h.config.putGlobal('hello', { mode: 'loud' }, 'u');
+    await h.config.settled('hello');
+    const events = await h.store.listEvents('hello', 10);
+    expect(events.find((e) => e.kind === 'config.failed')?.payload).toEqual({
+      version: 1,
+      error: 'bot container not running',
+    });
+    expect(h.alerter.sent.map((a) => a.kind)).not.toContain('config.failed');
+  });
 });

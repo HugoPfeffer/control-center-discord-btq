@@ -5,6 +5,24 @@
 export type BotState = 'unprovisioned' | 'running' | 'stopped' | 'crash_looping' | 'unknown';
 export type DesiredState = 'running' | 'stopped';
 export type HealthStatus = 'ok' | 'degraded' | 'starting' | 'stopping' | 'unreachable';
+/** Statuses from worst to best; a health bucket reports the first one it contains. */
+export const HEALTH_WORST_FIRST: readonly HealthStatus[] = [
+  'unreachable',
+  'degraded',
+  'starting',
+  'stopping',
+  'ok',
+];
+
+/**
+ * Rank of a status in HEALTH_WORST_FIRST (0 is the worst). A status outside the list
+ * ranks as degraded: the bot reported something the dashboard cannot name, which
+ * must not read as healthy. Both stores use this rule.
+ */
+export function healthRank(status: string): number {
+  const rank = HEALTH_WORST_FIRST.indexOf(status as HealthStatus);
+  return rank === -1 ? HEALTH_WORST_FIRST.indexOf('degraded') : rank;
+}
 
 export const GLOBAL_GUILD = '*';
 
@@ -72,6 +90,14 @@ export interface EventRow {
   occurredAt: Date;
 }
 
+/** The worst status a bot reported in one time bucket (see Store.worstHealthByBucket). */
+export interface HealthBucketRow {
+  botId: string;
+  /** Zero-based index of the bucket counted from the window start. */
+  bucket: number;
+  status: HealthStatus;
+}
+
 export interface SessionRow {
   id: string;
   discordUserId: string;
@@ -96,6 +122,18 @@ export interface Store {
   listHealth(botId: string, since: Date): Promise<HealthRow[]>;
   latestHealth(botId: string): Promise<HealthRow | null>;
   pruneHealth(before: Date): Promise<number>;
+  /**
+   * The worst status per bot and bucket for samples of the given bots in [since, until).
+   * Bucket i covers [since + i * bucketMinutes, since + (i + 1) * bucketMinutes); a sample
+   * on a boundary belongs to the later bucket. Buckets without samples are absent.
+   * Passing the bot ids lets the store read each bot's index range, not the whole table.
+   */
+  worstHealthByBucket(
+    botIds: readonly string[],
+    since: Date,
+    until: Date,
+    bucketMinutes: number,
+  ): Promise<HealthBucketRow[]>;
 
   getConfigCurrent(botId: string): Promise<CurrentRow[]>;
   /**

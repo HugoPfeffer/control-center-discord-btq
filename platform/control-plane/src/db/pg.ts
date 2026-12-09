@@ -15,6 +15,8 @@ import {
   type CurrentRow,
   type DeliveryRow,
   type EventRow,
+  HEALTH_WORST_FIRST,
+  type HealthBucketRow,
   type HealthRow,
   type RevisionRow,
   type SessionRow,
@@ -161,6 +163,43 @@ export class PgStore implements Store {
   async pruneHealth(before: Date): Promise<number> {
     const r = await this.sql`delete from platform.bot_health where checked_at < ${before}`;
     return r.count;
+  }
+  async worstHealthByBucket(
+    botIds: readonly string[],
+    since: Date,
+    until: Date,
+    bucketMinutes: number,
+  ): Promise<HealthBucketRow[]> {
+    if (botIds.length === 0) return [];
+    // One pass: the severity CASE ranks statuses (5 is the worst), max() keeps the worst per
+    // bot and bucket, and the bucket is the whole number of bucket lengths since `since`.
+    // The bot_id filter lets the primary key (bot_id, checked_at) serve the range.
+    // Unknown statuses rank as degraded, as healthRank() does for the memory store.
+    const bucketSeconds = bucketMinutes * 60;
+    const ids = [...botIds];
+    const rows = await this.sql<Row[]>`
+      select bot_id, bucket, max(severity) as severity from (
+        select bot_id,
+          floor(extract(epoch from (checked_at - ${since}::timestamptz)) / ${bucketSeconds}::int)::int as bucket,
+          case status
+            when 'unreachable' then 5
+            when 'degraded' then 4
+            when 'starting' then 3
+            when 'stopping' then 2
+            when 'ok' then 1
+            else 4
+          end as severity
+        from platform.bot_health
+        where bot_id = any(${ids}::text[])
+          and checked_at >= ${since}::timestamptz and checked_at < ${until}::timestamptz
+      ) samples
+      group by bot_id, bucket`;
+    return rows.map((r) => ({
+      botId: r['bot_id'] as string,
+      bucket: Number(r['bucket']),
+      // Severity 5 is HEALTH_WORST_FIRST[0]; the list is ordered worst first.
+      status: HEALTH_WORST_FIRST[5 - Number(r['severity'])] ?? 'degraded',
+    }));
   }
 
   async getConfigCurrent(botId: string): Promise<CurrentRow[]> {

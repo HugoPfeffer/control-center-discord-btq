@@ -52,3 +52,55 @@ describe('generateConfigType', () => {
     ).toThrow(/array without items/);
   });
 });
+
+describe('generateConfigType with an embed-shaped property', () => {
+  it('emits nested objects and an array of objects for an embed widget', () => {
+    const out = generateConfigType({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        embed: {
+          'x-scope': 'guild',
+          type: 'object',
+          additionalProperties: false,
+          default: {},
+          'x-ui': {
+            widget: 'embed',
+            previewValues: { ranking: '#1 of 8' },
+            previewMessages: ['content'],
+          },
+          properties: {
+            title: { type: 'string', maxLength: 256, default: '' },
+            author: {
+              type: 'object',
+              additionalProperties: false,
+              default: {},
+              properties: { name: { type: 'string', maxLength: 256, default: '' } },
+            },
+            fields: {
+              type: 'array',
+              maxItems: 25,
+              default: [],
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  name: { type: 'string', maxLength: 256 },
+                  inline: { type: 'boolean' },
+                },
+              },
+            },
+            timestamp: { type: 'boolean', default: false },
+          },
+        },
+      },
+    });
+    expect(out).toContain('embed: {');
+    expect(out).toContain('title?: string;');
+    expect(out).toContain('author?: {');
+    expect(out).toContain('name?: string;');
+    expect(out).toContain('fields?: Array<{');
+    expect(out).toContain('inline?: boolean;');
+    expect(out).toContain('timestamp?: boolean;');
+  });
+});

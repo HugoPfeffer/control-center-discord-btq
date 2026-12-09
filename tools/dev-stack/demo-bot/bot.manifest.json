@@ -4,7 +4,10 @@
   "name": "Demo Tracker",
   "description": "Local dev demo bot: exercises every configuration scope and widget. No commands, no handlers.",
   "version": "0.1.0",
-  "runtime": { "language": "typescript", "sdkVersion": "0.1.0" },
+  "runtime": {
+    "language": "typescript",
+    "sdkVersion": "0.1.0"
+  },
   "discord": {
     "intents": ["Guilds", "MessageContent"],
     "installScope": "private"
@@ -24,9 +27,17 @@
           "additionalProperties": false,
           "required": ["slug", "name", "thumbUrl"],
           "properties": {
-            "slug": { "type": "string", "pattern": "^[a-z0-9_]+$" },
-            "name": { "type": "string" },
-            "thumbUrl": { "type": "string", "format": "uri" }
+            "slug": {
+              "type": "string",
+              "pattern": "^[a-z0-9_]+$"
+            },
+            "name": {
+              "type": "string"
+            },
+            "thumbUrl": {
+              "type": "string",
+              "format": "uri"
+            }
           }
         },
         "default": [
@@ -41,7 +52,10 @@
             "thumbUrl": "https://example.com/maps/bravo.png"
           }
         ],
-        "x-ui": { "group": "Maps", "order": 1 }
+        "x-ui": {
+          "group": "Maps",
+          "order": 1
+        }
       },
       "mode": {
         "x-scope": "global",
@@ -50,14 +64,21 @@
         "enum": ["quiet", "loud"],
         "default": "quiet",
         "x-restartRequired": true,
-        "x-ui": { "group": "Behaviour", "order": 1 }
+        "x-ui": {
+          "group": "Behaviour",
+          "order": 1
+        }
       },
       "embedColor": {
         "x-scope": "global",
         "description": "Accent colour for embeds.",
         "type": "string",
         "default": "#5865f2",
-        "x-ui": { "widget": "color", "group": "Appearance", "order": 1 }
+        "x-ui": {
+          "widget": "color",
+          "group": "Appearance",
+          "order": 1
+        }
       },
       "limits": {
         "x-scope": "global",
@@ -65,11 +86,25 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "maxPerDay": { "type": "integer", "minimum": 1, "maximum": 100, "default": 5 },
-          "strict": { "type": "boolean", "default": false }
+          "maxPerDay": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 5
+          },
+          "strict": {
+            "type": "boolean",
+            "default": false
+          }
         },
-        "default": { "maxPerDay": 5, "strict": false },
-        "x-ui": { "group": "Behaviour", "order": 2 }
+        "default": {
+          "maxPerDay": 5,
+          "strict": false
+        },
+        "x-ui": {
+          "group": "Behaviour",
+          "order": 2
+        }
       },
       "timezone": {
         "x-scope": "guild",
@@ -87,7 +122,11 @@
         "description": "Channel that receives announcements. Null disables them.",
         "type": ["string", "null"],
         "default": null,
-        "x-ui": { "widget": "channel", "group": "Announcements", "order": 1 }
+        "x-ui": {
+          "widget": "channel",
+          "group": "Announcements",
+          "order": 1
+        }
       },
       "reminderMinutes": {
         "x-scope": "guild",
@@ -96,21 +135,193 @@
         "minimum": 1,
         "maximum": 1440,
         "default": 30,
-        "x-ui": { "group": "Schedule", "order": 2 }
+        "x-ui": {
+          "group": "Schedule",
+          "order": 2
+        }
       },
       "enabled": {
         "x-scope": "guild",
         "description": "Turns the tracker on for this server.",
         "type": "boolean",
         "default": true,
-        "x-ui": { "group": "General", "order": 1 }
+        "x-ui": {
+          "group": "General",
+          "order": 1
+        }
       },
       "notes": {
         "x-scope": "guild",
         "description": "Free-form notes for moderators.",
         "type": "string",
         "default": "",
-        "x-ui": { "widget": "textarea", "group": "General", "order": 2 }
+        "x-ui": {
+          "widget": "textarea",
+          "group": "General",
+          "order": 2
+        }
+      },
+      "announcementEmbed": {
+        "x-scope": "guild",
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Embed posted with each announcement.",
+        "x-ui": {
+          "group": "Announcements",
+          "order": 2,
+          "widget": "embed",
+          "help": "{map} is the map of the day.",
+          "previewValues": {
+            "map": "Mirage"
+          },
+          "previewMessages": ["notes"]
+        },
+        "properties": {
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "default": "#5865f2"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 256,
+            "default": "Map of the day: {map}"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^(https?://\\S+)?$",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "default": "Queue up on **{map}** tonight."
+          },
+          "author": {
+            "type": "object",
+            "additionalProperties": false,
+            "default": {
+              "name": "",
+              "url": "",
+              "iconUrl": ""
+            },
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 256,
+                "default": ""
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^(https?://\\S+)?$",
+                "default": ""
+              },
+              "iconUrl": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^(https?://\\S+)?$",
+                "default": ""
+              }
+            },
+            "required": ["name", "url", "iconUrl"]
+          },
+          "thumbnailUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^(https?://\\S+)?$",
+            "default": ""
+          },
+          "imageUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^(https?://\\S+)?$",
+            "default": ""
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 10,
+            "default": [],
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "value", "inline"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
+                "inline": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "footer": {
+            "type": "object",
+            "additionalProperties": false,
+            "default": {
+              "text": "",
+              "iconUrl": ""
+            },
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 2048,
+                "default": ""
+              },
+              "iconUrl": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^(https?://\\S+)?$",
+                "default": ""
+              }
+            },
+            "required": ["text", "iconUrl"]
+          },
+          "timestamp": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "default": {
+          "color": "#5865f2",
+          "title": "Map of the day: {map}",
+          "url": "",
+          "description": "Queue up on **{map}** tonight.",
+          "author": {
+            "name": "",
+            "url": "",
+            "iconUrl": ""
+          },
+          "thumbnailUrl": "",
+          "imageUrl": "",
+          "fields": [],
+          "footer": {
+            "text": "",
+            "iconUrl": ""
+          },
+          "timestamp": false
+        },
+        "required": [
+          "color",
+          "title",
+          "url",
+          "description",
+          "author",
+          "thumbnailUrl",
+          "imageUrl",
+          "fields",
+          "footer",
+          "timestamp"
+        ]
       }
     }
   },

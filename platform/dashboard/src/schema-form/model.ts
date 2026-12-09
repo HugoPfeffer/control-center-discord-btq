@@ -1,3 +1,4 @@
+import { assertEmbedShape } from './embed/shape';
 import { UnsupportedSchemaError } from './UnsupportedSchemaError';
 import type { ConfigSchema, FieldError, PropertySchema, SchemaFormProps } from './types';
 
@@ -241,6 +242,9 @@ export function assertRenderable(schema: ConfigSchema): void {
 function assertPropertyRenderable(schema: PropertySchema, pointer: string): void {
   assertAllowedKeywords(schema, pointer);
   const info = typeInfo(schema, pointer);
+  if (schema['x-ui']?.widget === 'embed') {
+    assertEmbedShape(schema, pointer);
+  }
   if (info.base === 'object') {
     for (const [name, child] of Object.entries(schema.properties ?? {})) {
       assertPropertyRenderable(child, pointerFor(pointer, name));

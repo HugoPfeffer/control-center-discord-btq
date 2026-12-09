@@ -59,25 +59,82 @@ export interface BotConfig {
     reason: string;
   }>;
   /**
-   * Title of the ranking embed.
-   * {season} is replaced by the current season number.
+   * The embed under every /pago reply.
+   * {ranking} in the description is replaced by the ranking. {season} works in every text.
    * @scope guild
-   * @default "🏆 Ranking de treinos"
+   * @default {"color":"#2ecc71","title":"🏆 Ranking de treinos","url":"","description":"{ranking}","author":{"name":"","url":"","iconUrl":""},"thumbnailUrl":"","imageUrl":"","fields":[],"footer":{"text":"Só um /pago por dia conta para o ranking.","iconUrl":""},"timestamp":false}
    */
-  embedTitle: string;
-  /**
-   * Colour of the bar on the left of the ranking embed.
-   * @scope guild
-   * @default "#2ecc71"
-   */
-  embedColor: string;
-  /**
-   * Small text under the ranking. Leave empty for no footer.
-   * {season} is replaced by the current season number.
-   * @scope guild
-   * @default "Só um /pago por dia conta para o ranking."
-   */
-  embedFooter: string;
+  embed: {
+    /**
+     * Colour of the bar on the left of the embed.
+     * @default "#2ecc71"
+     */
+    color: string;
+    /**
+     * Title of the embed. Empty for no title.
+     * @default "🏆 Ranking de treinos"
+     */
+    title: string;
+    /**
+     * Where the title links to. Empty for no link.
+     * @default ""
+     */
+    url: string;
+    /**
+     * Text of the embed. {ranking} is replaced by the ranking, exactly once.
+     * @default "{ranking}"
+     */
+    description: string;
+    /**
+     * Line above the title. Omitted when its name is empty.
+     * @default {"name":"","url":"","iconUrl":""}
+     */
+    author: {
+      /** @default "" */
+      name: string;
+      /** @default "" */
+      url: string;
+      /** @default "" */
+      iconUrl: string;
+    };
+    /**
+     * Small picture in the top right corner. Empty for none.
+     * @default ""
+     */
+    thumbnailUrl: string;
+    /**
+     * Large picture under the fields. Empty for none.
+     * @default ""
+     */
+    imageUrl: string;
+    /**
+     * Extra named blocks below the description.
+     * @default []
+     */
+    fields: Array<{
+      /** Heading of the field. */
+      name: string;
+      /** Text of the field. */
+      value: string;
+      /** Sits next to the previous inline field, up to three per row. */
+      inline: boolean;
+    }>;
+    /**
+     * Small text at the bottom. Omitted when its text is empty.
+     * @default {"text":"Só um /pago por dia conta para o ranking.","iconUrl":""}
+     */
+    footer: {
+      /** @default "Só um /pago por dia conta para o ranking." */
+      text: string;
+      /** @default "" */
+      iconUrl: string;
+    };
+    /**
+     * Show the time the reply was sent.
+     * @default false
+     */
+    timestamp: boolean;
+  };
   /**
    * Shown in the embed while nobody has points in the current season.
    * @scope guild

@@ -1,8 +1,7 @@
-import { defineBot, EmbedBuilder, MessageFlags } from '@platform/sdk';
+import { defineBot, MessageFlags } from '@platform/sdk';
 import { buildCommands } from './commands.js';
 import type { BotConfig } from './config.generated.js';
 import { runPago } from './pago.js';
-import { embedColorValue } from './ranking.js';
 import { createCheckinStore } from './store.js';
 
 const bot = defineBot<BotConfig>({
@@ -54,14 +53,10 @@ const bot = defineBot<BotConfig>({
         day: result.day,
         season: result.season,
       });
-      const embed = new EmbedBuilder()
-        .setColor(embedColorValue(settings.embedColor))
-        .setTitle(result.embed.title)
-        .setDescription(result.embed.description);
-      if (result.embed.footer !== '') embed.setFooter({ text: result.embed.footer });
       await interaction.editReply({
         content: result.content,
-        embeds: [embed],
+        // The API embed as built by ranking.ts; discord.js takes it as it is.
+        embeds: [result.embed],
         // The names are there to be read, not to notify anyone.
         allowedMentions: { parse: [] },
       });

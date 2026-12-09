@@ -31,8 +31,150 @@ const PRIVILEGED = new Set(['GuildMembers', 'GuildPresences', 'MessageContent'])
 
 type Schema = Record<string, unknown>;
 
+/** One node of the embed shape in config-schema.rules.json. */
+interface EmbedRule {
+  readonly type: string;
+  readonly pattern?: string;
+  readonly maxLength?: number;
+  readonly maxItems?: number;
+  readonly url?: boolean;
+  readonly properties?: Readonly<Record<string, EmbedRule>>;
+  readonly items?: EmbedRule;
+}
+
+const embedRules = rules.widgets.embed;
+
 function isObject(v: unknown): v is Schema {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((item: unknown) => typeof item === 'string');
+}
+
+/** Checks a schema node against the rule for the same place in the embed shape. */
+function checkEmbedValue(node: Schema, rule: EmbedRule, path: string, ctx: CheckContext): void {
+  if (node['type'] !== rule.type) {
+    ctx.fail(`${path} must be type "${rule.type}"`);
+    return;
+  }
+  if (rule.type === 'object') {
+    checkEmbedObject(node, rule.properties ?? {}, path, ctx);
+  } else if (rule.type === 'array') {
+    const maxItems = node['maxItems'];
+    if (typeof maxItems !== 'number') {
+      ctx.fail(`${path} must declare maxItems`);
+    } else if (rule.maxItems !== undefined && maxItems > rule.maxItems) {
+      ctx.fail(`${path} maxItems must be at most ${String(rule.maxItems)}`);
+    }
+    const items = node['items'];
+    if (!isObject(items)) ctx.fail(`${path}/items must be a schema object`);
+    else if (rule.items) checkEmbedValue(items, rule.items, `${path}/items`, ctx);
+  } else if (rule.type === 'string') {
+    // A URL key carries the shared urlPattern; color carries its own pattern and is exempt from maxLength.
+    const expected = rule.url === true ? embedRules.urlPattern : rule.pattern;
+    if (expected !== undefined && node['pattern'] !== expected) {
+      ctx.fail(`${path} must have pattern ${JSON.stringify(expected)}`);
+    }
+    if (rule.pattern === undefined) {
+      const maxLength = node['maxLength'];
+      if (typeof maxLength !== 'number') {
+        ctx.fail(`${path} must declare maxLength`);
+      } else if (rule.maxLength !== undefined && maxLength > rule.maxLength) {
+        ctx.fail(`${path} maxLength must be at most ${String(rule.maxLength)}`);
+      }
+    }
+  }
+}
+
+/**
+ * required must name exactly the declared property names, so a guild override is validated
+ * as the whole object (overrides are validated without defaults).
+ */
+function checkRequiredLists(node: Schema, props: Schema, path: string, ctx: CheckContext): void {
+  const declaredKeys = Object.keys(props);
+  const required = node['required'];
+  const listed = isStringArray(required) ? required : [];
+  const missing = declaredKeys.filter((key) => !listed.includes(key));
+  if (missing.length > 0) {
+    ctx.fail(`${path} must list every property in required (missing: ${missing.join(', ')})`);
+  }
+  const extra = listed.filter((key) => !declaredKeys.includes(key));
+  if (extra.length > 0) {
+    ctx.fail(`${path} required lists ${extra.join(', ')}, which is not a property`);
+  }
+}
+
+/** An embed object (top level, author, footer or a fields item) is closed and uses only declared keys. */
+function checkEmbedObject(
+  node: Schema,
+  shape: Readonly<Record<string, EmbedRule>>,
+  path: string,
+  ctx: CheckContext,
+): void {
+  if (node['additionalProperties'] !== false) {
+    ctx.fail(`${path} must have additionalProperties false`);
+  }
+  const declared = new Map<string, EmbedRule>(Object.entries(shape));
+  const props = node['properties'];
+  if (!isObject(props)) {
+    ctx.fail(`${path} must declare properties`);
+    return;
+  }
+  checkRequiredLists(node, props, path, ctx);
+  for (const [key, child] of Object.entries(props)) {
+    const childPath = `${path}/properties/${key}`;
+    const rule = declared.get(key);
+    if (!rule) {
+      ctx.fail(`${childPath} is not a property of the embed widget`);
+      continue;
+    }
+    if (!isObject(child)) {
+      ctx.fail(`${childPath} must be a schema object`);
+      continue;
+    }
+    checkEmbedValue(child, rule, childPath, ctx);
+  }
+}
+
+/** x-ui.previewValues and x-ui.previewMessages: shape, the widget they need, and names that exist. */
+function checkPreviewKeys(ui: Schema, path: string, rootProps: Schema, ctx: CheckContext): void {
+  const keys = rules.extensions['x-ui'].properties;
+  const widgetFor = {
+    previewValues: keys.previewValues.onlyWithWidget,
+    previewMessages: keys.previewMessages.onlyWithWidget,
+  };
+  const values = ui['previewValues'];
+  if (values !== undefined) {
+    if (ui['widget'] !== widgetFor.previewValues) {
+      ctx.fail(
+        `${path} x-ui.previewValues is only allowed with widget "${widgetFor.previewValues}"`,
+      );
+    }
+    const isStringMap =
+      isObject(values) && Object.values(values).every((v) => typeof v === 'string');
+    if (!isStringMap) ctx.fail(`${path} x-ui.previewValues must be an object of strings`);
+  }
+  const messages = ui['previewMessages'];
+  if (messages !== undefined) {
+    if (ui['widget'] !== widgetFor.previewMessages) {
+      ctx.fail(
+        `${path} x-ui.previewMessages is only allowed with widget "${widgetFor.previewMessages}"`,
+      );
+    }
+    if (!isStringArray(messages)) {
+      ctx.fail(`${path} x-ui.previewMessages must be an array of strings`);
+    } else {
+      for (const name of messages) {
+        const target = rootProps[name];
+        if (!isObject(target) || target['type'] !== 'string') {
+          ctx.fail(
+            `${path} x-ui.previewMessages names "${name}", which is not a top-level string property`,
+          );
+        }
+      }
+    }
+  }
 }
 
 export function readManifestFile(botDir: string, ctx: CheckContext): LoadedManifest | null {
@@ -128,6 +270,7 @@ export function checkConfigSchemaRules(schema: Schema, ctx: CheckContext): void 
     ctx.fail('configSchema.properties must be an object');
     return;
   }
+  const rootProps: Schema = props;
 
   const ajv = new Ajv2020({ allErrors: true, strict: true });
   ajvFormats.default(ajv);
@@ -173,6 +316,10 @@ export function checkConfigSchemaRules(schema: Schema, ctx: CheckContext): void 
           !(typeof ui['widget'] === 'string' && widgets.has(ui['widget']))
         ) {
           ctx.fail(`${path} x-ui.widget must be one of ${[...widgets].join(', ')}`);
+        }
+        checkPreviewKeys(ui, path, rootProps, ctx);
+        if (ui['widget'] === 'embed') {
+          checkEmbedValue(prop, { type: 'object', properties: embedRules.properties }, path, ctx);
         }
       }
     }

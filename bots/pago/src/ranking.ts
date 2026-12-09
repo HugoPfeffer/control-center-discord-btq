@@ -28,17 +28,50 @@ export interface RankedRow extends RankingRow {
   position: number;
 }
 
+export interface RankingEmbedField {
+  name: string;
+  value: string;
+  inline: boolean;
+}
+
+/**
+ * A Discord API embed, the shape `embeds` takes in a message. Structurally the
+ * same as discord.js's `APIEmbed`, so the reply can pass it on unchanged.
+ * Keys the guild left empty are absent, not empty strings.
+ */
 export interface RankingEmbed {
-  title: string;
+  title?: string;
+  url?: string;
   description: string;
-  /** Empty when the guild configured no footer. */
-  footer: string;
+  color: number;
+  author?: { name: string; url?: string; icon_url?: string };
+  thumbnail?: { url: string };
+  image?: { url: string };
+  fields?: RankingEmbedField[];
+  footer?: { text: string; icon_url?: string };
+  /** ISO 8601, when the guild turned the timestamp on. */
+  timestamp?: string;
 }
 
 export type LabelSettings = Pick<BotConfig, 'pointLabelSingular' | 'pointLabelPlural'>;
 
 export type EmbedSettings = LabelSettings &
-  Pick<BotConfig, 'embedTitle' | 'embedFooter' | 'emptyRankingText' | 'showMedals' | 'rankingSize'>;
+  Pick<BotConfig, 'embed' | 'emptyRankingText' | 'showMedals' | 'rankingSize'>;
+
+/**
+ * The manifest makes every key of `embed`, `author` and `footer` required, and a guild
+ * override is validated without defaults, so a key is present in a stored value. The
+ * fallbacks below still read a missing key as empty (and the colour as the default one), so
+ * a document the schema did not check can never stop a reply from being sent.
+ */
+const DEFAULT_EMBED_COLOR = '#2ecc71';
+type EmbedValue = NonNullable<BotConfig['embed']>;
+/** The fields the bot reads, each optional: a stored document is not always checked against defaults. */
+type LooseEmbed = Partial<Omit<EmbedValue, 'author' | 'footer'>> & {
+  author?: Partial<EmbedValue['author']>;
+  footer?: Partial<EmbedValue['footer']>;
+};
+const text = (value: string | undefined): string => value ?? '';
 
 export type ReplySettings = LabelSettings & Pick<BotConfig, 'countedMessage' | 'repeatMessage'>;
 
@@ -141,17 +174,8 @@ function positionLabel(position: number, showMedals: boolean): string {
   return medal ?? `**${String(position)}.**`;
 }
 
-export function buildRankingEmbed(
-  rows: readonly RankingRow[],
-  season: number,
-  settings: EmbedSettings,
-): RankingEmbed {
-  const values = { season: String(season) };
-  const title = fillTemplate(settings.embedTitle, values);
-  const footer = fillTemplate(settings.embedFooter, values);
-  if (rows.length === 0) {
-    return { title, description: settings.emptyRankingText, footer };
-  }
+/** The ranking lines `{ranking}` stands for: the top `rankingSize`, then how many more there are. */
+function rankingLines(rows: readonly RankingRow[], settings: EmbedSettings): string {
   const size = Math.min(Math.max(settings.rankingSize, 1), MAX_RANKING_LINES);
   const lines = rank(rows)
     .slice(0, size)
@@ -165,7 +189,89 @@ export function buildRankingEmbed(
       hidden === 1 ? '… e mais 1 participante' : `… e mais ${String(hidden)} participantes`,
     );
   }
-  return { title, description: lines.join('\n'), footer };
+  return lines.join('\n');
+}
+
+/**
+ * The normalised URL when the value is an absolute http or https URL with a host that `new URL`
+ * parses, otherwise undefined.
+ * The manifest pattern only checks the scheme and the absence of spaces, which lets through strings
+ * such as `https://[` that Discord would refuse. Such a link is left out and the rest of the embed sent.
+ */
+function httpUrl(value: string | undefined): string | undefined {
+  if (value === undefined || value === '') return undefined;
+  try {
+    const url = new URL(value);
+    const web = url.protocol === 'http:' || url.protocol === 'https:';
+    // `http:///x` parses with the host taken from the path; send the normalised form.
+    return web && url.hostname !== '' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The guild's embed with its placeholders filled. `{season}` is filled in every
+ * text. `{ranking}` is filled only in the description, in the same single pass,
+ * so ranking text is never templated again and `{ranking}` in any other text
+ * stays as written. Empty keys are left out, and `footer` needs text: an icon
+ * without text is dropped, since Discord requires footer text.
+ */
+export function buildRankingEmbed(
+  rows: readonly RankingRow[],
+  season: number,
+  settings: EmbedSettings,
+  now: Date,
+): RankingEmbed {
+  const embed: LooseEmbed = settings.embed;
+  const values = { season: String(season) };
+  const fill = (template: string): string => fillTemplate(template, values);
+  const ranking = rows.length === 0 ? settings.emptyRankingText : rankingLines(rows, settings);
+
+  const result: RankingEmbed = {
+    // A missing description falls back to the bare placeholder, so the ranking is still shown.
+    description: fillTemplate(embed.description ?? '{ranking}', { ...values, ranking }),
+    color: embedColorValue(embed.color ?? DEFAULT_EMBED_COLOR),
+  };
+  const title = text(embed.title);
+  if (title !== '') result.title = fill(title);
+  const url = httpUrl(embed.url);
+  if (url !== undefined) result.url = url;
+
+  const authorName = text(embed.author?.name);
+  if (authorName !== '') {
+    const author: NonNullable<RankingEmbed['author']> = { name: fill(authorName) };
+    const authorUrl = httpUrl(embed.author?.url);
+    if (authorUrl !== undefined) author.url = authorUrl;
+    const authorIcon = httpUrl(embed.author?.iconUrl);
+    if (authorIcon !== undefined) author.icon_url = authorIcon;
+    result.author = author;
+  }
+
+  const thumbnail = httpUrl(embed.thumbnailUrl);
+  if (thumbnail !== undefined) result.thumbnail = { url: thumbnail };
+  const image = httpUrl(embed.imageUrl);
+  if (image !== undefined) result.image = { url: image };
+
+  const fields = embed.fields ?? [];
+  if (fields.length > 0) {
+    result.fields = fields.map((field) => ({
+      name: fill(field.name),
+      value: fill(field.value),
+      inline: field.inline,
+    }));
+  }
+
+  const footerText = text(embed.footer?.text);
+  if (footerText !== '') {
+    const footer: NonNullable<RankingEmbed['footer']> = { text: fill(footerText) };
+    const footerIcon = httpUrl(embed.footer?.iconUrl);
+    if (footerIcon !== undefined) footer.icon_url = footerIcon;
+    result.footer = footer;
+  }
+
+  if (embed.timestamp) result.timestamp = now.toISOString();
+  return result;
 }
 
 export interface ReplyFacts {

@@ -315,3 +315,29 @@ describe('assertRenderable keyword allowlist', () => {
     }).not.toThrow();
   });
 });
+
+describe('assertRenderable embed widget', () => {
+  const embedWith = (properties: Record<string, PropertySchema>): ConfigSchema => ({
+    type: 'object',
+    properties: {
+      embed: {
+        type: 'object',
+        additionalProperties: false,
+        'x-ui': { widget: 'embed' },
+        properties,
+      },
+    },
+  });
+
+  it('throws UnsupportedSchemaError for an embed with a key the widget does not know', () => {
+    expect(() => {
+      assertRenderable(embedWith({ title: { type: 'string' }, bogus: { type: 'string' } }));
+    }).toThrow(UnsupportedSchemaError);
+  });
+
+  it('accepts an embed that declares a subset of the keys', () => {
+    expect(() => {
+      assertRenderable(embedWith({ title: { type: 'string', maxLength: 256 } }));
+    }).not.toThrow();
+  });
+});

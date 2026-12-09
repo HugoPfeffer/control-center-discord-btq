@@ -30,10 +30,14 @@ export interface ConfigPropertySchema {
   'x-scope'?: ConfigScope;
   'x-restartRequired'?: boolean;
   'x-ui'?: {
-    widget?: 'textarea' | 'color' | 'channel' | 'role' | 'duration';
+    widget?: 'textarea' | 'color' | 'channel' | 'role' | 'duration' | 'embed';
     order?: number;
     group?: string;
     help?: string;
+    /** Sample text for {name} placeholders in an embed preview. Only with widget "embed". */
+    previewValues?: Record<string, string>;
+    /** Top-level string properties the embed preview can show above the embed. Only with widget "embed". */
+    previewMessages?: string[];
   };
   type?: string | string[];
   description?: string;

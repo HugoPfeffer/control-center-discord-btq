@@ -1,5 +1,6 @@
 import type * as React from 'react';
 import { useContext, useState } from 'react';
+import { EmbedField } from './embed/EmbedField';
 import { IdScopeContext } from './idScope';
 import { UnsupportedSchemaError } from './UnsupportedSchemaError';
 import {
@@ -102,9 +103,8 @@ export function SchemaField(props: FieldProps): React.JSX.Element {
     );
 
   if (info.base === 'object') {
-    const doc: Record<string, unknown> = isRecord(shown) ? shown : {};
-    const properties = schema.properties ?? {};
-    return (
+    // Every object shares this frame: legend, restart badge, header actions, help and own errors.
+    const frame = (body: React.ReactNode): React.JSX.Element => (
       <fieldset id={id} className="stack" aria-describedby={describedBy}>
         <legend>
           {label} {restart}
@@ -112,24 +112,41 @@ export function SchemaField(props: FieldProps): React.JSX.Element {
         {headerRow}
         {helpNodes}
         {errorNodes}
-        {isNull
-          ? null
-          : Object.entries(properties).map(([key, child]) => (
-              <SchemaField
-                key={key}
-                pointer={pointerFor(pointer, key)}
-                label={labelFor(key)}
-                schema={child}
-                value={valueAt(doc, key, child)}
-                onChange={(next) => {
-                  onChange({ ...doc, [key]: next });
-                }}
-                errors={errors}
-                disabled={controlDisabled}
-                actions={null}
-              />
-            ))}
+        {body}
       </fieldset>
+    );
+    if (schema['x-ui']?.widget === 'embed') {
+      return frame(
+        <EmbedField
+          pointer={pointer}
+          schema={schema}
+          value={shown}
+          onChange={onChange}
+          errors={errors}
+          disabled={controlDisabled}
+        />,
+      );
+    }
+    const doc: Record<string, unknown> = isRecord(shown) ? shown : {};
+    const properties = schema.properties ?? {};
+    return frame(
+      isNull
+        ? null
+        : Object.entries(properties).map(([key, child]) => (
+            <SchemaField
+              key={key}
+              pointer={pointerFor(pointer, key)}
+              label={labelFor(key)}
+              schema={child}
+              value={valueAt(doc, key, child)}
+              onChange={(next) => {
+                onChange({ ...doc, [key]: next });
+              }}
+              errors={errors}
+              disabled={controlDisabled}
+              actions={null}
+            />
+          )),
     );
   }
 

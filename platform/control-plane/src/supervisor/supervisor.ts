@@ -5,7 +5,7 @@
  * the restarting; this observes, records and alerts (D-12).
  */
 import type { Alerter } from '../alerts/webhook.js';
-import { BotClient } from '../bots/protocol-client.js';
+import { BotClient, type Manifest } from '../bots/protocol-client.js';
 import type { ContainerSummary, DockerClient, DockerEvent } from '../docker/client.js';
 import type { BotRow, BotState, Store } from '../db/types.js';
 import type { Logger } from '../logger.js';
@@ -38,6 +38,19 @@ export class SupervisorError extends Error {
   }
 }
 
+/** Identifies one start of one container. A redeploy changes the id, a restart the start time. */
+function startKey(container: ContainerSummary): string {
+  return `${container.id}@${container.startedAt?.toISOString() ?? ''}`;
+}
+
+/** Copies onto the in-memory row what `syncManifest` wrote to the store. */
+function applyManifest(row: BotRow, manifest: Manifest): void {
+  row.manifest = manifest;
+  row.name = manifest.name;
+  row.description = manifest.description;
+  row.version = manifest.version;
+}
+
 export class Supervisor {
   private runtimes = new Map<string, BotRuntime>();
   private refreshQueue: Promise<void> = Promise.resolve();
@@ -45,6 +58,8 @@ export class Supervisor {
   /** Bot id -> time until which exits count as deliberate (stop, restart, crash-loop stop). */
   private readonly deliberateUntil = new Map<string, number>();
   private readonly clients = new Map<string, BotClient>();
+  /** Bot id -> the container start (see `startKey`) whose manifest was read, and that manifest. */
+  private readonly manifestReadFor = new Map<string, { key: string; manifest: Manifest | null }>();
   private readonly now: () => number;
   private readonly crash: { threshold: number; windowMs: number };
   private abort: AbortController | null = null;
@@ -116,7 +131,7 @@ export class Supervisor {
       if (state !== row.state) patch.state = state;
       await this.o.store.updateBot(row.id, patch);
       row.state = state;
-      if (container.state === 'running' && row.manifest === null) await this.fetchManifest(row);
+      await this.syncManifest(row);
     }
   }
 
@@ -127,32 +142,54 @@ export class Supervisor {
     return 'stopped';
   }
 
-  /** Reads the manifest over the protocol and stores it. Quiet on failure; the next refresh retries. */
-  async fetchManifest(row: BotRow): Promise<void> {
+  /**
+   * Makes the stored manifest the one the running container serves. A manifest
+   * is a file in the bot's image, so it can only change when the container is
+   * replaced or restarted: it is read once per container start, and again
+   * after this process restarts. Without the re-read a redeployed bot would
+   * keep the config form and validation of the release it was first seen with.
+   * Called on every refresh and health poll; a failed read is retried by the next.
+   */
+  async syncManifest(row: BotRow): Promise<void> {
+    const container = this.runtimes.get(row.id)?.container;
+    if (container?.state !== 'running') return;
+    const key = startKey(container);
+    const read = this.manifestReadFor.get(row.id);
+    // Already read for this start, unless the store has no manifest at all.
+    if (read?.key === key && (row.manifest !== null || read.manifest === null)) {
+      // A refresh that listed its rows just before the health poll stored the
+      // manifest holds a row from before that write.
+      if (read.manifest) applyManifest(row, read.manifest);
+      return;
+    }
     const client = this.clientFor(row);
     if (!client) return;
+    let manifest: Manifest;
     try {
-      const manifest = await client.manifest();
-      if (manifest.id !== row.id) {
-        this.o.logger.error('manifest id does not match container label', {
-          botId: row.id,
-          manifestId: manifest.id,
-        });
-        return;
-      }
-      await this.o.store.updateBot(row.id, {
-        name: manifest.name,
-        description: manifest.description,
-        version: manifest.version,
-        manifest: manifest,
-      });
-      row.manifest = manifest;
-      row.name = manifest.name;
-      row.version = manifest.version;
-      this.o.logger.info('manifest fetched', { botId: row.id, version: manifest.version });
+      manifest = await client.manifest();
     } catch (err) {
       this.o.logger.debug('manifest fetch failed', { botId: row.id, err });
+      return;
     }
+    if (manifest.id !== row.id) {
+      // The image is the wrong one for this label. It will say the same until
+      // the container is replaced, so this start is not asked again.
+      this.o.logger.error('manifest id does not match container label', {
+        botId: row.id,
+        manifestId: manifest.id,
+      });
+      this.manifestReadFor.set(row.id, { key, manifest: null });
+      return;
+    }
+    await this.o.store.updateBot(row.id, {
+      name: manifest.name,
+      description: manifest.description,
+      version: manifest.version,
+      manifest: manifest,
+    });
+    applyManifest(row, manifest);
+    this.manifestReadFor.set(row.id, { key, manifest });
+    this.o.logger.info('manifest fetched', { botId: row.id, version: manifest.version });
   }
 
   private requireContainer(id: string): {

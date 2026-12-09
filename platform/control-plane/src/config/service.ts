@@ -50,6 +50,13 @@ export interface ConfigServiceOptions {
 
 const SNOWFLAKE = /^[0-9]{15,22}$/;
 
+function pick(
+  document: Record<string, unknown>,
+  keep: (key: string) => boolean,
+): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(document).filter(([key]) => keep(key)));
+}
+
 export class ConfigService {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly retryDelays: number[];
@@ -85,9 +92,16 @@ export class ConfigService {
     const { validator } = await this.botAndValidator(botId);
     const rows = await this.o.store.getConfigCurrent(botId);
     const globalRow = rows.find((r) => r.guildId === GLOBAL_GUILD);
-    const global = { ...validator.defaults(), ...(globalRow?.document ?? {}) };
+    // Stored documents outlive the schema they were saved under. A field the
+    // bot's current manifest no longer declares, or no longer scopes to guilds,
+    // is left out: the bot rejects a whole payload over one unknown key.
+    const declared = (key: string): boolean => Object.hasOwn(validator.schema.properties, key);
+    const global = pick({ ...validator.defaults(), ...(globalRow?.document ?? {}) }, declared);
     const guilds: Record<string, Record<string, unknown>> = {};
-    for (const r of rows) if (r.guildId !== GLOBAL_GUILD) guilds[r.guildId] = r.document;
+    for (const r of rows) {
+      if (r.guildId === GLOBAL_GUILD) continue;
+      guilds[r.guildId] = pick(r.document, (key) => validator.guildScoped.has(key));
+    }
     return { version: Math.max(1, await this.latestVersion(botId)), global, guilds };
   }
 

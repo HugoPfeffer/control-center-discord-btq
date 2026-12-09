@@ -1,7 +1,7 @@
 {
   "name": "@platform/bot-pago",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Daily training check-in with a per-server ranking: one /pago per member per day.",
   "type": "module",
   "files": [

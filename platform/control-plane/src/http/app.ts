@@ -120,8 +120,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (!timingSafeEqual(digest(given), digest(bot.protocolToken))) {
       return reply.code(401).send({ error: 'unauthorized' });
     }
-    // The bot serves its manifest before requesting its first configuration.
-    if (bot.manifest === null) await supervisor.refresh();
+    // A bot asks once, at startup, and serves its manifest before it asks. Read
+    // that manifest first, so the answer follows the schema of the release that
+    // is asking and not of the one that ran before it.
+    await supervisor.refresh();
     try {
       return await config.effectivePayload(bot.id);
     } catch (err) {

@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { Sessions, SESSION_COOKIE } from '../auth/sessions.js';
 import { readEnv } from '../env.js';
 import { memoryLogger } from '../logger.js';
-import { GUILD, harness, TOKEN, type Harness } from '../test-helpers.js';
+import { GUILD, harness, helloManifest, TOKEN, type Harness } from '../test-helpers.js';
 import { buildApp } from './app.js';
 
 const ENV = {
@@ -120,6 +120,29 @@ describe('control plane http', () => {
     expect(await h.store.listRevisions('hello', 10)).toHaveLength(0);
   });
 
+  it('answers a redeployed bot under the manifest it now serves', async () => {
+    const h = await harness();
+    ({ app } = await appFor(h));
+    // The new release adds a field; its container replaces the old one and asks for config.
+    const manifest = helloManifest();
+    (manifest['configSchema'] as { properties: Record<string, unknown> }).properties['farewell'] = {
+      'x-scope': 'guild',
+      type: 'string',
+      default: 'Bye',
+    };
+    h.bot.manifest = manifest;
+    const old = h.docker.containers.get('ctr-hello');
+    if (!old) throw new Error('fixture container missing');
+    h.docker.containers.delete(old.id);
+    h.docker.containers.set('ctr-hello-next', { ...old, id: 'ctr-hello-next' });
+
+    const config = await app.inject({
+      url: '/v1/bots/hello/config',
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(config.json()).toMatchObject({ global: { greeting: 'Hello', farewell: 'Bye' } });
+  });
+
   it('requires a session on the dashboard api and reports who is logged in', async () => {
     const h = await harness();
     const built = await appFor(h);
@@ -164,7 +187,8 @@ describe('control plane http', () => {
       bots: [
         {
           id: 'hello',
-          name: 'hello',
+          // The manifest's name, read from the running bot, not the name it was provisioned under.
+          name: 'Hello',
           state: 'running',
           intents: ['Guilds'],
           config: { storedVersion: 0, stale: false },

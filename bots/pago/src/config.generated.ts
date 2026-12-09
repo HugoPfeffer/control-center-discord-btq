@@ -36,6 +36,29 @@ export interface BotConfig {
    */
   rankingSize: number;
   /**
+   * Season the ranking counts. Raise it to restart the ranking from zero.
+   * Nothing is deleted: earlier seasons stay stored, and setting the number back shows that season again. On the day the season changes everyone can /pago again.
+   * @scope guild
+   * @default 1
+   */
+  season: number;
+  /**
+   * Points added to or taken from a member, on top of their check-ins.
+   * Set this per server, not globally. An entry counts only in the season it names. To cancel a check-in, add an entry with negative points.
+   * @scope guild
+   * @default []
+   */
+  adjustments: Array<{
+    /** The member's Discord user ID (enable Developer Mode in Discord, right-click the member, Copy User ID). */
+    userId: string;
+    /** Positive adds points, negative takes them away. */
+    points: number;
+    /** Season this entry counts in, normally the current one. It is ignored in any other season. */
+    season: number;
+    /** Why, for whoever reads this list later. Not shown in Discord. */
+    reason: string;
+  }>;
+  /**
    * Title of the ranking embed.
    * {season} is replaced by the current season number.
    * @scope guild

@@ -10,6 +10,6 @@ The starter uses the Guilds intent and keeps no tables or scheduled jobs. The SD
 
 ## When extending this bot
 
-- [ ] Describe its purpose and commands here and in the README.
+- [ ] Describe its purpose and commands here and in the README. Commands are for members; anything for the operator (a setting, a reset, a correction) is a config field, never a command.
 - [ ] Record each config field’s scope, any tables and their guild keys, and any bot-specific secrets by variable name.
 - [ ] Capture the bot-specific invariants a future maintainer needs to preserve.

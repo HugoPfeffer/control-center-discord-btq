@@ -3,7 +3,7 @@
   "id": "pago",
   "name": "Pago",
   "description": "Daily training check-in: /pago counts once per member per day and shows the server ranking.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "runtime": {
     "language": "typescript",
     "sdkVersion": "0.1.0"
@@ -71,6 +71,60 @@
         "x-ui": {
           "group": "Ranking",
           "order": 4
+        }
+      },
+      "season": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9999,
+        "default": 1,
+        "description": "Season the ranking counts. Raise it to restart the ranking from zero.",
+        "x-ui": {
+          "group": "Season",
+          "order": 1,
+          "help": "Nothing is deleted: earlier seasons stay stored, and setting the number back shows that season again. On the day the season changes everyone can /pago again."
+        }
+      },
+      "adjustments": {
+        "x-scope": "guild",
+        "type": "array",
+        "maxItems": 100,
+        "default": [],
+        "description": "Points added to or taken from a member, on top of their check-ins.",
+        "x-ui": {
+          "group": "Season",
+          "order": 2,
+          "help": "Set this per server, not globally. An entry counts only in the season it names. To cancel a check-in, add an entry with negative points."
+        },
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["userId", "points", "season", "reason"],
+          "properties": {
+            "userId": {
+              "type": "string",
+              "pattern": "^[0-9]{17,20}$",
+              "description": "The member's Discord user ID (enable Developer Mode in Discord, right-click the member, Copy User ID)."
+            },
+            "points": {
+              "type": "integer",
+              "minimum": -1000,
+              "maximum": 1000,
+              "description": "Positive adds points, negative takes them away."
+            },
+            "season": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999,
+              "description": "Season this entry counts in, normally the current one. It is ignored in any other season."
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Why, for whoever reads this list later. Not shown in Discord."
+            }
+          }
         }
       },
       "embedTitle": {

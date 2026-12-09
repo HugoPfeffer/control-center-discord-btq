@@ -1,6 +1,6 @@
 # Bot contract
 
-Last updated 2026-12-07. This is the most important document in the repository. Anything that can be checked here is checked by `platform/contract-tests`.
+Last updated 2026-12-09. This is the most important document in the repository. Anything that can be checked here is checked by `platform/contract-tests`.
 
 The dashboard uses the VM’s public HTTPS IP origin (D-41). The bot-facing URLs below use Compose service names on the internal network.
 
@@ -107,12 +107,13 @@ Nothing else is guaranteed. Bot-specific secrets go in the same env file and are
 - Bot code reads config only through the SDK accessor, never from env, files or its own tables.
 - Applying a config change must be non-disruptive: no gateway reconnect, no dropped interactions. If a field cannot be applied live, the bot declares it with `x-restartRequired: true` and the dashboard says so.
 - If a change alters slash command definitions, for example choice lists derived from config, the SDK re-registers commands as part of applying the change. The reference case is the CS2 tracker's map pool.
+- Everything an operator does to a bot is configuration, edited in the Control Center (D-42). That covers settings and texts, and it covers operator actions: a reset is a season number the operator raises, a correction is an entry in a list. The bot declares each as a field in `configSchema` and reads it like any other. Commands read configuration to do their work, as every handler does through the accessor. What a bot never offers is a slash command for the operator: one that shows its settings, changes them, or stands in for a field.
 
 ### Discord
 
 - Slash commands and components only by default. Message content handling is a per-bot decision recorded in the manifest's intents.
 - Commands are registered per guild for every guild the bot is in, not globally. Guild registration is instant; global takes up to an hour and does not fit a live-config platform. The SDK registers on startup, on guild join, and on config change.
-- Admin gating uses Discord permissions on the command definition, not checks in handler code, so the gate is visible in the Discord UI.
+- Slash commands are for the members who use the bot. A bot registers no operator commands: none gated on a Discord permission (`default_member_permissions`), none that checks for an administrator in handler code, none that sets up, tunes, resets or manages the bot or its data. What an operator needs is a config field (D-42).
 
 ### Data
 
@@ -182,7 +183,7 @@ The CS2 tracker and training tracker from `HugoPfeffer/discord-bot-lambda` map o
 | DynamoDB tables keyed by `guild_id`                            | Tables in `bot_cs2_tracker` keyed by `guild_id`. Same optimistic concurrency pattern on `updated_at`.                                                            |
 | Persistent dashboard message per guild                         | Row per guild holding `dashboard_message_id` and `dashboard_channel_id`. Unchanged.                                                                              |
 | EventBridge watcher every minute                               | SDK scheduler, `capabilities.scheduler: true`.                                                                                                                   |
-| `/pago-remove` admin-only                                      | `defaultMemberPermissions: Administrator` on the command definition.                                                                                             |
+| `/pago-remove` admin-only                                      | No command. A correction is an entry in a guild-scoped config list the operator edits in the Control Center (D-42); `bots/pago` has one as `adjustments`.        |
 | Day boundary fixed at UTC                                      | `timezone` config field, scope `guild`, default `UTC`. Per-server override from the dashboard.                                                                   |
 | Secrets in `.env` loaded by CDK                                | Bot env file on the VM. Same variables, no CDK.                                                                                                                  |
 

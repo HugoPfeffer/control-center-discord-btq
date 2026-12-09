@@ -46,7 +46,7 @@ One TypeScript service. It is the only process that touches the Docker socket an
 
 Responsibilities:
 
-- **Discovery.** Lists containers carrying the `platform.bot.id` label and registers each as a bot. Fetches each bot's manifest over the bot protocol. A bot must have been provisioned first (see below); an unprovisioned label is shown as `unprovisioned` and nothing else happens.
+- **Discovery.** Lists containers carrying the `platform.bot.id` label and registers each as a bot. Fetches each bot's manifest over the bot protocol, once per container start: a deploy that replaces a bot's container brings its new manifest, and with it the new config form, without anything else being done. A bot must have been provisioned first (see below); an unprovisioned label is shown as `unprovisioned` and nothing else happens.
 - **Provisioning.** `control-plane provision <id>` is a one-shot command run by the operator. It creates the bot's Postgres schema and role, generates the protocol token, and writes `DATABASE_URL` and `PLATFORM_BOT_TOKEN` into `deploy/env/<id>.env`. It is the only time the control plane writes to the host filesystem (D-27).
 - **Supervision.** Start, stop, restart. Listens to Docker events to detect crashes and restart loops. Docker's own restart policy performs the restart; the control plane observes and alerts (D-12).
 - **Health.** Polls every bot's health endpoint on an interval and records the result.

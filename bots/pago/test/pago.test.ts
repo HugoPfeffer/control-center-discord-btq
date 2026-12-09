@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildCommands } from '../src/commands.js';
 import type { BotConfig } from '../src/config.generated.js';
 import { runPago } from '../src/pago.js';
 import type { CheckinStore } from '../src/store.js';
@@ -19,6 +20,13 @@ function pago(
 ) {
   return runPago({ store, guildId, userId, now, settings: { ...DEFAULTS, ...overrides } });
 }
+
+const adjustment = (userId: string, points: number, season = 1) => ({
+  userId,
+  points,
+  season,
+  reason: 'test',
+});
 
 describe('runPago on the manifest defaults', () => {
   it('counts the first /pago of the day and shows the ranking', async () => {
@@ -78,34 +86,51 @@ describe('runPago with settings changed', () => {
     expect(next.embed.description).toBe('🥇 <@u1> — **4 treinos**');
   });
 
-  it('counts adjustments into the total it reports', async () => {
-    const store = memoryStore();
-    await store.addAdjustment({
-      guildId: 'g',
-      userId: 'u1',
-      points: 5,
-      reason: '',
-      createdBy: 'admin',
-    });
-    const result = await pago(store, 'u1', MORNING);
-    expect(result.content).toContain('**6 treinos**');
-  });
-
-  it('starts from zero in a new season and lets the same day count again', async () => {
+  it('adds the configured adjustments to the totals it reports', async () => {
     const store = memoryStore();
     await pago(store, 'u1', MORNING);
-    await store.startSeason('g', 'admin');
-    const result = await pago(store, 'u1', SAME_EVENING, { embedTitle: 'Temporada {season}' });
+    const result = await pago(store, 'u2', MORNING, {
+      adjustments: [adjustment('u1', 5), adjustment('u2', -1), adjustment('u3', 2)],
+    });
+    expect(result.content).toContain('**0 treinos**');
+    expect(result.embed.description.split('\n')).toEqual([
+      '🥇 <@u1> — **6 treinos**',
+      '🥈 <@u3> — **2 treinos**',
+      '🥉 <@u2> — **0 treinos**',
+    ]);
+  });
+
+  it('starts from zero when the season is raised and lets the same day count again', async () => {
+    const store = memoryStore();
+    await pago(store, 'u1', MORNING);
+    const settings = {
+      season: 2,
+      embedTitle: 'Temporada {season}',
+      // Belongs to season 1, so it does not follow the member into season 2.
+      adjustments: [adjustment('u1', 10, 1)],
+    };
+    const result = await pago(store, 'u1', SAME_EVENING, settings);
     expect(result.counted).toBe(true);
     expect(result.season).toBe(2);
     expect(result.embed.title).toBe('Temporada 2');
     expect(result.embed.description).toBe('🥇 <@u1> — **1 treino**');
+    expect((await pago(store, 'u1', SAME_EVENING, settings)).counted).toBe(false);
+  });
+
+  it('shows an earlier season again when the season is set back, with nothing lost', async () => {
+    const store = memoryStore();
+    await pago(store, 'u1', MORNING);
+    await pago(store, 'u2', MORNING, { season: 2 });
+    const back = await pago(store, 'u1', SAME_EVENING, { adjustments: [adjustment('u1', 10, 1)] });
+    expect(back.counted).toBe(false);
+    expect(back.embed.description).toBe('🥇 <@u1> — **11 treinos**');
   });
 });
 
 describe('configuration as the SDK delivers it', () => {
   const GUILD = '123456789012345678';
   const OTHER = '876543210987654321';
+  const MEMBER = '111111111111111111';
 
   it('applies a live edit and a guild override without touching other guilds', async () => {
     const config = await manifestConfig();
@@ -114,7 +139,14 @@ describe('configuration as the SDK delivers it', () => {
     const pushed = config.validate({
       version: 1,
       global: { pointLabelSingular: 'ponto', pointLabelPlural: 'pontos' },
-      guilds: { [GUILD]: { pointsPerCheckin: 2, embedTitle: 'Só aqui' } },
+      guilds: {
+        [GUILD]: {
+          pointsPerCheckin: 2,
+          embedTitle: 'Só aqui',
+          season: 3,
+          adjustments: [{ userId: MEMBER, points: 4, season: 3, reason: 'bônus' }],
+        },
+      },
     });
     expect(pushed.ok).toBe(true);
     if (!pushed.ok) return;
@@ -124,27 +156,30 @@ describe('configuration as the SDK delivers it', () => {
     const here = await runPago({
       store,
       guildId: GUILD,
-      userId: 'u1',
+      userId: MEMBER,
       now: MORNING,
       settings: config.forGuild(GUILD),
     });
+    expect(here.season).toBe(3);
     expect(here.embed.title).toBe('Só aqui');
-    // The guild inherits the global labels and adds its own points.
-    expect(here.embed.description).toBe('🥇 <@u1> — **2 pontos**');
+    // The guild inherits the global labels and adds its own points, season and adjustment.
+    expect(here.embed.description).toBe(`🥇 <@${MEMBER}> — **6 pontos**`);
 
     const there = await runPago({
       store,
       guildId: OTHER,
-      userId: 'u1',
+      userId: MEMBER,
       now: MORNING,
       settings: config.forGuild(OTHER),
     });
+    expect(there.season).toBe(1);
     expect(there.embed.title).toBe(DEFAULTS.embedTitle);
-    expect(there.embed.description).toBe('🥇 <@u1> — **1 ponto**');
+    expect(there.embed.description).toBe(`🥇 <@${MEMBER}> — **1 ponto**`);
   });
 
   it('rejects values the manifest does not allow', async () => {
     const config = await manifestConfig();
+    const entry = { userId: MEMBER, points: 1, season: 1, reason: '' };
     const bad: Record<string, unknown>[] = [
       { dayStartHour: 24 },
       { pointsPerCheckin: 0 },
@@ -154,12 +189,42 @@ describe('configuration as the SDK delivers it', () => {
       { embedTitle: '   ' },
       { countedMessage: '\n' },
       { timezone: 'Mars/Olympus' },
+      { season: 0 },
+      { adjustments: [{ ...entry, userId: '@alguem' }] },
+      { adjustments: [{ ...entry, points: 1001 }] },
+      { adjustments: [{ ...entry, season: 0 }] },
+      { adjustments: [{ userId: MEMBER, points: 1 }] },
+      // No season: a new entry has none until the operator states it.
+      { adjustments: [{ userId: MEMBER, points: 1, reason: '' }] },
+      { adjustments: [{ ...entry, extra: true }] },
     ];
     for (const global of bad) {
       expect(config.validate({ version: 1, global, guilds: {} }).ok, JSON.stringify(global)).toBe(
         false,
       );
     }
-    expect(config.validate({ version: 1, global: { embedFooter: '' }, guilds: {} }).ok).toBe(true);
+    for (const global of [{ embedFooter: '' }, { adjustments: [entry] }, { adjustments: [] }]) {
+      expect(config.validate({ version: 1, global, guilds: {} }).ok, JSON.stringify(global)).toBe(
+        true,
+      );
+    }
+  });
+});
+
+describe('buildCommands', () => {
+  it('registers /pago for every member and no operator command', () => {
+    // What Discord receives, read back as plain JSON.
+    const commands = JSON.parse(JSON.stringify(buildCommands())) as {
+      name: string;
+      default_member_permissions?: string | null;
+      options?: unknown[];
+    }[];
+    expect(commands.map((command) => command.name)).toEqual(['pago']);
+    // Operators configure the bot in the Control Center: no command is gated
+    // on a permission, and none takes options that could carry settings.
+    for (const command of commands) {
+      expect(command.default_member_permissions ?? null).toBeNull();
+      expect(command.options ?? []).toEqual([]);
+    }
   });
 });

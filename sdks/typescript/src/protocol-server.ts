@@ -51,13 +51,10 @@ export function bearerMatches(header: string | undefined, token: string): boolea
 
 export function buildProtocolServer(options: ProtocolServerOptions): FastifyInstance {
   const { token, handlers, logger } = options;
-  const expected = digest(token);
   const app = Fastify({ logger: false, forceCloseConnections: 'idle' });
 
   app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
-    const header = request.headers.authorization;
-    const match = header === undefined ? null : /^Bearer\s+(\S+)$/i.exec(header);
-    if (!match || !timingSafeEqual(digest(match[1] ?? ''), expected)) {
+    if (!bearerMatches(request.headers.authorization, token)) {
       const body: ProtocolError = { error: 'unauthorized' };
       await reply.code(401).send(body);
     }

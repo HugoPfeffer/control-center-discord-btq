@@ -364,6 +364,50 @@ export async function checkGracefulShutdown(session: Session, ctx: CheckContext)
   ctx.note(`exited ${String(code)} after ${String(ms)} ms`);
 }
 
+/**
+ * Check 7, second half: a SIGTERM that arrives while the bot is still starting
+ * (its config fetch is retrying) must also end with exit 0 within 10 s. The check
+ * starts a fresh copy of the bot, waits until its protocol server answers, then
+ * sends SIGTERM. The copy is always killed when the check ends.
+ */
+export async function checkSigtermShutdown(
+  session: Session,
+  ctx: CheckContext,
+  startFresh: () => BotTarget,
+): Promise<void> {
+  const target = startFresh();
+  const fresh: Session = { ...session, target, lastHealth: null };
+  try {
+    const deadline = Date.now() + 10_000;
+    let answered = false;
+    while (!answered && Date.now() < deadline) {
+      try {
+        await call(fresh, 'GET', '/v1/health', { timeoutMs: 1000 });
+        answered = true;
+      } catch {
+        await sleep(100);
+      }
+    }
+    if (!answered) {
+      ctx.fail('bot did not answer GET /v1/health within 10 s of start');
+      return;
+    }
+    await target.terminate();
+    const code = await target.waitForExit(10_000);
+    if (code === null) {
+      ctx.fail('bot did not exit within 10 s of SIGTERM sent during startup');
+      return;
+    }
+    ctx.assert(
+      code === 0,
+      `exit code after SIGTERM during startup: expected 0, got ${String(code)}`,
+    );
+    if (code === 0) ctx.note('SIGTERM during startup: exited 0');
+  } finally {
+    await target.kill();
+  }
+}
+
 export interface SchemaCheckInput {
   /** Body of the last health snapshot taken during the run (Session.lastHealth). */
   lastHealth: unknown;

@@ -22,7 +22,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "generate": "openapi-typescript ../../platform/protocol/bot.openapi.yaml -o src/generated/bot-protocol.ts && openapi-typescript ../../platform/protocol/control-plane.openapi.yaml -o src/generated/control-plane-protocol.ts && prettier --write src/generated"
+    "generate": "openapi-typescript ../../platform/protocol/bot.openapi.yaml -o src/generated/bot-protocol.ts && prettier --write src/generated"
   },
   "dependencies": {
     "@platform/protocol": "workspace:*",

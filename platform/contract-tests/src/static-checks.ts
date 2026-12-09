@@ -10,6 +10,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import ajvFormats from 'ajv-formats';
 import type { CheckContext } from './report.js';
 import type { ProtocolValidators } from './openapi.js';
+import { misnamedMigrations } from './database.js';
 
 export interface LoadedManifest {
   raw: string;
@@ -409,5 +410,9 @@ export function checkFolderShape(botDir: string, ctx: CheckContext): void {
   if (existsSync(agents)) {
     const text = readFileSync(agents, 'utf8').trim();
     ctx.assert(text.length >= 200, 'AGENTS.md must have real content (at least 200 characters)');
+  }
+  // The SDK applies only NNNN_name.sql; any other .sql name would be skipped in production.
+  for (const name of misnamedMigrations(botDir)) {
+    ctx.fail(`migrations/${name} is not named NNNN_name.sql, so it would never be applied`);
   }
 }

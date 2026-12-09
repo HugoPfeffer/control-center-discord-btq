@@ -3,7 +3,6 @@
  * configuration at startup. See platform/protocol/control-plane.openapi.yaml.
  */
 import type { Logger } from './logger.js';
-import type { ConfigPayload } from './protocol.js';
 
 export interface FetchConfigOptions {
   platformUrl: string;
@@ -84,6 +83,3 @@ export async function fetchConfig(options: FetchConfigOptions): Promise<FetchCon
     await sleep(delay);
   }
 }
-
-/** Convenience wrapper for the payload shape, used by the orchestrator. */
-export type { ConfigPayload };

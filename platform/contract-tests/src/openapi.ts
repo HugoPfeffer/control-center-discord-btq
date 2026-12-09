@@ -11,13 +11,7 @@ import ajvFormats from 'ajv-formats';
 import { parse } from 'yaml';
 
 export type SchemaName =
-  | 'Error'
-  | 'Health'
-  | 'GuildList'
-  | 'ConfigPayload'
-  | 'ConfigApplied'
-  | 'ConfigRejected'
-  | 'ShutdownAccepted';
+  'Error' | 'Health' | 'GuildList' | 'ConfigApplied' | 'ConfigRejected' | 'ShutdownAccepted';
 
 interface OpenApiDocument {
   components: { schemas: Record<string, unknown> };

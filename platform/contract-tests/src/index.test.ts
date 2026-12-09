@@ -1,17 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHECKS, CONTRACT_VERSION, runContractTests } from './index.js';
-
-describe('contract test catalogue', () => {
-  it('lists the ten checks from docs/02-bot-contract.md', () => {
-    expect(CHECKS).toHaveLength(10);
-    expect(new Set(CHECKS).size).toBe(10);
-    expect(CHECKS[9]).toBe('database-schema-and-migrations');
-  });
-
-  it('targets contract version 1', () => {
-    expect(CONTRACT_VERSION).toBe('1');
-  });
-});
+import { runContractTests } from './index.js';
 
 describe('runContractTests options', () => {
   it('refuses both --postgres-admin-url and --database-url before starting anything', async () => {

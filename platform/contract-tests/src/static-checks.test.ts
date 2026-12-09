@@ -194,6 +194,24 @@ describe('checkFolderShape', () => {
   });
 });
 
+describe('checkFolderShape: migration names', () => {
+  it('fails each .sql file the SDK would never apply, and allows README and the right names', () => {
+    const dir = botFolder('sample', goodManifest());
+    writeFileSync(join(dir, 'migrations', '0001_create.sql'), 'select 1;');
+    writeFileSync(join(dir, 'migrations', 'README.md'), '# notes');
+    writeFileSync(join(dir, 'migrations', '0002_AddIndex.sql'), 'select 1;');
+    writeFileSync(join(dir, 'migrations', '003_add_index.sql'), 'select 1;');
+    writeFileSync(join(dir, 'migrations', '0004_add_index.SQL'), 'select 1;');
+    const ctx = new CheckContext();
+    checkFolderShape(dir, ctx);
+    expect(ctx.failures).toEqual([
+      'migrations/0002_AddIndex.sql is not named NNNN_name.sql, so it would never be applied',
+      'migrations/0004_add_index.SQL is not named NNNN_name.sql, so it would never be applied',
+      'migrations/003_add_index.sql is not named NNNN_name.sql, so it would never be applied',
+    ]);
+  });
+});
+
 describe('checkConfigSchemaRules: embed widget and previews', () => {
   const COLOR_PATTERN = rules.widgets.embed.properties.color.pattern;
   const URL_PATTERN = rules.widgets.embed.urlPattern;

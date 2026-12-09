@@ -41,3 +41,32 @@ describe('Database.migrate folder handling', () => {
     await expect(database().migrate(join(dir, 'missing'))).resolves.toEqual([]);
   });
 });
+
+describe('Database.migrate file names', () => {
+  it('warns about a .sql file the name rule rejects instead of skipping it silently', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sdk-db-names-'));
+    try {
+      await writeFile(join(dir, '0001_AddIndex.sql'), 'select 1;');
+      await writeFile(join(dir, 'README.md'), '# notes');
+      const lines: Record<string, unknown>[] = [];
+      // Answers every query with no rows: no migration is recorded, so none is applied.
+      const sql = (() => Promise.resolve([])) as unknown as Sql;
+      const database = new Database(
+        sql,
+        createLogger({
+          botId: 'sdk-db-names',
+          write: (line) => {
+            lines.push(JSON.parse(line) as Record<string, unknown>);
+          },
+        }),
+      );
+      expect(await database.migrate(dir)).toEqual([]);
+      expect(lines).toContainEqual(
+        expect.objectContaining({ level: 'warn', file: '0001_AddIndex.sql' }),
+      );
+      expect(lines.some((line) => line['file'] === 'README.md')).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

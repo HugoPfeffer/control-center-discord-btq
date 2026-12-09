@@ -59,6 +59,12 @@ export class Database {
       throw err;
     }
     const files = entries.filter((f) => MIGRATION_FILE.test(f)).sort();
+    // A .sql file the name rule rejects would never run. Say so, instead of skipping it silently.
+    for (const name of entries) {
+      if (/\.sql$/i.test(name) && !MIGRATION_FILE.test(name)) {
+        this.logger.warn('migration file name ignored, expected NNNN_name.sql', { file: name });
+      }
+    }
     await this.sql`
       create table if not exists _migrations (
         name text primary key,

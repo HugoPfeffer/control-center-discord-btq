@@ -59,6 +59,11 @@ export function upsertEnvLines(existing: string, values: Record<string, string>)
   return out.join('\n') + '\n';
 }
 
+/** True when the env file already holds both values the bot reads from it. */
+function hasCredentials(text: string): boolean {
+  return /^DATABASE_URL=\S/m.test(text) && /^PLATFORM_BOT_TOKEN=\S/m.test(text);
+}
+
 export async function provision(o: ProvisionOptions): Promise<ProvisionResult> {
   if (!BOT_ID.test(o.id) || o.id.length < 2 || o.id.length > 32) {
     throw new Error(`invalid bot id "${o.id}": [a-z0-9-]{2,32}, no leading or trailing hyphen`);
@@ -70,6 +75,14 @@ export async function provision(o: ProvisionOptions): Promise<ProvisionResult> {
   const envFile = join(o.envDir, `${o.id}.env`);
 
   if (existing && roleExists && !o.rotate) {
+    // The role password exists only in the env file. Without credentials there, a no-op
+    // would leave the bot unprovisioned for good, so say what to do instead.
+    const saved = await readFile(envFile, 'utf8').catch(() => '');
+    if (!hasCredentials(saved)) {
+      throw new Error(
+        `${envFile} has no DATABASE_URL or PLATFORM_BOT_TOKEN, and the generated password was never kept elsewhere; rerun with --rotate-token to issue new ones`,
+      );
+    }
     o.logger.info('already provisioned, nothing to do', { botId: o.id });
     return { id: o.id, role, schema, envFile, created: false, rotated: false };
   }

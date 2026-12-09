@@ -154,13 +154,27 @@ describe('ConfigService', () => {
     const before = h.bot.pushes.length;
     const first = h.config.push('hello');
     const follow = h.config.push('hello');
-    await expect(first).rejects.toThrow('store down');
+    // A failed push is logged, never surfaced as a rejection that nobody awaits.
+    await expect(first).resolves.toBeUndefined();
     await follow;
     expect(h.bot.pushes.length - before).toBe(1);
     await h.config.push('hello');
     await h.config.settled('hello');
     expect(h.bot.pushes.length - before).toBe(2);
     spy.mockRestore();
+  });
+
+  it('resolves, and logs, when the store fails during a push, so fire-and-forget callers cannot crash the process', async () => {
+    const h = await harness();
+    // getBot is the first store call of a push, outside the retry loop.
+    vi.spyOn(h.store, 'getBot').mockRejectedValueOnce(
+      new Error('Connection terminated unexpectedly'),
+    );
+    await expect(h.config.push('hello')).resolves.toBeUndefined();
+    expect(h.logs.filter((line) => line['msg'] === 'config push aborted')).toHaveLength(1);
+    // The next push works again.
+    await h.config.push('hello');
+    expect(h.bot.pushes.length).toBeGreaterThan(0);
   });
 
   it('records a delivery error when the container is not running', async () => {

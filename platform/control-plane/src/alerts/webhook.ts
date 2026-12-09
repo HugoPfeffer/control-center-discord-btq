@@ -12,7 +12,6 @@ export type AlertKind =
   | 'health.unreachable'
   | 'config.failed'
   | 'control_plane.started'
-  | 'login.denied'
   | 'test';
 
 export interface Alert {

@@ -208,22 +208,25 @@ export class ConfigService {
   push(botId: string): Promise<void> {
     const inflight = this.pushing.get(botId);
     if (!inflight) {
-      const run = this.doPush(botId).finally(() => {
-        this.pushing.delete(botId);
-      });
+      const run = this.doPush(botId)
+        .catch((err: unknown) => {
+          // Callers fire and forget. A store error here must not become an unhandled rejection.
+          this.o.logger.error('config push aborted', { botId, err });
+        })
+        .finally(() => {
+          this.pushing.delete(botId);
+        });
       this.pushing.set(botId, run);
       return run;
     }
     // One follow-up push is enough for any number of callers: it reads the latest payload when it starts.
     const queued = this.queued.get(botId);
     if (queued) return queued;
-    // The follow-up runs whether the in-flight push resolved or rejected, so the queued entry always clears.
-    const next = inflight
-      .catch(() => undefined)
-      .then(() => {
-        this.queued.delete(botId);
-        return this.push(botId);
-      });
+    // The follow-up runs once the in-flight push settles, so the queued entry always clears.
+    const next = inflight.then(() => {
+      this.queued.delete(botId);
+      return this.push(botId);
+    });
     this.queued.set(botId, next);
     return next;
   }

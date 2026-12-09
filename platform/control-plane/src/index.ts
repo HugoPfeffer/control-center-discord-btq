@@ -2,8 +2,6 @@
  * Control plane: supervises bot containers, owns configuration, serves the
  * dashboard API. See docs/01-architecture.md. The runnable entry is cli.ts.
  */
-export const SERVICE_NAME = 'control-plane';
-
 export { readEnv, EnvError } from './env.js';
 export type { ControlPlaneEnv } from './env.js';
 export { createLogger, memoryLogger } from './logger.js';

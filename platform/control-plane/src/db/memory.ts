@@ -42,9 +42,6 @@ export class MemoryStore implements Store {
   getBot(id: string): Promise<BotRow | null> {
     return Promise.resolve(this.bots.get(id) ?? null);
   }
-  getBotByToken(token: string): Promise<BotRow | null> {
-    return Promise.resolve([...this.bots.values()].find((b) => b.protocolToken === token) ?? null);
-  }
   insertBot(row: Pick<BotRow, 'id' | 'name' | 'protocolToken'> & Partial<BotRow>): Promise<BotRow> {
     if (this.bots.has(row.id)) return Promise.reject(new Error(`bot ${row.id} already exists`));
     const now = new Date();

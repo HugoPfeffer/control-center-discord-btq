@@ -110,10 +110,6 @@ export class PgStore implements Store {
     const rows = await this.sql<Row[]>`select * from platform.bots where id = ${id}`;
     return rows[0] ? botRow(rows[0]) : null;
   }
-  async getBotByToken(token: string): Promise<BotRow | null> {
-    const rows = await this.sql<Row[]>`select * from platform.bots where protocol_token = ${token}`;
-    return rows[0] ? botRow(rows[0]) : null;
-  }
   async insertBot(
     row: Pick<BotRow, 'id' | 'name' | 'protocolToken'> & Partial<BotRow>,
   ): Promise<BotRow> {

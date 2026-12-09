@@ -12,13 +12,11 @@ export interface ControlPlaneEnv {
   adminDiscordIds: ReadonlySet<string>;
   sessionSecret: string;
   alertWebhookUrl: string | null;
-  dockerSocket: string;
   version: string;
   port: number;
   host: string;
   /** Where `provision` writes <id>.env. The compose file mounts ./env here. */
   envDir: string;
-  botProtocolPort: number;
   logLevel: LogLevel;
 }
 
@@ -44,9 +42,6 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): ControlPlaneEnv {
   }
   const port = Number(env['PORT'] ?? '8080');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new EnvError('PORT is not a port');
-  const botPort = Number(env['BOT_PROTOCOL_PORT'] ?? '8080');
-  if (!Number.isInteger(botPort) || botPort < 1)
-    throw new EnvError('BOT_PROTOCOL_PORT is not a port');
 
   const webhook = env['ALERT_WEBHOOK_URL'];
   return {
@@ -68,12 +63,10 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): ControlPlaneEnv {
     ),
     sessionSecret,
     alertWebhookUrl: webhook !== undefined && webhook.length > 0 ? webhook : null,
-    dockerSocket: env['DOCKER_SOCKET'] ?? '/var/run/docker.sock',
     version: env['PLATFORM_VERSION'] ?? 'dev',
     port,
     host: env['HOST'] ?? '0.0.0.0',
     envDir: env['ENV_DIR'] ?? '/opt/platform/env',
-    botProtocolPort: botPort,
     logLevel: level as LogLevel,
   };
 }

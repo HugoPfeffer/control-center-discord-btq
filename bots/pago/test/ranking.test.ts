@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildRanking,
   buildRankingEmbed,
   buildReplyContent,
   dayKey,
@@ -73,6 +74,66 @@ describe('rank', () => {
       { userId: 'd', total: 1 },
     ]);
     expect(ranked.map((row) => row.position)).toEqual([1, 1, 3, 4]);
+  });
+});
+
+describe('buildRanking', () => {
+  const at = (second: number) => new Date(Date.UTC(2026, 11, 1, 0, 0, second));
+  const entry = (userId: string, points: number, season = 1) => ({
+    userId,
+    points,
+    season,
+    reason: '',
+  });
+
+  it('orders by total and breaks a tie by who checked in last, earliest first', () => {
+    const totals = [
+      { userId: 'late', total: 2, lastAt: at(9) },
+      { userId: 'top', total: 3, lastAt: at(5) },
+      { userId: 'early', total: 2, lastAt: at(1) },
+    ];
+    expect(buildRanking(totals, [], 1)).toEqual([
+      { userId: 'top', total: 3 },
+      { userId: 'early', total: 2 },
+      { userId: 'late', total: 2 },
+    ]);
+  });
+
+  it('adds every adjustment of the season to the member it names', () => {
+    const totals = [
+      { userId: 'a', total: 2, lastAt: at(1) },
+      { userId: 'b', total: 2, lastAt: at(2) },
+    ];
+    const adjustments = [entry('b', 3), entry('b', -1), entry('a', -2), entry('a', 50, 2)];
+    expect(buildRanking(totals, adjustments, 1)).toEqual([
+      { userId: 'b', total: 4 },
+      // Checked in, so still a participant at zero.
+      { userId: 'a', total: 0 },
+    ]);
+  });
+
+  it('lists a member who only has adjustments, after those who checked in on a tie', () => {
+    const totals = [{ userId: 'z-checked-in', total: 2, lastAt: at(1) }];
+    const adjustments = [entry('b-bonus', 2), entry('a-bonus', 2), entry('ahead', 5)];
+    expect(buildRanking(totals, adjustments, 1).map((row) => row.userId)).toEqual([
+      'ahead',
+      'z-checked-in',
+      'a-bonus',
+      'b-bonus',
+    ]);
+  });
+
+  it('leaves out a member with no check-in whose adjustments cancel out', () => {
+    expect(buildRanking([], [entry('mistake', 4), entry('mistake', -4)], 1)).toEqual([]);
+  });
+
+  it('ignores adjustments of other seasons', () => {
+    expect(buildRanking([], [entry('a', 4, 1), entry('b', 4, 3)], 2)).toEqual([]);
+  });
+
+  it('can go below zero', () => {
+    const totals = [{ userId: 'a', total: 1, lastAt: at(1) }];
+    expect(buildRanking(totals, [entry('a', -3)], 1)).toEqual([{ userId: 'a', total: -2 }]);
   });
 });
 

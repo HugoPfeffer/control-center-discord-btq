@@ -8,136 +8,45 @@ export async function manifestConfig(): Promise<ConfigStore<BotConfig>> {
   return new ConfigStore<BotConfig>(manifest.configSchema);
 }
 
-interface Entry {
+interface Checkin {
+  guildId: string;
   season: number;
   userId: string;
+  day: string;
   points: number;
-  /** Set on check-ins, absent on adjustments. */
-  day?: string;
-  /** Stands in for created_at. */
-  order: number;
+  at: Date;
 }
 
-interface GuildState {
-  season: number;
-  started: Map<number, Date>;
-  entries: Entry[];
-}
-
-/**
- * Same semantics as the SQL store: one check-in per guild, season, member and
- * day; totals are check-ins plus adjustments; ties go to whoever got there first.
- */
+/** Same semantics as the SQL store: one check-in per guild, season, member and day. */
 export function memoryStore(): CheckinStore {
-  const guilds = new Map<string, GuildState>();
-  let clock = 0;
-  const guild = (guildId: string): GuildState => {
-    const state = guilds.get(guildId) ?? {
-      season: 1,
-      started: new Map<number, Date>(),
-      entries: [],
-    };
-    guilds.set(guildId, state);
-    return state;
-  };
-  const drop = (state: GuildState, gone: (entry: Entry) => boolean) => {
-    const removed = state.entries.filter(gone);
-    state.entries = state.entries.filter((entry) => !gone(entry));
-    return {
-      season: state.season,
-      checkins: removed.filter((entry) => entry.day !== undefined).length,
-      adjustments: removed.filter((entry) => entry.day === undefined).length,
-      seasons: 0,
-    };
-  };
-
+  const checkins: Checkin[] = [];
+  // Stands in for created_at: each check-in is a second after the one before.
+  let clock = Date.parse('2026-12-01T00:00:00Z');
   return {
-    recordCheckin(guildId, userId, day, points) {
-      const state = guild(guildId);
-      const taken = state.entries.some(
-        (entry) => entry.season === state.season && entry.userId === userId && entry.day === day,
+    recordCheckin(guildId, season, userId, day, points) {
+      const taken = checkins.some(
+        (row) =>
+          row.guildId === guildId &&
+          row.season === season &&
+          row.userId === userId &&
+          row.day === day,
       );
       if (taken) return Promise.resolve(false);
-      state.entries.push({ season: state.season, userId, points, day, order: clock++ });
+      clock += 1000;
+      checkins.push({ guildId, season, userId, day, points, at: new Date(clock) });
       return Promise.resolve(true);
     },
 
-    loadRanking(guildId) {
-      const state = guild(guildId);
-      const members = new Map<string, { total: number; last: number; checkedIn: boolean }>();
-      for (const entry of state.entries) {
-        if (entry.season !== state.season) continue;
-        const member = members.get(entry.userId) ?? { total: 0, last: 0, checkedIn: false };
-        member.total += entry.points;
-        member.last = Math.max(member.last, entry.order);
-        member.checkedIn ||= entry.day !== undefined;
-        members.set(entry.userId, member);
+    loadTotals(guildId, season) {
+      const members = new Map<string, { total: number; lastAt: Date }>();
+      for (const row of checkins) {
+        if (row.guildId !== guildId || row.season !== season) continue;
+        const member = members.get(row.userId) ?? { total: 0, lastAt: row.at };
+        member.total += row.points;
+        if (row.at > member.lastAt) member.lastAt = row.at;
+        members.set(row.userId, member);
       }
-      const rows = [...members]
-        .filter(([, member]) => member.checkedIn || member.total !== 0)
-        .sort(
-          ([idA, a], [idB, b]) => b.total - a.total || a.last - b.last || idA.localeCompare(idB),
-        )
-        .map(([userId, member]) => ({ userId, total: member.total }));
-      return Promise.resolve({ season: state.season, rows });
-    },
-
-    startSeason(guildId) {
-      const state = guild(guildId);
-      state.season += 1;
-      state.started.set(state.season, new Date('2026-12-08T12:00:00Z'));
-      return Promise.resolve(state.season);
-    },
-
-    addAdjustment({ guildId, userId, points }) {
-      const state = guild(guildId);
-      state.entries.push({ season: state.season, userId, points, order: clock++ });
-      return Promise.resolve();
-    },
-
-    undoCheckin(guildId, userId, day) {
-      const state = guild(guildId);
-      const removed = drop(
-        state,
-        (entry) => entry.season === state.season && entry.userId === userId && entry.day === day,
-      );
-      return Promise.resolve(removed.checkins > 0);
-    },
-
-    listSeasons(guildId) {
-      const state = guild(guildId);
-      const numbers = new Set([
-        state.season,
-        ...state.started.keys(),
-        ...state.entries.map((entry) => entry.season),
-      ]);
-      const summaries = [...numbers]
-        .sort((a, b) => b - a)
-        .map((season) => {
-          const entries = state.entries.filter((entry) => entry.season === season);
-          return {
-            season,
-            current: season === state.season,
-            startedAt: state.started.get(season) ?? null,
-            members: new Set(entries.map((entry) => entry.userId)).size,
-            checkins: entries.filter((entry) => entry.day !== undefined).length,
-            adjustments: entries.filter((entry) => entry.day === undefined).length,
-          };
-        });
-      return Promise.resolve(summaries);
-    },
-
-    deleteCurrentSeason(guildId) {
-      const state = guild(guildId);
-      return Promise.resolve(drop(state, (entry) => entry.season === state.season));
-    },
-
-    deleteOlderSeasons(guildId) {
-      const state = guild(guildId);
-      const older = [...state.started.keys()].filter((season) => season < state.season);
-      for (const season of older) state.started.delete(season);
-      const removed = drop(state, (entry) => entry.season < state.season);
-      return Promise.resolve({ ...removed, seasons: older.length });
+      return Promise.resolve([...members].map(([userId, member]) => ({ userId, ...member })));
     },
   };
 }

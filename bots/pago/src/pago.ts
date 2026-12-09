@@ -1,6 +1,12 @@
 /** What one /pago does, without Discord: record the attempt, then describe the ranking. */
 import type { BotConfig } from './config.generated.js';
-import { buildRankingEmbed, buildReplyContent, dayKey, type RankingEmbed } from './ranking.js';
+import {
+  buildRanking,
+  buildRankingEmbed,
+  buildReplyContent,
+  dayKey,
+  type RankingEmbed,
+} from './ranking.js';
 import type { CheckinStore } from './store.js';
 
 export interface PagoRequest {
@@ -24,9 +30,16 @@ export interface PagoResult {
 
 export async function runPago(request: PagoRequest): Promise<PagoResult> {
   const { store, guildId, userId, settings } = request;
+  const { season } = settings;
   const day = dayKey(request.now, settings.timezone, settings.dayStartHour);
-  const counted = await store.recordCheckin(guildId, userId, day, settings.pointsPerCheckin);
-  const { season, rows } = await store.loadRanking(guildId);
+  const counted = await store.recordCheckin(
+    guildId,
+    season,
+    userId,
+    day,
+    settings.pointsPerCheckin,
+  );
+  const rows = buildRanking(await store.loadTotals(guildId, season), settings.adjustments, season);
   const total = rows.find((row) => row.userId === userId)?.total ?? 0;
   return {
     counted,

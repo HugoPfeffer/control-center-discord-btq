@@ -16,6 +16,8 @@ export default tseslint.config(
       'sdks/typescript/src/generated/',
       'platform/control-plane/src/generated/',
       'platform/dashboard/src/generated/',
+      // Each bot's config type, written by `platform-sdk generate-config` like the folders above.
+      '**/*.generated.ts',
       '**/vite.config.ts',
       '**/playwright.config.ts',
       '**/test-results/',

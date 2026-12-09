@@ -1,25 +1,20 @@
 # pago
 
-A daily check-in counter for a Counter-Strike aim training routine. Members send `/pago` after training; the bot keeps a per-server ranking by points, one per check-in unless configured otherwise, in seasons an administrator can restart.
+A daily check-in counter for a Counter-Strike aim training routine. Members send `/pago` after training; the bot keeps a per-server ranking by points, one per check-in unless configured otherwise, in seasons the operator can restart from the Control Center.
 
 ## Commands
 
-| Command                      | Who            | Reply                                                                                                                                                                                        |
-| ---------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/pago`                      | Everyone       | Public. The first of the day counts and confirms the member's new total. Any further `/pago` that day says it does not count. Both are followed by the server's ranking as an embed.         |
-| `/pago-admin nova-temporada` | Administrators | Public. Starts a new season: the ranking restarts from zero and everyone can `/pago` again that day. Earlier seasons stay in the database.                                                   |
-| `/pago-admin temporadas`     | Administrators | Private. Lists the server's seasons: when each started and how many participants, check-ins and adjustments it holds.                                                                        |
-| `/pago-admin ajustar`        | Administrators | Public. Adds points to a member (`pontos`, negative to take away) in the current season, with an optional `motivo`. Says who adjusted whom, by how much, and the new total.                  |
-| `/pago-admin desfazer`       | Administrators | Public. Undoes a member's check-in for the current day. Its points leave the ranking and the member's next `/pago` that day counts again.                                                    |
-| `/pago-admin apagar`         | Administrators | Public. Permanently deletes the check-ins and adjustments of the current season (`alvo: atual`) or of every earlier season (`alvo: anteriores`). Only runs with `confirmar` set to `APAGAR`. |
+| Command | Who      | Reply                                                                                                                                                                                |
+| ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/pago` | Everyone | Public. The first of the day counts and confirms the member's new total. Any further `/pago` that day says it does not count. Both are followed by the server's ranking as an embed. |
 
-Replies are in Brazilian Portuguese and mention members without notifying them. `/pago-admin` is visible to members with the Administrator permission; a server owner can change who sees it under Server Settings, Integrations.
+Replies are in Brazilian Portuguese and mention members without notifying them.
 
-Starting a new season is the way to reset a ranking: it deletes nothing. `apagar` is the only command that cannot be undone.
+`/pago` is the only command. The bot is configured and managed in the Control Center and nowhere else.
 
 ## Configuration
 
-All fields are editable live in the dashboard. Each has a global value and can be overridden per server.
+All fields are editable live on pago's page in the Control Center. Each has a global value and can be overridden per server.
 
 | Group    | Field                | Default                                                                                   | What                                                                                                                                    |
 | -------- | -------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -27,6 +22,8 @@ All fields are editable live in the dashboard. Each has a global value and can b
 | Ranking  | `dayStartHour`       | `0`                                                                                       | Hour, 0 to 23, at which a new day starts. With `4`, a `/pago` at 01:30 counts for the previous day and the daily limit resets at 04:00. |
 | Ranking  | `pointsPerCheckin`   | `1`                                                                                       | Points one counted `/pago` is worth, 1 to 100. Applies to check-ins made after the change; earlier ones keep their points.              |
 | Ranking  | `rankingSize`        | `25`                                                                                      | How many members the embed lists, 1 to 25, before it says how many more there are.                                                      |
+| Season   | `season`             | `1`                                                                                       | Season the ranking counts. See "Resetting the ranking".                                                                                 |
+| Season   | `adjustments`        | empty                                                                                     | Points added to or taken from members. See "Correcting points".                                                                         |
 | Embed    | `embedTitle`         | `🏆 Ranking de treinos`                                                                   | Title of the embed. `{season}` becomes the season number.                                                                               |
 | Embed    | `embedColor`         | `#2ecc71`                                                                                 | Colour of the embed's side bar.                                                                                                         |
 | Embed    | `embedFooter`        | `Só um /pago por dia conta para o ranking.`                                               | Small text under the ranking, `{season}` allowed. Empty for no footer.                                                                  |
@@ -41,9 +38,41 @@ In the two messages, `{user}` mentions the member, `{total}` is their total with
 
 Changing `timezone` or `dayStartHour` moves the day boundary from then on. Check-ins already recorded keep their day, so around the change a member can gain or lose one check-in.
 
+### Resetting the ranking
+
+Open the server's tab on pago's page and raise `season` by one. The ranking starts from zero, and everyone can `/pago` again that day. Nothing is deleted: set the number back and the earlier season is shown again, with its check-ins.
+
+Set `season` on the server's tab, not on Global, unless every server should move together.
+
+### Correcting points
+
+Add an entry to `adjustments` on the server's tab:
+
+| Entry field | What                                                                                                                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `userId`    | The member's Discord user ID. In Discord, enable Developer Mode, right-click the member, Copy User ID.                                                                                        |
+| `points`    | Points to add, or a negative number to take away. -1000 to 1000.                                                                                                                              |
+| `season`    | Season the entry counts in, normally the current one. A new entry starts at 0 and cannot be saved until this is set. It is ignored in every other season, so a bonus does not follow a reset. |
+| `reason`    | A note for whoever reads the list later. Not shown in Discord.                                                                                                                                |
+
+To cancel a check-in, add an entry with the negative of what it was worth. To take a correction back, remove its entry. A member who never checked in and whose entries add up to zero does not appear in the ranking. The list holds at most 100 entries per server.
+
+Every save is a revision in the Control Center, so the history of who changed which entry is there, and an earlier state can be restored.
+
+### Coming from 0.2.0
+
+Release 0.2.0 kept the season and the adjustments in the database, changed with `/pago-admin`. From 0.3.0 both are configuration and start at season 1 with no adjustments. If `/pago-admin nova-temporada` or `/pago-admin ajustar` was used on a server, carry it over once, on that server's tab:
+
+1. Set `season` to the season the server was in. Its check-ins are stored under that number and show again as soon as the field is saved.
+2. Re-enter each adjustment in `adjustments`. The old ones are still in the `adjustments` table of `bot_pago`.
+
+Until the season is set, `/pago` counts into season 1.
+
+If `/pago` answers that the ranking is unavailable, the bot has not received its configuration from the Control Center yet. It refuses to record check-ins rather than guess the season.
+
 ## Data and environment
 
-The bot stores its data in its own Postgres schema, `bot_pago`: `checkins` (one row per member per day per season per server, with the points it was worth), `adjustments` (one row per `/pago-admin ajustar`, with who made it and why) and `seasons`. The ranking is the sum of both for the current season and survives restarts and redeploys. Rows are deleted only by `/pago-admin desfazer` (one check-in) and `/pago-admin apagar` (check-ins and adjustments, and for `anteriores` the record of when those seasons started).
+The bot stores check-ins in its own Postgres schema, `bot_pago`, in the `checkins` table: one row per member per day per season per server, with the points it was worth. The ranking is those points plus the configured adjustments for the current season, and it survives restarts and redeploys. The bot never updates or deletes a row; deleting data is a manual database step.
 
 The bot uses the platform environment variables only and needs `DATABASE_URL`, which provisioning writes to `env/pago.env`. It has no additional secrets. It uses the Guilds intent and no privileged intents. Follow the [new bot playbook](../../docs/playbooks/new-bot.md) to provision it locally and connect its own Discord application.
 

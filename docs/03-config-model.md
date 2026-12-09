@@ -1,6 +1,6 @@
 # Configuration model
 
-Last updated 2026-12-07.
+Last updated 2026-12-09.
 
 ## Principles
 
@@ -9,6 +9,7 @@ Last updated 2026-12-07.
 3. **Two tiers.** Every field has a global value. Fields marked guild-scoped may additionally have a per-guild override.
 4. **Versioned.** Every change creates a revision. The bot reports which revision it runs. Drift is visible.
 5. **No secrets.** Config is for behaviour, not credentials. Tokens, keys and passwords live in the bot's env file.
+6. **The only way in.** The Control Center is where a bot is configured and managed. Members' commands use configuration; no slash command shows or changes a bot's settings, and bots have no operator commands (D-42).
 
 ## Schema format
 
@@ -79,6 +80,8 @@ The control plane stores, per bot:
 
 Effective config for a guild is computed as: schema defaults, then global values, then that guild's overrides, field by field at the top level. There is no deep merge; a guild override replaces the whole top-level value.
 
+The schema is the one in the manifest the running bot serves. The control plane reads it once per container start, so a deploy that changes a bot's schema changes the form and the validation with it. Stored documents can then be older than the schema: a field the schema no longer declares, or no longer scopes to guilds, is left out of the payload and of what the dashboard shows, and disappears from the stored document at the next save.
+
 The payload pushed to the bot and fetched at startup:
 
 ```json
@@ -114,5 +117,19 @@ Fields marked `x-restartRequired` go through the same path. The SDK stores the n
 ## What config is not for
 
 - Secrets. Env file.
-- Per-user state, leaderboards, cycle counters. That is bot data in the bot's schema.
-- Anything the bot writes. Config flows one way, from dashboard to bot. A bot that needs to persist operator-visible state writes it to its own tables and, if it must be visible, exposes it through its own slash commands.
+- State the bot produces: per-user state, leaderboards, cycle counters. That is bot data in the bot's schema.
+- Anything the bot writes. Config flows one way, from dashboard to bot. A bot that needs to persist state writes it to its own tables, and members see it through the bot's own commands.
+
+## Operator actions are config
+
+An operator never manages a bot from Discord (D-42). What would have been an admin command becomes a field the operator edits, stated as the result wanted, not as a button pressed:
+
+| The operator wants to                   | Field shape                                                                | Example in `bots/pago`                            |
+| --------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------- |
+| Reset something, and be able to go back | A number the bot keys its data by. Raising it starts fresh; old rows stay. | `season`: check-ins are stored per season.        |
+| Correct what the bot recorded           | A list of entries the bot adds on top of its own data.                     | `adjustments`: member id, points, season, reason. |
+| Turn behaviour on, off or sideways      | An ordinary boolean, enum or number.                                       | `showMedals`, `dayStartHour`.                     |
+
+The list is operator input, not bot state: the bot reads it and never writes it, every edit is a revision that can be restored, and the control plane validates it against the schema. Make such fields guild-scoped when the data they act on is per guild.
+
+Two things this model does not give, both accepted: an action cannot ask "are you sure", and it cannot delete. Deleting a bot's data stays a manual, documented database step. If a bot ever needs an operator action that has no declarative form, that is OD-15, not a reason to add a command.

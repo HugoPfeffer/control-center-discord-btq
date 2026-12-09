@@ -41,6 +41,7 @@ Status: **foundation design**. The documentation in `docs/` is written; no code 
 9. Deploys happen only through `ci.yml` on `main`. The VM has no git checkout; never add steps that build or edit code on it. Infrastructure changes go through `infra/main` and a pull request; `infra/bootstrap` is never applied from CI.
 10. Secrets never enter git. TruffleHog runs on pre-commit and in CI. On a verified finding, revoke at the provider first, then remove from code.
 11. Before declaring bot work done, run `pnpm contract-test bots/<id>` and read `docs/02-bot-contract.md` section 3 once more.
+12. Bots are configured and managed only in the Control Center. Slash commands are for the members who use a bot: no admin-only or operator commands, and no command that shows or changes settings. An operator action such as a reset or a correction is a config field (D-42, `docs/03-config-model.md`).
 
 ## Conventions
 

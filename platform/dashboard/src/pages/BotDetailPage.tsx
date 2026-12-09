@@ -1,92 +1,132 @@
 import type * as React from 'react';
-import { Fragment } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ApiError, getBot, getBotEvents, getGuilds, getHealth } from '../api/client';
+import {
+  ApiError,
+  getBot,
+  getBotEvents,
+  getGuilds,
+  getHealth,
+  getHealthSummary,
+} from '../api/client';
 import type { Bot, Guild, HealthSample, PlatformEvent } from '../api/types';
-import { StatusBadge } from '../components/Badge';
+import { Badge, StatusBadge, type Tone } from '../components/Badge';
+import { BotHeader } from '../components/BotHeader';
+import { Card } from '../components/Card';
 import { ErrorNote } from '../components/ErrorNote';
+import { HealthLegend, HealthStrip, stripWords } from '../components/HealthStrip';
+import { LatencyChart, latencyOf } from '../components/LatencyChart';
+import { PageHeader } from '../components/PageHeader';
 import { Spinner } from '../components/Spinner';
+import { Tile } from '../components/Tile';
 import { TimeAgo } from '../components/TimeAgo';
-import { type PollingState, usePolling } from '../hooks/usePolling';
-import { BotActions } from './BotActions';
-import { discordLine, healthChecks, summarizePayload } from './botFormat';
+import { botTone, eventTone } from '../components/tones';
+import { usePolling } from '../hooks/usePolling';
+import { summarizePayload } from './botFormat';
+
+const HEALTH_TONES = new Map<string, Tone>([
+  ['ok', 'good'],
+  ['degraded', 'warn'],
+  ['unreachable', 'bad'],
+]);
+
+/** The tone of one health status on its own tile: ok good, degraded warn, unreachable bad, the rest neutral. */
+function healthTone(status: string): Tone {
+  return HEALTH_TONES.get(status) ?? 'neutral';
+}
+
+/** Samples oldest first. Returns a copy, so the poll's data is not reordered. */
+function chronological(samples: readonly HealthSample[]): HealthSample[] {
+  return [...samples].sort((a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt));
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const mid = sorted[middle] ?? 0;
+  if (sorted.length % 2 === 1) return mid;
+  return ((sorted[middle - 1] ?? 0) + mid) / 2;
+}
+
+/** "3 min", "3 h" or "2 d": the time since `iso`, for the "up for" note. */
+function upFor(iso: string, nowMs: number): string {
+  const minutes = Math.max(0, Math.floor((nowMs - Date.parse(iso)) / 60_000));
+  if (minutes < 60) return `${String(minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${String(hours)} h`;
+  return `${String(Math.floor(hours / 24))} d`;
+}
+
+function clockText(iso: string): string {
+  return new Date(iso).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+}
+
+/**
+ * The note under the latency tile. A failed health request is not "no latency reported": the tile says the checks
+ * could not be loaded, and nothing is shown while the first load is still running.
+ */
+function latencyNote(
+  healthPoll: { data: HealthSample[] | undefined; error: unknown },
+  numbers: readonly number[],
+): string | undefined {
+  if (healthPoll.data === undefined) {
+    return healthPoll.error === null ? undefined : 'health checks unavailable';
+  }
+  if (numbers.length === 0) return 'no latency reported';
+  return `median 24 h: ${String(Math.round(median(numbers)))} ms`;
+}
 
 interface GuildsResult {
   guilds: Guild[];
   unavailable: boolean;
 }
 
-function HealthSection({ poll }: { poll: PollingState<HealthSample[]> }): React.JSX.Element {
-  const samples = poll.data;
-  const sorted =
-    samples === undefined
-      ? []
-      : [...samples].sort((a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt));
-  const latest = sorted.at(-1);
-
+/** The State tile. Its "up for" note is re-counted every 15 s, so the clock is read outside render. */
+function StateTile({ bot }: { bot: Bot }): React.JSX.Element {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 15_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+  const startedAt = bot.container?.startedAt ?? null;
+  let note: string | undefined;
+  if (startedAt !== null) {
+    note =
+      bot.state === 'running' ? `up for ${upFor(startedAt, now)}` : `since ${clockText(startedAt)}`;
+  }
   return (
-    <section className="card">
-      <h2>Health</h2>
-      <ErrorNote error={poll.error} />
-      {samples === undefined && poll.error === null ? <Spinner label="Loading health" /> : null}
-      {samples !== undefined && sorted.length === 0 ? (
-        <p className="muted">No samples in the last 24 hours.</p>
-      ) : null}
-      {sorted.length > 0 ? (
-        <div className="health-strip" role="img" aria-label="Health for the last 24 hours">
-          {sorted.map((sample, index) => (
-            <span
-              key={`${sample.checkedAt}-${String(index)}`}
-              className={`health-cell health-${sample.status}`}
-              title={`${sample.checkedAt} ${sample.status}`}
-            />
-          ))}
-        </div>
-      ) : null}
-      {sorted.length > 0 ? (
-        <p className="muted">
-          One cell per sample, newest on the right. Green is ok, amber is degraded or starting, red
-          is unreachable.
-        </p>
-      ) : null}
-      {latest !== undefined ? (
-        <>
-          <p>Discord: {discordLine(latest.payload)}</p>
-          <table className="table" aria-label="Latest health checks">
-            <thead>
-              <tr>
-                <th>Check</th>
-                <th>Result</th>
-              </tr>
-            </thead>
-            <tbody>
-              {healthChecks(latest.payload).map(([name, result]) => (
-                <tr key={name}>
-                  <td>{name}</td>
-                  <td>{result}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      ) : null}
-    </section>
+    <Tile
+      icon="power"
+      tone={botTone(bot)}
+      value={<StatusBadge value={bot.state} />}
+      label="State"
+      note={note}
+    />
   );
 }
 
-function GuildsSection({ poll }: { poll: PollingState<GuildsResult> }): React.JSX.Element {
-  const data = poll.data;
+function GuildsCard({
+  guilds,
+  error,
+}: {
+  guilds: GuildsResult | undefined;
+  error: unknown;
+}): React.JSX.Element {
   let body: React.ReactNode;
-  if (data === undefined) {
-    body = poll.error === null ? <Spinner label="Loading guilds" /> : null;
-  } else if (data.unavailable) {
+  if (guilds === undefined) {
+    body = error === null ? <Spinner label="Loading guilds" /> : null;
+  } else if (guilds.unavailable) {
     body = <p className="muted">Guild list unavailable: the bot is not running.</p>;
-  } else if (data.guilds.length === 0) {
+  } else if (guilds.guilds.length === 0) {
     body = <p className="muted">Not in any server yet.</p>;
   } else {
     body = (
       <ul>
-        {data.guilds.map((guild) => (
+        {guilds.guilds.map((guild) => (
           <li key={guild.id}>
             {guild.name} <span className="mono muted">{guild.id}</span>
           </li>
@@ -94,21 +134,18 @@ function GuildsSection({ poll }: { poll: PollingState<GuildsResult> }): React.JS
       </ul>
     );
   }
-
   return (
-    <section className="card">
-      <h2>Guilds</h2>
-      <ErrorNote error={poll.error} />
+    <Card title="Guilds">
+      <ErrorNote error={error} />
       {body}
-    </section>
+    </Card>
   );
 }
 
-function ManifestSection({ bot }: { bot: Bot }): React.JSX.Element {
+function ManifestCard({ bot }: { bot: Bot }): React.JSX.Element {
   const capabilities = Object.entries(bot.capabilities);
   return (
-    <section className="card">
-      <h2>Manifest</h2>
+    <Card title="Manifest" span={2}>
       <dl>
         <dt>Description</dt>
         <dd>{bot.description ?? <span className="muted">none</span>}</dd>
@@ -130,19 +167,26 @@ function ManifestSection({ bot }: { bot: Bot }): React.JSX.Element {
       {bot.manifest === null ? (
         <p className="muted">Manifest not fetched yet. Start the bot once.</p>
       ) : (
-        <pre className="mono">{JSON.stringify(bot.manifest, null, 2)}</pre>
+        <details>
+          <summary>Show the manifest</summary>
+          <pre className="mono">{JSON.stringify(bot.manifest, null, 2)}</pre>
+        </details>
       )}
-    </section>
+    </Card>
   );
 }
 
-function EventsSection({ poll }: { poll: PollingState<PlatformEvent[]> }): React.JSX.Element {
-  const events = poll.data;
+function EventsCard({
+  events,
+  error,
+}: {
+  events: PlatformEvent[] | undefined;
+  error: unknown;
+}): React.JSX.Element {
   return (
-    <section className="card">
-      <h2>Recent events</h2>
-      <ErrorNote error={poll.error} />
-      {events === undefined && poll.error === null ? <Spinner label="Loading events" /> : null}
+    <Card title="Recent events" span={3}>
+      <ErrorNote error={error} />
+      {events === undefined && error === null ? <Spinner label="Loading events" /> : null}
       {events?.length === 0 ? <p className="muted">No events yet.</p> : null}
       {events !== undefined && events.length > 0 ? (
         <table className="table" aria-label="Recent events">
@@ -150,7 +194,7 @@ function EventsSection({ poll }: { poll: PollingState<PlatformEvent[]> }): React
             <tr>
               <th>Time</th>
               <th>Kind</th>
-              <th>Payload</th>
+              <th>Summary</th>
             </tr>
           </thead>
           <tbody>
@@ -159,14 +203,16 @@ function EventsSection({ poll }: { poll: PollingState<PlatformEvent[]> }): React
                 <td>
                   <TimeAgo iso={event.occurredAt} />
                 </td>
-                <td>{event.kind}</td>
+                <td>
+                  <Badge tone={eventTone(event)}>{event.kind}</Badge>
+                </td>
                 <td className="mono">{summarizePayload(event.payload)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : null}
-    </section>
+    </Card>
   );
 }
 
@@ -175,76 +221,179 @@ export function BotDetailPage(): React.JSX.Element {
   const id = params['id'] ?? '';
   const botPoll = usePolling(() => getBot(id), 5000, [id]);
   const healthPoll = usePolling(() => getHealth(id), 30000, [id]);
+  const summaryPoll = usePolling(() => getHealthSummary(24, 15), 60000, [id]);
   const guildPoll = usePolling(() => getGuilds(id), 15000, [id]);
   const eventPoll = usePolling(() => getBotEvents(id, 50), 15000, [id]);
 
-  const backLink = (
-    <p>
-      <Link to="/">Back to bots</Link>
-    </p>
-  );
-
   if (botPoll.error instanceof ApiError && botPoll.error.status === 404) {
     return (
-      <div className="page">
-        {backLink}
-        <h1>Unknown bot</h1>
-        <p>
-          No bot has the id <span className="mono">{id}</span>.
-        </p>
-      </div>
+      <PageHeader
+        crumb={<Link to="/">Overview</Link>}
+        title="Unknown bot"
+        sub={
+          <>
+            No bot has the id <span className="mono">{id}</span>.
+          </>
+        }
+      />
     );
   }
 
   const bot = botPoll.data;
   if (bot === undefined) {
     return (
-      <div className="page">
-        {backLink}
+      <>
+        <PageHeader crumb={<Link to="/">Overview</Link>} title={id} />
         <ErrorNote error={botPoll.error} />
         {botPoll.error === null ? <Spinner label="Loading bot" /> : null}
-      </div>
+      </>
     );
   }
 
-  const encodedId = encodeURIComponent(id);
+  const samples = healthPoll.data === undefined ? [] : chronological(healthPoll.data);
+  const numbers = samples.flatMap((sample) => {
+    const ms = latencyOf(sample);
+    return ms === null ? [] : [ms];
+  });
+  const latestLatency = numbers.at(-1);
+  const recent = samples.slice(-10).reverse();
+  const buckets = summaryPoll.data?.bots.find((entry) => entry.id === id)?.buckets ?? [];
   return (
-    <div className="page">
-      {backLink}
-      <div className="page-header">
-        <div>
-          <h1>{bot.name}</h1>
-          <div className="row">
-            <span className="mono muted">{bot.id}</span>
-            <span className="muted">version {bot.version ?? 'unknown'}</span>
-          </div>
-          <div className="row">
-            <StatusBadge value={bot.state} />
-            {bot.health === null ? (
-              <span className="muted">no health data</span>
-            ) : (
-              <StatusBadge value={bot.health.status} />
-            )}
-          </div>
-        </div>
-        <div className="stack">
-          <BotActions
-            bot={bot}
-            onChanged={() => {
-              void botPoll.refresh();
-            }}
-          />
-          <div className="row">
-            <Link to={`/bots/${encodedId}/config`}>Configuration</Link>
-            <Link to={`/bots/${encodedId}/logs`}>Logs</Link>
-          </div>
-        </div>
-      </div>
+    <>
+      <PageHeader
+        crumb={
+          <>
+            <Link to="/">Overview</Link> / {bot.name}
+          </>
+        }
+        title={bot.name}
+        sub={bot.description ?? 'No description in the manifest'}
+      />
+      <BotHeader
+        bot={bot}
+        onChanged={() => {
+          void botPoll.refresh();
+        }}
+      />
       <ErrorNote error={botPoll.error} />
-      <HealthSection poll={healthPoll} />
-      <GuildsSection poll={guildPoll} />
-      <ManifestSection bot={bot} />
-      <EventsSection poll={eventPoll} />
-    </div>
+      <div className="grid">
+        <Card title="Right now" span={3}>
+          <div className="tiles">
+            <StateTile bot={bot} />
+            {bot.state === 'running' && bot.health !== null ? (
+              <Tile
+                icon="activity"
+                tone={healthTone(bot.health.status)}
+                value={bot.health.status.replaceAll('_', ' ')}
+                label="Health"
+                note={
+                  <>
+                    checked <TimeAgo iso={bot.health.checkedAt} />
+                  </>
+                }
+              />
+            ) : (
+              <Tile
+                icon="activity"
+                tone="neutral"
+                value="not checked"
+                label="Health"
+                note={bot.state === 'running' ? 'no check back yet' : 'the bot is not running'}
+              />
+            )}
+            <Tile
+              icon="signal"
+              tone="neutral"
+              value={latestLatency === undefined ? '–' : `${String(Math.round(latestLatency))} ms`}
+              label="Gateway latency"
+              note={latencyNote(healthPoll, numbers)}
+            />
+            <Tile
+              icon="users"
+              tone="neutral"
+              value={bot.guildCount === null ? '–' : String(bot.guildCount)}
+              label="Guilds"
+              note={bot.guildCount === null ? 'unavailable' : 'from the bot'}
+            />
+          </div>
+        </Card>
+
+        <Card
+          title="Health"
+          span={2}
+          keep
+          sub="Worst status per 15 minutes over the last 24 h, newest on the right"
+        >
+          {summaryPoll.data === undefined ? (
+            summaryPoll.error === null ? (
+              <Spinner label="Loading health" />
+            ) : (
+              <ErrorNote error={summaryPoll.error} />
+            )
+          ) : (
+            <>
+              <ErrorNote error={summaryPoll.error} />
+              <HealthStrip buckets={buckets} label={bot.name} />
+              <p className="small">{stripWords(buckets)}</p>
+              <HealthLegend />
+            </>
+          )}
+          <details>
+            <summary>Latest checks</summary>
+            {healthPoll.data === undefined ? (
+              healthPoll.error === null ? (
+                <Spinner label="Loading checks" />
+              ) : (
+                <p className="muted">The latest checks could not be loaded.</p>
+              )
+            ) : recent.length === 0 ? (
+              <p className="muted">No samples in the last 24 hours.</p>
+            ) : (
+              <table className="table" aria-label="Latest health checks">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Status</th>
+                    <th>Config version</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recent.map((sample, index) => (
+                    <tr key={`${sample.checkedAt}-${String(index)}`}>
+                      <td>
+                        <TimeAgo iso={sample.checkedAt} />
+                      </td>
+                      <td>
+                        <StatusBadge value={sample.status} />
+                      </td>
+                      <td>{sample.configVersion === null ? '–' : String(sample.configVersion)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </details>
+        </Card>
+
+        <Card title="Gateway latency" sub="From the health checks, last 24 h">
+          {healthPoll.data === undefined ? (
+            healthPoll.error === null ? (
+              <Spinner label="Loading latency" />
+            ) : (
+              <ErrorNote error={healthPoll.error} />
+            )
+          ) : (
+            <>
+              <ErrorNote error={healthPoll.error} />
+              <LatencyChart samples={samples} label={`${bot.name} gateway latency`} />
+            </>
+          )}
+        </Card>
+
+        <GuildsCard guilds={guildPoll.data} error={guildPoll.error} />
+        <ManifestCard bot={bot} />
+        <EventsCard events={eventPoll.data} error={eventPoll.error} />
+      </div>
+    </>
   );
 }

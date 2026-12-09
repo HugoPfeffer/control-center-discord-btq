@@ -56,13 +56,13 @@ platform/dashboard/
 
 ## Routes
 
-| Path               | Page          | Data                                                                             |
-| ------------------ | ------------- | -------------------------------------------------------------------------------- |
-| `/`                | BotsPage      | `GET /api/v1/bots`, polled every 5 s.                                            |
-| `/bots/:id`        | BotDetailPage | `GET /bots/:id` (5 s), `/health` (30 s), `/guilds`, `/events`.                   |
-| `/bots/:id/config` | ConfigPage    | `GET /bots/:id/config`, `/guilds`, `/config/revisions`; PUT/DELETE/POST restore. |
-| `/bots/:id/logs`   | LogsPage      | `EventSource('/api/v1/bots/:id/logs/stream?tail=500')`.                          |
-| `/platform`        | PlatformPage  | `GET /platform/status` (10 s), `/platform/events`, `POST /platform/alerts/test`. |
+| Path               | Page          | Data                                                                                        |
+| ------------------ | ------------- | ------------------------------------------------------------------------------------------- |
+| `/`                | BotsPage      | `GET /api/v1/bots` (5 s), `GET /api/v1/health/summary` (60 s).                              |
+| `/bots/:id`        | BotDetailPage | `GET /bots/:id` (5 s), `/health` (30 s), `/health/summary` (60 s), `/guilds`, `/events`.    |
+| `/bots/:id/config` | ConfigPage    | `GET /bots/:id/config`, `/guilds`, `/config/revisions`; PUT/DELETE/POST restore, POST push. |
+| `/bots/:id/logs`   | LogsPage      | `EventSource('/api/v1/bots/:id/logs/stream?tail=500')`.                                     |
+| `/platform`        | PlatformPage  | `GET /platform/status` (10 s), `/platform/events`, `POST /platform/alerts/test`.            |
 
 Auth gate (`App.tsx`): on mount call `GET /api/v1/me`. While loading show a spinner. On 401 render `LoginPage`, whose only action is a link to `/auth/login` (a full page navigation, not fetch). Any later 401 from any call flips the app back to `LoginPage` through `onUnauthorized`. Logout is `POST /auth/logout` followed by `window.location.assign('/')`.
 
@@ -93,6 +93,8 @@ putGuildConfig(id: string, guildId: string, document: Record<string, unknown>): 
 deleteGuildConfig(id: string, guildId: string): Promise<number>
 listRevisions(id: string): Promise<Revision[]>
 restoreRevision(id: string, version: number): Promise<number>
+resendConfig(id: string): Promise<number>                                            // POST .../config/push, D-44
+getHealthSummary(hours?: number, bucketMinutes?: number): Promise<HealthSummary>     // defaults 24, 15
 logStreamUrl(id: string, tail?: number): string
 getPlatformStatus(): Promise<PlatformStatus>
 sendTestAlert(): Promise<boolean>                                                    // resolves to `sent`
@@ -100,32 +102,138 @@ getPlatformEvents(limit?: number): Promise<PlatformEvent[]>
 onUnauthorized(listener: () => void): () => void
 ```
 
-`src/api/types.ts` exports `Me`, `Bot`, `HealthSample`, `Guild`, `PlatformEvent`, `ConfigView`, `Revision`, `PlatformStatus`, all derived from `src/generated/api.ts`, plus `FieldError` re-exported from the schema-form types.
+`src/api/types.ts` exports `Me`, `Bot`, `HealthSample`, `HealthSummary`, `HealthBucket`, `Guild`, `PlatformEvent`, `ConfigView`, `Revision`, `PlatformStatus`, all derived from `src/generated/api.ts`, plus `FieldError` re-exported from the schema-form types.
 
 ## Shared components and hooks
 
 ```ts
 // components/
-Layout(props: { user: Me; onLogout: () => void; children: ReactNode })       // header: title, nav (Bots "/", Platform "/platform"), username, Logout
-Badge(props: { tone: 'good' | 'warn' | 'bad' | 'neutral'; title?: string; children: ReactNode })
-StatusBadge(props: { value: string })    // tone by value: ok, running -> good; degraded, starting, stopping, stale -> warn;
-                                         // unreachable, crash_looping -> bad; anything else -> neutral. Text is the value with "_" -> " ".
-Spinner(props: { label?: string })       // role="status"
-ErrorNote(props: { error: unknown })     // role="alert"; renders nothing for null/undefined; ApiError and Error show .message
-ConfirmButton(props: { confirm: string; onConfirm: () => void; disabled?: boolean; className?: string; children: ReactNode })  // window.confirm
-TimeAgo(props: { iso: string | null })   // "just now", "12 s ago", "3 min ago", "2 h ago", "4 d ago"; title = the ISO string; "never" for null
-
-// hooks/
-usePolling<T>(load: () => Promise<T>, intervalMs: number, deps: readonly unknown[]):
-  { data: T | undefined; error: unknown; loading: boolean; refresh: () => Promise<void> }
-  // loads at once and every intervalMs; keeps the last data when a later load fails; ignores results after unmount or deps change
-
-useAsyncAction<A extends unknown[]>(action: (...args: A) => Promise<void>):
-  { run: (...args: A) => Promise<void>; pending: boolean; error: unknown; clearError: () => void }
-  // run never rejects; the failure lands in `error`
+Layout(props: { user: Me; bots: Bot[] | undefined; onLogout: () => void; children: ReactNode })
+  // the shell: sidebar (brand, Overview, a "Bots" section with one link per bot and its status dot, a "System" section
+  // with Platform, then the user and Sign out at the bottom) and <main>. Polls nothing itself; App passes the bot list.
+  // Each bot link has a dot coloured by botTone() plus visually hidden text naming the state (".sr").
+  // At 860 px and below the sidebar becomes a sticky top bar whose links scroll sideways.
+PageHeader(props: { title: string; sub?: ReactNode; crumb?: ReactNode; right?: ReactNode })   // h1 (32 px), sub line
+Card(props: { title: string; sub?: ReactNode; right?: ReactNode; span?: 1 | 2 | 3; keep?: boolean; className?: string; children })
+  // <section class="card"> with a card-head (h2 + sub, right slot); span maps to the grid classes span2/span3
+Tile(props: { icon: IconName; tone: Tone; value: ReactNode; label: string; note?: ReactNode })
+  // stat tile: icon tinted by tone, large value, label, small note in the tone colour (muted tone -> muted note)
+Icon(props: { name: IconName; className?: string })   // inline SVG, aria-hidden; icons: grid, bot, server, power, users,
+                                                      // refresh, bell, activity, signal, check, alert, logout, copy
+Badge(props: { tone: Tone; title?: string; children })         // Tone = 'good' | 'warn' | 'bad' | 'neutral'
+StatusBadge(props: { value: string })                          // unchanged tone mapping (below)
+HealthStrip(props: { buckets: HealthBucket[]; label: string; compact?: boolean })
+  // role="img", aria-label = `${label} health, last 24 hours: ${stripWords(buckets)}`; one cell per bucket,
+  // flex 1 1 0 / min-width 0, classes health-ok|degraded|starting|stopping|unreachable|none; compact = 28 px tall
+stripWords(buckets: HealthBucket[]): string   // "97% ok · 1 degraded · 2 starting · 1 unreachable"; "No samples yet"
+                                              // ok % is of buckets with data; starting and stopping count as "starting"
+HealthLegend()                                // ok, degraded or starting, unreachable, no data
+LatencyChart(props: { samples: HealthSample[]; label: string })
+  // SVG area chart of payload.gateway.latencyMs over time (samples without a number are gaps), y axis from 0 to a
+  // rounded max with 3 gridlines and labels in ms, x axis with 4 time labels; sized by a ResizeObserver on its box;
+  // role="img" with an aria-label giving latest, median and max. "No latency reported" when there are no numbers.
+InlineConfirm(props: { question: string; confirmLabel: string; danger?: boolean; onConfirm; onCancel })
+  // the in-page confirmation that replaces window.confirm: a row with the question, a confirm button that takes
+  // focus when it appears, and Cancel; Escape cancels. Focus returns to the button that opened it.
+BotActions(props: { bot: Bot; where: string; onChanged: () => void })
+  // Start / Stop / Restart. Stop and Restart open InlineConfirm in place ("Stop hello?"); Start does not.
+  // Disabled while a request for that bot is in flight and when it makes no sense (Start while running, Stop while
+  // stopped, anything while unprovisioned). Each button's aria-label names the bot ("Restart hello"). Announces the outcome.
+Announcer / useAnnounce(): (text: string) => void
+  // one visually hidden role="status" aria-live="polite" region mounted once by App, outside the routed content,
+  // so saves, restarts and test alerts are read out even though the page re-renders
+Spinner, ErrorNote, TimeAgo   // unchanged
 ```
 
-CSS class names available from `src/styles.css`: `page`, `page-header`, `card`, `table`, `badge badge-good|warn|bad|neutral`, `btn`, `btn-primary`, `btn-danger`, `btn-small`, `tabs`, `tab`, `tab-active`, `field`, `field-help`, `field-error`, `muted`, `mono`, `row`, `stack`, `log-view`, `log-line`, `log-debug|info|warn|error`, `health-strip`, `health-cell`, `notice`, `notice-warn`, `notice-error`.
+`ConfirmButton` (window.confirm) is removed; every confirmation is `InlineConfirm`.
+
+Tones and colour: `botTone(bot)` is the single source for a bot's colour. `bad`: state `crash_looping`, or running with health `unreachable`. `warn`: `unprovisioned`, `unknown`, health `degraded`, or a config push that failed (`config.stale && config.lastError`). `neutral`: `stopped`, `starting`/`stopping`, or no health yet. `good`: running, health ok, config applied. Colour carries status only: mint (`--mint`) is also the accent for the active nav item, focus rings and primary buttons, but no decorative series colours exist. Status is never colour alone; every dot, cell and tile has words next to it or in its accessible name.
+
+### Hooks
+
+```ts
+usePolling<T>(load, intervalMs, deps); // unchanged
+useAsyncAction<A>(action); // unchanged
+```
+
+CSS class names from `src/styles.css`: `shell`, `side`, `main`, `grid`, `span2`, `span3`, `keep`, `fill`, `card`, `card-head`, `tiles`, `tile`, `table`, `badge badge-good|warn|bad|neutral`, `btn`, `btn-primary`, `btn-danger`, `btn-small`, `pill-tabs`, `scope-tabs`, `tab`, `tab-active`, `field`, `field-help`, `field-error`, `muted`, `small`, `mono`, `row`, `stack`, `log-view`, `log-line`, `log-debug|info|warn|error`, `health-strip`, `health-cell`, `strips`, `issues`, `issue`, `cmd`, `savebar`, `notice`, `notice-warn`, `notice-error`, `sr`.
+
+## Visual design
+
+The approved prototype is the reference for every measure here; port its values, not its markup. Night-mode analytics style: charcoal ground, raised rounded cards, one mint accent, amber and red for status only.
+
+- **Tokens** (`:root`, light first, dark under `prefers-color-scheme: dark` unless `data-theme="light"`, and under `data-theme="dark"`):
+
+  | Token         | Light     | Dark      | Use                                                    |
+  | ------------- | --------- | --------- | ------------------------------------------------------ |
+  | `--bg`        | `#eceef3` | `#1a1c24` | page                                                   |
+  | `--side`      | `#ffffff` | `#1f2129` | sidebar                                                |
+  | `--surface`   | `#ffffff` | `#252731` | cards                                                  |
+  | `--surface-2` | `#f3f5f8` | `#1d1f27` | tiles, inputs, issue rows                              |
+  | `--border`    | `#e1e4eb` | `#2d303b` | hairlines                                              |
+  | `--text`      | `#151821` | `#f3f4f7` | ink                                                    |
+  | `--muted`     | `#5b6272` | `#9a9fad` | secondary text                                         |
+  | `--mint`      | `#0f6e5d` | `#a6e8dc` | accent text and lines, "ok"                            |
+  | `--mint-fill` | `#2a9682` | `#a6e8dc` | filled marks: strip cells, chart area, active nav pill |
+  | `--mint-soft` | `#dcf3ed` | `#2b3b3b` | ok badge ground                                        |
+  | `--amber`     | `#8a5200` | `#f7b149` | warn                                                   |
+  | `--red`       | `#b3261e` | `#ff8a80` | bad                                                    |
+  | `--track`     | `#e6e9ef` | `#30333e` | empty strip cells, chart gridlines                     |
+
+  Badge and notice grounds mix the tone colour into the surface (`color-mix(in srgb, var(--amber) 16%, var(--surface))`), as the prototype does. Values not listed (log view, Discord preview colours) keep what `styles.css` has today.
+
+  Radius 18 px on cards, 12 px on tiles and issue rows, 8 px on buttons and inputs, 999 px on badges. Card padding 22 px. Font: `Inter, ui-sans-serif, system-ui, sans-serif` (no web font is loaded; Inter is used when installed). Sizes: h1 32 px/1.1 weight 700, card h2 17 px weight 650, body 14 px, small 12.5 px, tile value 22 px weight 700.
+
+- **Shell**: sidebar 236 px wide, full height, brand at the top (logo square in mint and "Control Center"), nav items 44 px tall with 12 px radius; the active one is a mint-fill pill with `--on-mint` text, and its status dot gets a 2 px ring in the sidebar colour so it stays visible. Main column max 1240 px, padding 28 px (16 px on phones).
+- **Grid**: 3 columns from 1101 px, 2 columns from 701 px, 1 column below. `span2`/`span3` span 2/3; at 1100 px and below `span2.keep`, `span3` and `fill` take the full row. 20 px gaps.
+- **Focus**: 2 px mint outline, 2 px offset; scope tabs use `outline-offset: -2px` so the ring is not clipped. `html { scroll-padding-bottom: 96px }` so the sticky save bar never hides a focused field; on phones also `scroll-padding-top: 64px` for the sticky top bar.
+- **Phones (700 px and below)**: small buttons get `padding: 9px 13px` (44 px targets); strips stack name, bar, words.
+
+## Page behaviour
+
+Every page starts with `PageHeader`; bot pages put a crumb ("Overview / <name>") above the title and a header row (`BotHeader`: name, state and health badges, pill tabs Overview / Configuration / Logs with `aria-current="page"` on the active one, and `BotActions`).
+
+**BotsPage (Overview).** Title "Overview", sub "Every bot on this VM at a glance". In order:
+
+1. **Needs attention** (`Card span 2 keep`). `problems(bots)` in `src/pages/problems.ts`, a pure function with its own tests, returns one row per problem, worst first (severity 3 bad, 2 warn, 1 notice, 0 in progress). For each bot, from its state:
+   - `unprovisioned` (2, warn, "Not provisioned"): "It has no database schema or platform token yet. On the VM, provision it, then recreate its container:" and a `<code class="cmd">` block with two lines, `docker compose run --rm control-plane provision <id>` and `docker compose up -d --force-recreate --no-deps <id>`; fix "Copy commands" (clipboard, "Copied" for 2 s, or "Select and copy it by hand").
+   - `crash_looping` (3, bad, "Crash looping"): "The container kept exiting, so the platform stopped it. The logs show why."; fix link "Open logs".
+   - `unknown` (2, warn, "State unknown"): "Docker did not report a state for its container."; fix "Open logs".
+   - `stopped` (0, neutral, "Stopped"): "Offline until someone starts it."; fix "Start".
+   - `running` with health `unreachable` (3, bad, "Unreachable"): "The health endpoint has not answered for about N min; last checked X ago."; fix "Restart" (InlineConfirm in this row).
+   - `running` with health `degraded` (2, warn, "Degraded"): "Health has reported degraded for about N min; last checked X ago."; fix "Open logs".
+   - `running` with health `starting`/`stopping` (0, neutral, "Starting"): "Waiting for its first healthy check."; no fix.
+   - `running` with no health (1, neutral, "No health data"): "No health check has come back yet."; fix "Open logs".
+   - Independently of the above: `config.stale && config.lastError` (2, warn, "Config not applied"): "It runs vA; vS was refused: `<lastError>`."; fix "Send again" (calls `resendConfig`, then refreshes; announces "Sent v{S} to <name> again.") plus a link "Open config". `config.stale` without an error (0, neutral, "Applying config"): "vS is on its way to the bot."
+   - "For about N min" comes from the bot's buckets in the health summary: the start of the current run of the same status, counted back from the newest bucket ("for about 45 min", "for about 3 h", "for over 24 h" when the whole window has it). Left out when there is no summary yet.
+   - The card's sub is "N problems, worst first" (severity above 0), or "Nothing broken; in progress below" when only severity 0 rows exist. With no rows at all it shows a check icon and "All bots healthy" / "Every bot is running, answering health checks and on its latest configuration."
+   - Each row: icon (alert, or power for neutral) in the tone colour, the bot name linking to its page, a Badge with the tag, the text, the fix at the right (stacked under the text at 700 px and below). Each fix has an `aria-label` naming the bot.
+2. **Fleet today** (`Card`, class `fill`, sub "This VM, right now"): four `Tile`s in a 2 by 2 grid. "Bots running" `running / total` (good when all run, warn otherwise; note "N not provisioned", "N not running" or "all of them"); "Guild installs" (sum of `guildCount`; neutral; note "across N bots"); "Config not applied" (count of stale bots; warn when any, else neutral; note "N push failed" or "all applied"); "Health checks ok" (the ok share of all buckets with data in the summary, "97%"; good at 99 % and above, warn below, bad below 90 %; note "last 24 h").
+3. **Bots** (`Card span 3`, sub "Open a bot for its health, configuration and logs"): a table with columns #, Bot (name linking to its page; below it `id · version · N guilds` and "Intents: …" with privileged intents as badges), Health, 24 h (a compact `HealthStrip`, then the latest status badge and "97% ok · checked 12 s ago"), State (StatusBadge), Config (delivery text as before: "defaults", "v3 applied", "v4 pending", or a warn badge "v4 not applied" with `lastError` as its title), Actions (`BotActions where="table"`). Wrapped in a horizontal scroller below 900 px.
+4. **Last 24 hours** (`Card span 3`, sub "Worst health status per 15 minutes, newest on the right"): a grid with one row per bot: name link, `HealthStrip compact`, and `stripWords` in a third column, so every strip has the same width and the same time axis. At 1100 px and below the words move under the strip; at 700 px and below name, strip and words stack. `HealthLegend` under it.
+
+**BotDetailPage.** Crumb, title (bot name), sub (description or "No description in the manifest"), `BotHeader`. Then:
+
+- Four tiles: State (StatusBadge value, note "up for 3 h" from `container.startedAt`, or "since …"), Health (latest status in its tone with "checked x ago" only while running; otherwise a neutral "not checked" with "the bot is not running"), Gateway latency (latest `payload.gateway.latencyMs` "142 ms", neutral, note "median 24 h: N ms"), Guilds (`guildCount`, note "from the bot" or "unavailable").
+- **Health** (`Card span 2 keep`, sub "Worst status per 15 minutes over the last 24 h, newest on the right"): `HealthStrip` (not compact) from the summary, `stripWords` under it, `HealthLegend`, and a `<details>` "Latest checks" with the last 10 raw samples (time, status, config version).
+- **Gateway latency** (`Card`, sub "From the health checks, last 24 h"): `LatencyChart`.
+- **Guilds** (`Card`): name and id per guild, or the note when unavailable.
+- **Manifest** (`Card span 2`): a `<details>` "Show the manifest" around the pretty-printed JSON.
+- **Recent events** (`Card span 3`): the events table (time, kind badge, summary). Event tone by outcome: `crash_loop`, and `container.die` whose payload has `deliberate: false`, are bad; `config.failed` and `login.denied` are warn; everything else neutral.
+
+**ConfigPage.** Crumb, title, `BotHeader` with Configuration active. One card "Configuration":
+
+- Card sub: the status line "stored vN · bot runs vM", or "applying…" while a push is in flight. When the push failed (`delivery.stale && delivery.lastError`) a `notice-warn` under it: "The bot did not apply vN: <lastError>" with a "Send again" button (`resendConfig`, then refetch; announce the result).
+- Scope selector: a row labelled "Editing" then underline tabs (`scope-tabs`, `role="tablist"` with `aria-label="Configuration scope"`): Global, one per guild, History. Same tab rules as before (panels stay mounted, "(unsaved)" marker, guild tabs only with `capabilities.guildOverrides`, the add-by-id form when guilds are unavailable).
+- Each form panel ends with a sticky **save bar** (`savebar`, sticky at `bottom: calc(12px + env(safe-area-inset-bottom, 0px))`, raised shadow; class `dirty` adds a mint border while there are unsaved edits): at the left a status text with `id` and `tabIndex={-1}`: "N fields changed" (top-level keys whose value differs from the saved one), a failed save's "Not saved: N fields need attention." in red while those errors remain, "Saved as vN" in mint after a save, otherwise a muted "No unsaved changes"; at the right Discard and Save (Save disabled when nothing changed). After Save or Discard, focus moves to the status text and the outcome is announced. After a failed save focus moves to the first field with an error. Editing a field removes that field's server error, and when none remain the failed-save message goes too.
+- Restart required: shown only after a save that changed an `x-restartRequired` field, as a `notice-warn` above the save bar: "Restart required for some of the saved changes." with `BotActions where="restart"` (so Restart confirms like everywhere else).
+- Guild tab: "Remove all overrides" asks with `InlineConfirm`; when the tab has unsaved edits the question adds "Unsaved changes here will be lost."
+- History tab: the revisions table; "Restore" asks with `InlineConfirm` ("Restore v5?"), adding "Unsaved changes to <scope> will be lost." when that scope's tab is dirty.
+- The rest is unchanged: 400 details go to SchemaForm as `errors`; when the stored config changes under unsaved edits, untouched fields follow the server and a notice says so.
+
+**LogsPage.** Crumb, title, `BotHeader` with Logs active, then a `Card span 3` "Live output" whose right slot is the connection badge. Behaviour unchanged (filters, search, pause, clear, download, follow).
+
+**PlatformPage.** Title "Platform", sub "The control plane and the VM it runs on". Four tiles: Control plane (version, note "started x ago"), Postgres (ok / down in tone), Docker (ok / down, note "server vX · N containers"), Alerts ("webhook set" good / "no webhook" warn). Cards: Operators (the allowlist ids, read only), Alerts ("Send test alert" with its result, announced), Bots (each bot with its status dot and words, linking to it), Recent events (same table and tones as the bot page).
 
 ## SchemaForm contract (`src/schema-form/`)
 
@@ -207,7 +315,7 @@ Rules:
 - Author line: shown only when the author name is non-empty, as Discord does. Without a name, an author icon or link shows nothing (the icon is 24 px round, the name is linked when `url` is set).
 - Footer: shown only when the footer text is non-empty; the icon (20 px round) shows only with text. With the timestamp on, the footer reads "text • Today at HH:MM", or just "Today at HH:MM" when there is no text.
 - Fields grid: a field with `inline` sits next to the previous inline fields, up to three per row; a non-inline field takes its own row. This is how Discord lays them out.
-- Placeholder fill: every `{name}` whose name is a key of `x-ui.previewValues` is replaced by its sample in every previewed text (embed and message); other braces stay as written. Same rule as pago's `fillTemplate`: own keys only. The preview fills every key everywhere; where each placeholder actually works is in the bot's own help (the field's `help`). Under the preview, when `x-ui.previewValues` has keys, a muted line says so: "Placeholders are filled with sample values: {a}, {b}. Where each one works is in the field's help.", listing the keys in declared order.
+- Placeholder fill: every `{name}` whose name is a key of `x-ui.previewValues` is replaced by its sample in every previewed text (embed and message); other braces stay as written. A sample is a string, or `{ when, true, false }` (D-45): the preview takes `true` or `false` by the current value of the top-level boolean `when`, then fills `{field}` inside it with the current value of that top-level string or number property (other braces stay). The character counter counts the filled text. Same rule as pago's `fillTemplate`: own keys only. The preview fills every key everywhere; where each placeholder actually works is in the bot's own help (the field's `help`). Under the preview, when `x-ui.previewValues` has keys, a muted line says so: "Placeholders are filled with sample values: {a}, {b}. Where each one works is in the field's help.", listing the keys in declared order.
 - Markdown (`markdown.tsx`), rendered to React elements, never HTML strings: `**bold**`, `*italic*` and `_italic_`, `__underline__`, `~~strike~~`, `||spoiler||` (hidden until clicked), `` `code` ``, fenced code blocks, `> ` quotes, `# `, `## `, `### ` headings and `-# ` subtext at line start, `- `/`* ` list items, `[text](https://…)` masked links and bare `https://` links (`target="_blank" rel="noreferrer"`), `<@id>`/`<@!id>` as a "@user" chip, `<@&id>` as "@role", `<#id>` as "#channel", `<t:unix>`/`<t:unix:style>` as a formatted local date, and `\` escapes. Headings, lists and quotes are rendered in the description and field values; title, author and footer render inline markup only, as Discord does. Anything not recognised is plain text.
 - An empty embed (nothing to show) renders a muted "The embed is empty".
 - Images load straight from the URLs typed; a broken one is hidden (`onError`).
@@ -224,24 +332,12 @@ Rules:
 
 Known gap: the `channel` and `role` widgets are id inputs, because the bot protocol's `/v1/guilds` carries no channel or role lists. Tracked as OD-14 in `docs/10-open-decisions.md`.
 
-## Page behaviour
-
-**BotsPage.** A table: name (link to detail) and id, version, state badge, health badge with "x s ago", config delivery ("defaults", "v3 applied", "v4 pending" while the push is in flight, or "stale" in a warning colour with `lastError` as a title when the push failed), guild count, intents (privileged ones `GuildMembers`, `GuildPresences`, `MessageContent` get a badge), and Start / Stop / Restart buttons. Stop and Restart ask for confirmation. Buttons are disabled while a request for that bot is in flight and when the action makes no sense (Start while running, Stop while stopped, anything while `unprovisioned`). An `unprovisioned` bot shows the hint `docker compose run --rm control-plane provision <id>`.
-
-**BotDetailPage.** Header with the same badges and actions, links to Config and Logs. Sections: Health (last 24 h as a row of small coloured cells, one per sample, newest right, with a legend; plus the latest raw checks), Guilds (name and id; note when unavailable), Manifest (pretty-printed JSON in `<pre>`), Recent events (time, kind, payload summary).
-
-**ConfigPage.** Tabs: "Global", then one tab per guild (live guilds from `/guilds` merged with the guild ids that have stored overrides; a stored override for a guild the bot is not in shows the id), then "History". Every tab panel stays mounted (inactive ones are hidden) so unsaved edits survive switching tabs; a tab with unsaved edits is marked "(unsaved)". Global tab: SchemaForm in global mode, Save (disabled when unchanged), Discard. Guild tab: SchemaForm in guild mode with `inherited` = the global values; Save sends `PUT .../guilds/:guildId`, or `DELETE` when the override document is empty; "Remove all overrides" deletes. When the bot has no guild-scoped field (`capabilities.guildOverrides` false) there are no guild tabs. If guilds are unavailable and none are stored, a small form adds a tab by guild id. A status line always shows "stored vN · bot runs vM" and a warning with `delivery.lastError` when the push failed (`stale` with an error), or "applying…" while a push is in flight. After a successful save, refetch the config and show "Saved as vN". On a 400, pass `ApiError.details` to SchemaForm as `errors`. If any edited field has `x-restartRequired`, show "Restart required for some changes" with a Restart button. History tab: revisions table (version, scope: Global, or the guild's name when known, else its id; changed by, when) with "Restore" per row (confirm), which calls restore and refetches. If the stored configuration changes while a tab has unsaved edits, untouched fields follow the server, edited fields are kept, and a notice says so.
-
-**LogsPage.** Connects on mount, reconnects on error with a 2 s delay, shows connection state. Keeps the last 2000 lines in memory. Each line is parsed as JSON when possible: show `ts` (time only), `level` (coloured), `msg`, and the remaining fields as dimmed `key=value`; non-JSON lines render raw. Controls: level filter (all, debug, info, warn, error: minimum level), text search over the raw line, Pause/Resume (paused buffers silently), Clear, Download (the buffer as a `.log` file via a Blob), and "Follow" auto-scroll that turns off when the user scrolls up. Lines with no parsed level (non-JSON output such as a stack trace) always pass the level filter.
-
-**PlatformPage.** Version, started at, Postgres ok, Docker ok with server version and running containers, bot count, alert webhook configured yes/no, the allowlist (read only), a "Send test alert" button showing whether it was sent, and recent platform events.
-
 ## Conventions
 
 - TypeScript strict; the repository ESLint config applies (`strictTypeChecked`): no non-null assertions, no `any`, no floating promises (use `void` or `await`), explicit return types on exported functions.
 - Components are named exports, one main component per file. No default exports except where a tool requires one.
 - No `dangerouslySetInnerHTML`. Log lines and manifest values are untrusted text.
-- Accessibility: buttons are `<button type="button">`, inputs have labels, status is not conveyed by colour alone (badges carry text).
+- Accessibility: buttons are `<button type="button">`, inputs have labels, status is not conveyed by colour alone (badges carry text). No `window.confirm`: confirmations are `InlineConfirm`. Outcomes of actions are announced through `useAnnounce`.
 - Tests query by role and label, not by class name.
 
 ## Develop

@@ -1,14 +1,16 @@
 import type * as React from 'react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { putGlobalConfig } from '../api/client';
-import type { ConfigView } from '../api/types';
+import type { Bot, ConfigView } from '../api/types';
 import { SchemaForm } from '../schema-form/SchemaForm';
 import type { ConfigSchema } from '../schema-form/types';
-import { useConfigDraft } from './configDraft';
+import { type SaveOutcome, useConfigDraft } from './configDraft';
 import { ConfigSaveBar } from './ConfigSaveBar';
 
 export interface ConfigGlobalTabProps {
   botId: string;
+  /** The bot, for the restart hint. Undefined until it has loaded. */
+  bot: Bot | undefined;
   config: ConfigView;
   schema: ConfigSchema;
   onChanged: () => void;
@@ -19,22 +21,25 @@ export interface ConfigGlobalTabProps {
 /** The global document: every top-level field, edited as one draft. */
 export function ConfigGlobalTab({
   botId,
+  bot,
   config,
   schema,
   onChanged,
   onDirtyChange,
 }: ConfigGlobalTabProps): React.JSX.Element {
   const draft = useConfigDraft(config.global, schema, onChanged);
+  const formRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     onDirtyChange(draft.dirty);
   }, [draft.dirty, onDirtyChange]);
-  const save = (): void => {
+  const save = (): Promise<SaveOutcome> => {
     const doc = draft.draft;
-    void draft.commit(doc, () => putGlobalConfig(botId, doc));
+    return draft.commit(doc, () => putGlobalConfig(botId, doc));
   };
 
   return (
-    <div className="stack">
+    <div className="stack" ref={formRef}>
       <SchemaForm
         mode="global"
         schema={schema}
@@ -43,7 +48,14 @@ export function ConfigGlobalTab({
         disabled={draft.status.saving}
         onChange={draft.setDraft}
       />
-      <ConfigSaveBar botId={botId} draft={draft} onSave={save} />
+      <ConfigSaveBar
+        draft={draft}
+        onSave={save}
+        formRef={formRef}
+        statusRef={statusRef}
+        bot={bot}
+        onBotChanged={onChanged}
+      />
     </div>
   );
 }

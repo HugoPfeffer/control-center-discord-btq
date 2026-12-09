@@ -2,8 +2,9 @@ import type * as React from 'react';
 import { useState } from 'react';
 import { restoreRevision } from '../api/client';
 import type { Revision } from '../api/types';
-import { ConfirmButton } from '../components/ConfirmButton';
+import { useAnnounce } from '../components/Announcer';
 import { ErrorNote } from '../components/ErrorNote';
+import { InlineConfirm } from '../components/InlineConfirm';
 import { TimeAgo } from '../components/TimeAgo';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 
@@ -15,6 +16,8 @@ export interface ConfigHistoryTabProps {
   error: unknown;
   /** Display name for a guild id: the guild's name when known, else the id. */
   guildName: (guildId: string) => string;
+  /** Scopes with unsaved edits in their tab: '*' for the global document, else a guild id. */
+  dirtyScopes: ReadonlySet<string>;
   onRestored: () => void;
 }
 
@@ -24,14 +27,21 @@ export function ConfigHistoryTab({
   revisions,
   error,
   guildName,
+  dirtyScopes,
   onRestored,
 }: ConfigHistoryTabProps): React.JSX.Element {
+  const announce = useAnnounce();
   const [restored, setRestored] = useState<number | null>(null);
+  const [confirming, setConfirming] = useState<number | null>(null);
   const restore = useAsyncAction(async (version: number): Promise<void> => {
     const created = await restoreRevision(botId, version);
     setRestored(created);
+    announce(`Restored as v${String(created)}`);
     onRestored();
   });
+
+  const scopeName = (guildId: string): string =>
+    guildId === GLOBAL_SCOPE ? 'Global' : guildName(guildId);
 
   /** A revision with an empty document for a guild removes that guild's overrides. */
   const scopeLabel = (revision: Revision): string => {
@@ -62,28 +72,51 @@ export function ConfigHistoryTab({
             </tr>
           </thead>
           <tbody>
-            {revisions.map((revision) => (
-              <tr key={revision.version}>
-                <td>{`v${String(revision.version)}`}</td>
-                <td>{scopeLabel(revision)}</td>
-                <td>{revision.changedBy}</td>
-                <td>
-                  <TimeAgo iso={revision.changedAt} />
-                </td>
-                <td>
-                  <ConfirmButton
-                    className="btn btn-small"
-                    confirm={`Restore version ${String(revision.version)} as a new revision?`}
-                    disabled={restore.pending}
-                    onConfirm={() => {
-                      void restore.run(revision.version);
-                    }}
-                  >
-                    Restore
-                  </ConfirmButton>
-                </td>
-              </tr>
-            ))}
+            {revisions.map((revision) => {
+              const unsaved = dirtyScopes.has(revision.guildId);
+              return (
+                <tr key={revision.version}>
+                  <td>{`v${String(revision.version)}`}</td>
+                  <td>{scopeLabel(revision)}</td>
+                  <td>{revision.changedBy}</td>
+                  <td>
+                    <TimeAgo iso={revision.changedAt} />
+                  </td>
+                  <td>
+                    <div className="stack">
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          // aria-disabled, not disabled: a disabled opener cannot take focus back when the
+                          // confirmation closes, so focus would fall to the body.
+                          aria-disabled={restore.pending}
+                          onClick={() => {
+                            if (restore.pending) return;
+                            setConfirming(revision.version);
+                          }}
+                        >
+                          Restore
+                        </button>
+                      </div>
+                      {confirming === revision.version ? (
+                        <InlineConfirm
+                          question={`Restore v${String(revision.version)}?${unsaved ? ` Unsaved changes to ${scopeName(revision.guildId)} will be lost.` : ''}`}
+                          confirmLabel="Restore"
+                          onConfirm={() => {
+                            setConfirming(null);
+                            void restore.run(revision.version);
+                          }}
+                          onCancel={() => {
+                            setConfirming(null);
+                          }}
+                        />
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       ) : null}

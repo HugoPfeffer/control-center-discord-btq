@@ -159,7 +159,7 @@ describe('ConfigPage', () => {
       expect(
         await screen.findByText('no stored configuration yet · bot runs on schema defaults'),
       ).toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Configuration: Hello Bot' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Hello Bot' })).toBeInTheDocument();
     });
 
     it('shows the stored and applied versions', async () => {
@@ -214,9 +214,9 @@ describe('ConfigPage', () => {
       );
       renderPage();
       expect(
-        await screen.findByText('The bot has not applied the stored configuration.'),
+        await screen.findByText('The bot did not apply v2: unreachable: connection refused'),
       ).toBeInTheDocument();
-      expect(screen.getByText('unreachable: connection refused')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled();
     });
   });
 
@@ -280,11 +280,21 @@ describe('ConfigPage', () => {
       await user.selectOptions(await screen.findByLabelText(/^Mode/), 'loud');
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
-      expect(await screen.findByText('Restart required for some changes.')).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Restart now' }));
+      const hint = (
+        await screen.findByText('Restart required for some of the saved changes.')
+      ).closest('[role="status"]');
+      if (!(hint instanceof HTMLElement)) throw new Error('restart hint missing');
+      await user.click(within(hint).getByRole('button', { name: 'Restart hello' }));
+      await user.click(
+        within(
+          screen.getByRole('group', { name: 'Restart hello? It goes offline for a moment.' }),
+        ).getByRole('button', { name: 'Restart' }),
+      );
       expect(restartBot).toHaveBeenCalledWith('hello');
       await waitFor(() => {
-        expect(screen.queryByText('Restart required for some changes.')).not.toBeInTheDocument();
+        expect(
+          screen.queryByText('Restart required for some of the saved changes.'),
+        ).not.toBeInTheDocument();
       });
     });
 
@@ -550,7 +560,6 @@ describe('ConfigPage', () => {
 
     it('removes all overrides for a guild after confirmation', async () => {
       const user = userEvent.setup();
-      vi.spyOn(window, 'confirm').mockReturnValue(true);
       vi.mocked(getGuilds).mockResolvedValue({
         guilds: [{ id: GUILD_ONE, name: 'Guild One', iconUrl: null }],
         unavailable: false,
@@ -562,6 +571,14 @@ describe('ConfigPage', () => {
       renderPage();
       await user.click(await screen.findByRole('tab', { name: 'Guild One' }));
       await user.click(screen.getByRole('button', { name: 'Remove all overrides' }));
+      expect(deleteGuildConfig).not.toHaveBeenCalled();
+      await user.click(
+        within(
+          screen.getByRole('group', {
+            name: 'Remove all overrides for this server? The bot falls back to the global values.',
+          }),
+        ).getByRole('button', { name: 'Remove' }),
+      );
       expect(deleteGuildConfig).toHaveBeenCalledWith('hello', GUILD_ONE);
     });
 
@@ -656,7 +673,6 @@ describe('ConfigPage', () => {
 
     it('lists revisions with their scope and restores one after confirmation', async () => {
       const user = userEvent.setup();
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
       vi.mocked(listRevisions).mockResolvedValue(revisions);
       vi.mocked(getGuilds).mockResolvedValue({
         guilds: [{ id: GUILD_ONE, name: 'Guild One', iconUrl: null }],
@@ -673,7 +689,11 @@ describe('ConfigPage', () => {
       expect(guildRow).toHaveTextContent('Guild One');
 
       await user.click(within(guildRow).getByRole('button', { name: 'Restore' }));
-      expect(confirm).toHaveBeenCalledWith('Restore version 1 as a new revision?');
+      await user.click(
+        within(screen.getByRole('group', { name: 'Restore v1?' })).getByRole('button', {
+          name: 'Restore',
+        }),
+      );
       expect(restoreRevision).toHaveBeenCalledWith('hello', 1);
       expect(await screen.findByText('Restored as v3')).toBeInTheDocument();
     });
@@ -731,10 +751,14 @@ describe('ConfigPage', () => {
   it('links to the bot and its logs', async () => {
     renderPage();
     await screen.findByLabelText('Greeting');
-    expect(screen.getByRole('link', { name: 'Back to bot' })).toHaveAttribute(
+    const sections = screen.getByRole('navigation', { name: 'Hello Bot sections' });
+    expect(within(sections).getByRole('link', { name: 'Overview' })).toHaveAttribute(
       'href',
       '/bots/hello',
     );
-    expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/bots/hello/logs');
+    expect(within(sections).getByRole('link', { name: 'Logs' })).toHaveAttribute(
+      'href',
+      '/bots/hello/logs',
+    );
   });
 });

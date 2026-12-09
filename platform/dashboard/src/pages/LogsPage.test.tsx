@@ -2,7 +2,15 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ApiError, getBot } from '../api/client';
+import { makeBot } from '../components/testFixtures';
 import { LogsPage } from './LogsPage';
+import type * as ClientModule from '../api/client';
+
+vi.mock('../api/client', async () => {
+  const actual = await vi.importActual<typeof ClientModule>('../api/client');
+  return { ...actual, getBot: vi.fn() };
+});
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
@@ -89,6 +97,17 @@ describe('LogsPage', () => {
   beforeEach(() => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
+    vi.mocked(getBot).mockResolvedValue(makeBot({}));
+  });
+
+  it('shows the bot header with Logs as the current tab, above the live output card', async () => {
+    renderPage();
+    const tabs = await screen.findByRole('navigation', { name: 'Hello Bot sections' });
+    expect(within(tabs).getByRole('link', { name: 'Logs' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.getByRole('heading', { name: 'Live output' })).toBeInTheDocument();
   });
 
   afterEach(() => {
@@ -162,7 +181,7 @@ describe('LogsPage', () => {
       current().emit('log', logEvent('stderr', 'Traceback (most recent call last)'));
     });
     await user.selectOptions(screen.getByLabelText('Minimum level'), 'error');
-    expect(screen.queryByText('hello')).not.toBeInTheDocument();
+    expect(within(logView()).queryByText('hello')).not.toBeInTheDocument();
     expect(screen.getByText('Traceback (most recent call last)')).toBeInTheDocument();
   });
 
@@ -216,7 +235,7 @@ describe('LogsPage', () => {
     act(() => {
       current().open();
     });
-    expect(screen.getByText('hello')).toBeInTheDocument();
+    expect(within(logView()).getByText('hello')).toBeInTheDocument();
     expect(screen.queryByText('1 new lines')).not.toBeInTheDocument();
 
     act(() => {
@@ -243,7 +262,7 @@ describe('LogsPage', () => {
       current().open();
       current().emit('log', logEvent('stdout', HELLO));
     });
-    expect(screen.getByText('hello')).toBeInTheDocument();
+    expect(within(logView()).getByText('hello')).toBeInTheDocument();
 
     act(() => {
       current().fail();
@@ -262,7 +281,7 @@ describe('LogsPage', () => {
       current().open();
     });
     expect(screen.getByRole('status')).toHaveTextContent('connected');
-    expect(screen.queryByText('hello')).not.toBeInTheDocument();
+    expect(within(logView()).queryByText('hello')).not.toBeInTheDocument();
     expect(screen.getByText('No log lines.')).toBeInTheDocument();
   });
 
@@ -474,5 +493,51 @@ describe('LogsPage', () => {
 
     await user.click(follow);
     expect(follow).not.toBeChecked();
+  });
+  it('shows Unknown bot and closes the log stream when the bot does not exist', async () => {
+    vi.mocked(getBot).mockRejectedValue(new ApiError(404, 'bot not found'));
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Unknown bot' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/');
+    expect(screen.getByText('hello', { selector: '.mono' })).toBeInTheDocument();
+    expect(screen.queryByRole('log', { name: 'Bot logs' })).not.toBeInTheDocument();
+    expect(FakeEventSource.instances.every((source) => source.closed)).toBe(true);
+  });
+
+  it('shows the error when the bot cannot be loaded, and keeps the live output', async () => {
+    vi.mocked(getBot).mockRejectedValue(new ApiError(500, 'bot exploded'));
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('bot exploded');
+    expect(screen.getByRole('heading', { name: 'Logs: hello' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Unknown bot' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Live output' })).toBeInTheDocument();
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+
+  describe('polling', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('reloads the bot every 5 s for the header', async () => {
+      vi.useFakeTimers();
+      renderPage();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(getBot).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_999);
+      });
+      expect(getBot).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(getBot).toHaveBeenCalledTimes(2);
+    });
   });
 });

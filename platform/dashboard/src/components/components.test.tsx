@@ -1,8 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
 import { Badge, StatusBadge } from './Badge';
-import { ConfirmButton } from './ConfirmButton';
 import { ErrorNote } from './ErrorNote';
 import { formatAgo, TimeAgo } from './TimeAgo';
 
@@ -49,40 +48,6 @@ describe('ErrorNote', () => {
 
     rerender(<ErrorNote error={new Error('network down')} />);
     expect(screen.getByRole('alert')).toHaveTextContent('network down');
-  });
-});
-
-describe('ConfirmButton', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('calls onConfirm only when window.confirm returns true', () => {
-    const onConfirm = vi.fn();
-    const confirm = vi.spyOn(window, 'confirm');
-    render(
-      <ConfirmButton confirm="Restart hello?" onConfirm={onConfirm}>
-        Restart
-      </ConfirmButton>,
-    );
-
-    confirm.mockReturnValueOnce(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
-    expect(confirm).toHaveBeenCalledWith('Restart hello?');
-    expect(onConfirm).not.toHaveBeenCalled();
-
-    confirm.mockReturnValueOnce(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-  });
-
-  it('is disabled when asked', () => {
-    render(
-      <ConfirmButton confirm="?" onConfirm={() => undefined} disabled>
-        Stop
-      </ConfirmButton>,
-    );
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled();
   });
 });
 

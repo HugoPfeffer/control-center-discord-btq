@@ -27,10 +27,11 @@ The bot's token and secret values are never committed and never pasted into chat
 
 1. In the Discord developer portal create an application named Control Center.
 2. Bot tab: reset and copy the token; leave all privileged intents off.
-3. OAuth2 tab: add the redirect `https://<reserved-external-ip>/auth/callback` (for local runs `http://127.0.0.1:8080/auth/callback`); copy the client id and client secret.
+3. OAuth2 tab: add the redirect `https://<reserved-external-ip>/auth/callback` for production. For local Compose add the exact value of `OAUTH_REDIRECT_URL` in `env/platform.env`, which `deploy/env.example/platform.env` sets to `http://localhost/auth/callback`. Copy the client id and client secret. `pnpm dev:stack` logs in through `/dev/login` and needs no OAuth registration.
 4. Invite the bot to a server with `https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=0`.
-5. On the VM: `docker compose run --rm control-plane provision platform-bot`, then put `DISCORD_TOKEN` and `DISCORD_APPLICATION_ID` in `env/platform-bot.env`, and `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `PLATFORM_ADMIN_DISCORD_IDS` (your own Discord user id) in `env/platform.env`; `docker compose up -d platform-bot` and restart `control-plane`.
-6. In the dashboard open the bot's global configuration and set `dashboardUrl` to `https://<reserved-external-ip>`; in Discord run `/help`.
+5. Production (VM): set these in GitHub Actions (Settings → Secrets and variables → Actions): `PLATFORM_BOT_DISCORD_TOKEN` (secret), `DISCORD_APPLICATION_ID` (variable), `DISCORD_CLIENT_SECRET` (secret) and `PLATFORM_ADMIN_DISCORD_IDS` (variable, your own Discord user id). The next deploy to `main` writes `env/platform-bot.discord.env` and `env/platform.discord.env` on the VM and provisions the bot. Do not hand-edit those files or `env/platform-bot.env` on the VM: the deploy overwrites the token and client values with the GitHub settings, so a hand-written value has no effect. See `docs/13-deploy-pipeline.md`.
+6. Local Compose only: from `deploy/`, run `export COMPOSE_FILE=compose.yaml:compose.dev.yaml` first, then `docker compose run --rm --user "$(id -u):$(id -g)" control-plane provision platform-bot`, then put `DISCORD_TOKEN` and `DISCORD_APPLICATION_ID` in `env/platform-bot.env`, and `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `PLATFORM_ADMIN_DISCORD_IDS` (your own Discord user id) in `env/platform.env`. Start the bot and the control plane as `deploy/README.md` shows.
+7. In the dashboard open the bot's global configuration and set `dashboardUrl` to `https://<reserved-external-ip>` (or `http://localhost` locally); in Discord run `/help`.
 
 ## Develop
 

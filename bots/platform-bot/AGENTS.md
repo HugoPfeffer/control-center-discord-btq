@@ -8,7 +8,7 @@ One slash command, `/help`, answering privately (ephemerally) with the guild's h
 
 ## Why it exists
 
-D-19: it is the first bot built on the contract, so it dogfoods the protocol from the first commit, and it keeps Discord gateway code out of the control plane. Its Discord application is also the OAuth2 application for dashboard login (`docs/05-dashboard.md`, "Access"). Its client id and client secret therefore go in `deploy/env/platform.env`, not in its own env file. Its token and application id go in `env/platform-bot.env` as for any bot.
+D-19: it is the first bot built on the contract, so it dogfoods the protocol from the first commit, and it keeps Discord gateway code out of the control plane. Its Discord application is also the OAuth2 application for dashboard login (`docs/05-dashboard.md`, "Access"). Its client id and client secret therefore live in the platform env file, not in its own env file. Locally they are filled in `env/platform.env` by hand, and token and application id go in `env/platform-bot.env`. On the VM, CI streams all four values from GitHub settings through `deploy/discord_env.py`, which writes `platform.discord.env` and `platform-bot.discord.env`. Those files override the hand-edited ones at each deploy.
 
 ## Files
 

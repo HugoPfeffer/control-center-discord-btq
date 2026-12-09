@@ -373,7 +373,7 @@ describe('buildRankingEmbed', () => {
   });
 
   it('caps rankingSize in the manifest at the same number', () => {
-    expect(config.schema.properties['rankingSize']?.maximum).toBe(MAX_RANKING_LINES);
+    expect(config.schema.properties['rankingSize']?.['maximum']).toBe(MAX_RANKING_LINES);
   });
 
   it('pins the preview samples in the manifest to what the code prints for the four sample members, both ways', () => {
@@ -599,7 +599,7 @@ describe('buildReplyContent', () => {
   });
 
   it('fits in a Discord message at the longest template the manifest allows', () => {
-    const limit = config.schema.properties['countedMessage']?.maxLength ?? 0;
+    const limit = Number(config.schema.properties['countedMessage']?.['maxLength'] ?? 0);
     const template = '{total}'.repeat(Math.floor(limit / '{total}'.length));
     const content = buildReplyContent(
       { userId: '1234567890123456789', counted: true, total: -2_000_000_000, season: 1 },

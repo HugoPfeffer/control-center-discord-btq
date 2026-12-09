@@ -24,6 +24,16 @@ Set the following under **Settings → Secrets and variables → Actions** on th
 | `PAGO_DISCORD_APPLICATION_ID`  | Variable | Application ID for the pago bot. Install this application in the server before the next deploy.             |
 | `ALERT_WEBHOOK_URL`            | Secret   | Optional Discord alert destination.                                                                         |
 
+The test jobs read their fixture credentials from `TEST_`-prefixed settings, so none are committed. These are not real Discord credentials. Dependabot pull requests receive only **Dependabot** secrets, so add the two `TEST_` secrets there as well (**Settings → Secrets and variables → Dependabot**).
+
+| GitHub setting                      | Kind     | Used by                                                                                                                                |
+| ----------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `TEST_POSTGRES_PASSWORD`            | Secret   | Superuser password for the throwaway Postgres service in the `check` and `images` jobs. Any random string.                             |
+| `TEST_DISCORD_TOKEN`                | Secret   | Platform bot token fed through `discord_env.py` by `deploy/test/release.sh`. Any non-empty string.                                     |
+| `TEST_DISCORD_APPLICATION_ID`       | Variable | Platform bot application ID for the release test. Digits only, different from the hello one.                                           |
+| `TEST_HELLO_DISCORD_TOKEN`          | Secret   | hello's token in the release test. Must be exactly `contract-test`, the SDK's offline sentinel, or hello joins the live gateway check. |
+| `TEST_HELLO_DISCORD_APPLICATION_ID` | Variable | hello's application ID in the release test. Digits only, different from the platform one.                                              |
+
 After these jobs pass on `main`, `publish` loads the same archives and pushes `ghcr.io/<lowercase-owner>/<repository>/<service>:<full-commit-sha>` and the moving tag `main`. The VM uses the SHA for every application service. The publish job has `packages: write` and logs in with its job token.
 
 **Before the first live deploy**, set the visibility of each published service package to **Public** so the VM can pull it anonymously. Repeat for a newly added service before enabling its bot. New GHCR packages default to private. The OCI source label links each package to the repository. See [GitHub Container Registry visibility and authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).

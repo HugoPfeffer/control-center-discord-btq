@@ -291,8 +291,12 @@
           "previewValues": {
             "season": "1",
             "user": "<@111111111111111111>",
-            "total": "12 treinos",
-            "ranking": "🥇 <@111111111111111111> — **12 treinos**\n🥈 <@222222222222222222> — **9 treinos**\n🥈 <@333333333333333333> — **9 treinos**\n**4.** <@444444444444444444> — **1 treino**"
+            "total": "12 {pointLabelPlural}",
+            "ranking": {
+              "when": "showMedals",
+              "true": "🥇 <@111111111111111111> — **12 {pointLabelPlural}**\n🥈 <@222222222222222222> — **9 {pointLabelPlural}**\n🥉 <@333333333333333333> — **7 {pointLabelPlural}**\n**4.** <@444444444444444444> — **1 {pointLabelSingular}**",
+              "false": "**1.** <@111111111111111111> — **12 {pointLabelPlural}**\n**2.** <@222222222222222222> — **9 {pointLabelPlural}**\n**3.** <@333333333333333333> — **7 {pointLabelPlural}**\n**4.** <@444444444444444444> — **1 {pointLabelSingular}**"
+            }
           },
           "previewMessages": ["countedMessage", "repeatMessage"]
         }

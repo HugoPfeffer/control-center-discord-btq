@@ -34,8 +34,11 @@ export interface ConfigPropertySchema {
     order?: number;
     group?: string;
     help?: string;
-    /** Sample text for {name} placeholders in an embed preview. Only with widget "embed". */
-    previewValues?: Record<string, string>;
+    /**
+     * Sample text for {name} placeholders in an embed preview. Only with widget "embed". A sample is
+     * a string, or { when, true, false } picked by the boolean top-level property named in when (D-45).
+     */
+    previewValues?: Record<string, string | { when: string; true: string; false: string }>;
     /** Top-level string properties the embed preview can show above the embed. Only with widget "embed". */
     previewMessages?: string[];
   };

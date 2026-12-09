@@ -416,7 +416,9 @@ describe('checkConfigSchemaRules: embed widget and previews', () => {
       previewValues: { ranking: 3 },
       previewMessages: ['content', 7],
     };
-    expect(violations(rootWith(embed))).toMatch(/x-ui\.previewValues must be an object of strings/);
+    expect(violations(rootWith(embed))).toMatch(
+      /x-ui\.previewValues\.ranking must be a string or an object with when, true and false/,
+    );
     expect(violations(rootWith(embed))).toMatch(
       /x-ui\.previewMessages must be an array of strings/,
     );
@@ -426,6 +428,74 @@ describe('checkConfigSchemaRules: embed widget and previews', () => {
     const out = violations(rootWith(named));
     expect(out).toMatch(/names "missing", which is not a top-level string property/);
     expect(out).toMatch(/names "count", which is not a top-level string property/);
+  });
+
+  describe('previewValues conditional samples (D-45)', () => {
+    /** A root with a boolean and two text properties, so `when` and `{field}` have targets. */
+    function rootWithFlag(sample: unknown): Obj {
+      const embed = embedProperty();
+      embed['x-ui'] = { widget: 'embed', previewValues: { ranking: sample } };
+      const root = rootWith(embed);
+      props(root)['showMedals'] = { 'x-scope': 'guild', type: 'boolean', default: true };
+      props(root)['label'] = { 'x-scope': 'guild', type: 'string', default: 'treinos' };
+      return root;
+    }
+    const sample = (): Obj => ({ when: 'showMedals', true: '🥇 a', false: '**1.** a' });
+
+    it('accepts a string sample and a conditional one naming a top-level boolean', () => {
+      expect(violations(rootWithFlag('#1 of 8'))).toBe('');
+      expect(violations(rootWithFlag(sample()))).toBe('');
+    });
+
+    it('rejects an entry that is neither a string nor an object', () => {
+      expect(violations(rootWithFlag(3))).toMatch(
+        /x-ui\.previewValues\.ranking must be a string or an object with when, true and false/,
+      );
+      expect(violations(rootWithFlag(['a']))).toMatch(/must be a string or an object/);
+      expect(violations(rootWithFlag(null))).toMatch(/must be a string or an object/);
+    });
+
+    it('rejects missing and extra keys', () => {
+      const missing = sample();
+      delete missing['false'];
+      expect(violations(rootWithFlag(missing))).toMatch(
+        /must have exactly the keys when, true and false \(missing: false\)/,
+      );
+
+      const extra = { ...sample(), other: 'x' };
+      expect(violations(rootWithFlag(extra))).toMatch(
+        /must have exactly the keys when, true and false \(extra: other\)/,
+      );
+    });
+
+    it('rejects non-string true or false samples', () => {
+      expect(violations(rootWithFlag({ ...sample(), true: 1 }))).toMatch(
+        /true and false must be strings/,
+      );
+      expect(violations(rootWithFlag({ ...sample(), false: null }))).toMatch(
+        /true and false must be strings/,
+      );
+    });
+
+    it('rejects a when that names no top-level property', () => {
+      expect(violations(rootWithFlag({ ...sample(), when: 'ghost' }))).toMatch(
+        /\.when names "ghost", which is not a top-level property/,
+      );
+      const nested = { ...sample(), when: 'embed' };
+      expect(violations(rootWithFlag(nested))).toMatch(/names "embed", which is not a boolean/);
+    });
+
+    it('rejects a when that names a property that is not boolean', () => {
+      expect(violations(rootWithFlag({ ...sample(), when: 'label' }))).toMatch(
+        /names "label", which is not a boolean property/,
+      );
+    });
+
+    it('rejects a when that is not a string', () => {
+      expect(violations(rootWithFlag({ ...sample(), when: true }))).toMatch(
+        /\.when must be a string naming a top-level property/,
+      );
+    });
   });
 
   it('rejects an embed that is not a closed object of the right type', () => {

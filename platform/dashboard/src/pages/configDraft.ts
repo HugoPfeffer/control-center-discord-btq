@@ -28,12 +28,6 @@ export function changedKeys(a: Doc, b: Doc): string[] {
   return [...names].filter((key) => !sameKey(a, b, key));
 }
 
-/** The top-level key a JSON pointer such as `/greeting` or `/mode/0` starts in. */
-export function pointerKey(pointer: string): string {
-  const first = pointer.split('/')[1] ?? '';
-  return first.replace(/~1/g, '/').replace(/~0/g, '~');
-}
-
 /** The value a JSON pointer such as `/embed/title` or `/adjustments/1/reason` reaches, or undefined. */
 export function valueAtPointer(doc: Doc, pointer: string): unknown {
   let current: unknown = doc;

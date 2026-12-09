@@ -101,7 +101,7 @@ export function ConfigHistoryTab({
                       </div>
                       {confirming === revision.version ? (
                         <InlineConfirm
-                          question={`Restore v${String(revision.version)}?${unsaved ? ` Unsaved changes to ${scopeName(revision.guildId)} will be lost.` : ''}`}
+                          question={`Restore v${String(revision.version)}?${unsaved ? ` Your unsaved changes to ${scopeName(revision.guildId)} stay on top of the restored version.` : ''}`}
                           confirmLabel="Restore"
                           onConfirm={() => {
                             setConfirming(null);

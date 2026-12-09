@@ -6,9 +6,6 @@ import {
   deliveryLabel,
   deliveryShortLabel,
   deliveryTone,
-  discordLine,
-  discordSummary,
-  healthChecks,
   healthOkShare,
   isPrivilegedIntent,
   okShareTone,
@@ -176,42 +173,6 @@ describe('summarizePayload', () => {
     const summary = summarizePayload(long);
     expect(summary).toHaveLength(160);
     expect(summary.endsWith('…')).toBe(true);
-  });
-});
-
-describe('healthChecks', () => {
-  it('returns the named checks as pairs', () => {
-    expect(healthChecks({ checks: { config: 'ok', database: 'fail' } })).toEqual([
-      ['config', 'ok'],
-      ['database', 'fail'],
-    ]);
-  });
-
-  it('returns nothing when the payload has no checks', () => {
-    expect(healthChecks({})).toEqual([]);
-    expect(healthChecks(null)).toEqual([]);
-    expect(healthChecks({ checks: 'nope' })).toEqual([]);
-  });
-});
-
-describe('discordSummary and discordLine', () => {
-  it('reads a connected payload', () => {
-    const payload = { discord: { connected: true, latencyMs: 42, guildCount: 2 } };
-    expect(discordSummary(payload)).toEqual({ connected: true, guildCount: 2, latencyMs: 42 });
-    expect(discordLine(payload)).toBe('connected, 2 guilds, latency 42 ms');
-  });
-
-  it('says not connected when the gateway is down or absent', () => {
-    expect(discordLine({ discord: { connected: false, latencyMs: null, guildCount: 0 } })).toBe(
-      'not connected',
-    );
-    expect(discordLine({})).toBe('not connected');
-  });
-
-  it('marks a missing latency as unknown', () => {
-    expect(discordLine({ discord: { connected: true, latencyMs: null, guildCount: 1 } })).toBe(
-      'connected, 1 guilds, latency unknown',
-    );
   });
 });
 

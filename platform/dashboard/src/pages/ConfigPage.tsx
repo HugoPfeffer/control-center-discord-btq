@@ -2,7 +2,7 @@ import type * as React from 'react';
 import { useCallback, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError, getBot, getConfig, getGuilds, listRevisions, resendConfig } from '../api/client';
-import type { ConfigView } from '../api/types';
+import type { ConfigView, Guild } from '../api/types';
 import { useAnnounce } from '../components/Announcer';
 import { BotHeader } from '../components/BotHeader';
 import { Card } from '../components/Card';
@@ -83,7 +83,19 @@ function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element
   const [guildInput, setGuildInput] = useState('');
   const [guildError, setGuildError] = useState<string | null>(null);
   const [dirtyTabs, setDirtyTabs] = useState<Record<string, boolean>>({});
+  // The guild list from the last successful poll. A poll that fails with 503 reports `unavailable`
+  // and must not drop the tabs (and their unsaved edits) that were there before.
+  const [lastLiveGuilds, setLastLiveGuilds] = useState<Guild[] | null>(null);
   const guildInputId = useId();
+  const liveGuildPoll = guildsPoll.data;
+  // Adopt a new successful guild list during render ("storing information from previous renders").
+  if (
+    liveGuildPoll !== undefined &&
+    !liveGuildPoll.unavailable &&
+    liveGuildPoll.guilds !== lastLiveGuilds
+  ) {
+    setLastLiveGuilds(liveGuildPoll.guilds);
+  }
 
   const config = configPoll.data;
   const error = configPoll.error;
@@ -169,11 +181,19 @@ function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element
   }
 
   const schema = asConfigSchema(config.schema);
-  const guilds = guildsPoll.data?.guilds ?? [];
+  const guilds = lastLiveGuilds ?? [];
   const guildName = (guildId: string): string =>
     guilds.find((guild) => guild.id === guildId)?.name ?? guildId;
   const overridesSupported = bot?.capabilities['guildOverrides'] === true;
-  const liveAndStored = unique([...guilds.map((guild) => guild.id), ...Object.keys(config.guilds)]);
+  // A guild tab with unsaved edits stays even when the server no longer lists its guild.
+  const dirtyGuildIds = Object.keys(dirtyTabs)
+    .filter((key) => dirtyTabs[key] === true && key.startsWith(GUILD_PREFIX))
+    .map((key) => key.slice(GUILD_PREFIX.length));
+  const liveAndStored = unique([
+    ...guilds.map((guild) => guild.id),
+    ...Object.keys(config.guilds),
+    ...dirtyGuildIds,
+  ]);
   const guildIds = overridesSupported ? unique([...liveAndStored, ...added]) : [];
   const showAddForm = overridesSupported && liveAndStored.length === 0;
 

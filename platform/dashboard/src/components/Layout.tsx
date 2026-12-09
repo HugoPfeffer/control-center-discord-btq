@@ -1,5 +1,6 @@
 import type * as React from 'react';
-import { NavLink } from 'react-router-dom';
+import { useEffect, useRef } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import type { Bot, Me } from '../api/types';
 import { botTone } from './tones';
 import { Icon } from './Icon';
@@ -28,13 +29,55 @@ export function stateWords(bot: Bot): string {
 const navClass = ({ isActive }: { isActive: boolean }): string =>
   isActive ? 'nav-item active' : 'nav-item';
 
+/** True where the sidebar is the horizontally scrolling top bar (860 px and narrower). */
+function isStripLayout(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 860px)').matches;
+}
+
+/** Scrolls the top bar sideways just enough to bring one of its links fully into view. */
+export function revealInStrip(strip: HTMLElement, item: HTMLElement): void {
+  if (!isStripLayout() || strip.scrollWidth <= strip.clientWidth) return;
+  const stripBox = strip.getBoundingClientRect();
+  const itemBox = item.getBoundingClientRect();
+  const left = itemBox.left - stripBox.left + strip.scrollLeft;
+  const right = left + itemBox.width;
+  const margin = 16;
+  if (left < strip.scrollLeft) {
+    strip.scrollLeft = Math.max(0, left - margin);
+  } else if (right > strip.scrollLeft + strip.clientWidth) {
+    strip.scrollLeft = right - strip.clientWidth + margin;
+  }
+}
+
 /** The shell: a sidebar with Overview, one link per bot and Platform, then the user and Sign out; and the main column. */
 export function Layout({ user, bots, onLogout, children }: LayoutProps): React.JSX.Element {
   // The list comes from the network; anything that is not an array is treated as no list.
   const list: Bot[] = Array.isArray(bots) ? bots : [];
+  const location = useLocation();
+  const sideRef = useRef<HTMLElement>(null);
+
+  // Keep the current page's link visible in the top bar, on arrival and whenever keyboard focus moves onto a link.
+  // The bot links arrive with the first poll and push Platform further along the strip, so reveal again then.
+  const botsLoaded = bots !== undefined;
+  useEffect(() => {
+    const strip = sideRef.current;
+    const active = strip?.querySelector<HTMLElement>('.nav-item.active');
+    if (strip && active) revealInStrip(strip, active);
+  }, [location.pathname, botsLoaded]);
+
   return (
     <div className="shell">
-      <aside className="side">
+      <aside
+        className="side"
+        ref={sideRef}
+        onFocus={(event) => {
+          const strip = sideRef.current;
+          const target = event.target;
+          if (strip && target instanceof HTMLElement && target.matches('.nav-item')) {
+            revealInStrip(strip, target);
+          }
+        }}
+      >
         <div className="brand">
           <span className="brand-mark">
             <Icon name="bot" />

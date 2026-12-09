@@ -40,7 +40,7 @@ function sampleAt(
     checkedAt,
     status,
     configVersion: 1,
-    payload: latencyMs === null ? {} : { gateway: { latencyMs } },
+    payload: latencyMs === null ? {} : { discord: { connected: true, latencyMs, guildCount: 2 } },
   };
 }
 
@@ -307,6 +307,24 @@ describe('BotDetailPage', () => {
     expect(tileOf('Gateway latency')).toHaveTextContent('–');
     expect(tileOf('Guilds')).toHaveTextContent('unavailable');
     expect(screen.getByText('Manifest not fetched yet. Start the bot once.')).toBeInTheDocument();
+  });
+
+  it('offers no Configuration tab for an unprovisioned bot', async () => {
+    vi.mocked(getBot).mockResolvedValue(
+      bot({
+        state: 'unprovisioned',
+        version: null,
+        container: null,
+        health: null,
+        manifest: null,
+        guildCount: null,
+      }),
+    );
+    renderAt('/bots/hello');
+
+    const tabs = await screen.findByRole('navigation', { name: 'Hello Bot sections' });
+    expect(within(tabs).queryByRole('link', { name: 'Configuration' })).not.toBeInTheDocument();
+    expect(within(tabs).getByRole('link', { name: 'Logs' })).toBeInTheDocument();
   });
 
   it('says since when a stopped bot was last started', async () => {

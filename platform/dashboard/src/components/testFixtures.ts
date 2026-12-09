@@ -40,7 +40,7 @@ export function makeSample(latencyMs: number | null, checkedAt: string): HealthS
     checkedAt,
     status: 'ok',
     configVersion: 1,
-    payload: latencyMs === null ? {} : { gateway: { latencyMs } },
+    payload: latencyMs === null ? {} : { discord: { connected: true, latencyMs, guildCount: 2 } },
   };
 }
 

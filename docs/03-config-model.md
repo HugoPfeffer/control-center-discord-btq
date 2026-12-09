@@ -110,7 +110,7 @@ The TypeScript SDK generates the accessor's type from the schema at build time, 
 3. Control plane `POST /v1/config` to the bot with the full effective payload. Full, not a diff. Diffs invite drift.
 4. The SDK validates the payload against the bot's own schema a second time, swaps the in-memory config atomically, fires `onConfigChange(previous, next)` for bot code, re-registers slash commands if the bot's command builder depends on config, and replies `{ "appliedVersion": 12 }`.
 5. Control plane records `applied_version = 12`. The dashboard shows a green check.
-6. If the push fails or times out after 5 s, the control plane retries 3 times with backoff, then marks the bot `config stale` and alerts. The next health poll reporting `configVersion < 12` keeps it stale. On restart the bot fetches version 12 and the state clears.
+6. If the push fails or times out after 5 s, the control plane retries 3 times with backoff, then marks the bot `config stale` and alerts. The next health poll reporting `configVersion < 12` keeps it stale. On restart the bot fetches version 12, but that does not clear the state: `appliedVersion` moves only when a push is acknowledged. The row stays "Config not applied" until the operator presses "Send again" (`POST /bots/:id/config/push`, D-44), which pushes the stored configuration and records `config.applied` or `config.failed`.
 
 Fields marked `x-restartRequired` go through the same path. The SDK stores the new value, the bot keeps using the old one until restart, and the dashboard shows "restart pending" until health reports an uptime lower than the age of the revision.
 

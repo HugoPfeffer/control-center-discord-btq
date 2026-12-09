@@ -15,7 +15,7 @@ const tabClass = ({ isActive }: { isActive: boolean }): string =>
 
 /**
  * The header of every bot page: the name, id, version, state and health badges and BotActions, then the pill
- * tabs Overview, Configuration and Logs. The name is styled text, not a heading, so the page's h1 stays the only one.
+ * tabs Overview, Configuration and Logs. An unprovisioned bot has no configuration, so it has no Configuration tab. The name is styled text, not a heading, so the page's h1 stays the only one.
  */
 export function BotHeader({ bot, onChanged }: BotHeaderProps): React.JSX.Element {
   return (
@@ -45,9 +45,11 @@ export function BotHeader({ bot, onChanged }: BotHeaderProps): React.JSX.Element
         <NavLink to={`/bots/${bot.id}`} end className={tabClass}>
           Overview
         </NavLink>
-        <NavLink to={`/bots/${bot.id}/config`} className={tabClass}>
-          Configuration
-        </NavLink>
+        {bot.state === 'unprovisioned' ? null : (
+          <NavLink to={`/bots/${bot.id}/config`} className={tabClass}>
+            Configuration
+          </NavLink>
+        )}
         <NavLink to={`/bots/${bot.id}/logs`} className={tabClass}>
           Logs
         </NavLink>

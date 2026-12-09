@@ -34,7 +34,9 @@ platform/dashboard/
     hooks/
       usePolling.ts
       useAsyncAction.ts
-    components/             # Layout, StatusBadge, Spinner, ErrorNote, ConfirmButton, TimeAgo
+    components/             # Layout, Card, Tile, PageHeader, HealthStrip, LatencyChart, BotHeader, BotActions,
+                            # InlineConfirm, Announcer, StatusBadge (Badge.tsx), Icon, Spinner, ErrorNote, TimeAgo,
+                            # tones.ts (botTone), botLock.ts
     schema-form/
       types.ts              # ConfigSchema, PropertySchema, FieldError
       SchemaForm.tsx        # the public component
@@ -129,7 +131,7 @@ stripWords(buckets: HealthBucket[]): string   // "97% ok · 1 degraded · 2 star
                                               // ok % is of buckets with data; starting and stopping count as "starting"
 HealthLegend()                                // ok, degraded or starting, unreachable, no data
 LatencyChart(props: { samples: HealthSample[]; label: string })
-  // SVG area chart of payload.gateway.latencyMs over time (samples without a number are gaps), y axis from 0 to a
+  // SVG area chart of payload.discord.latencyMs over time (samples without a number are gaps), y axis from 0 to a
   // rounded max with 3 gridlines and labels in ms, x axis with 4 time labels; sized by a ResizeObserver on its box;
   // role="img" with an aria-label giving latest, median and max. "No latency reported" when there are no numbers.
 InlineConfirm(props: { question: string; confirmLabel: string; danger?: boolean; onConfirm; onCancel })
@@ -145,7 +147,7 @@ Announcer / useAnnounce(): (text: string) => void
 Spinner, ErrorNote, TimeAgo   // unchanged
 ```
 
-`ConfirmButton` (window.confirm) is removed; every confirmation is `InlineConfirm`.
+`ConfirmButton` (window.confirm) is removed; every confirmation is `InlineConfirm`. `BotActions` lives in `components/`, not `pages/`.
 
 Tones and colour: `botTone(bot)` is the single source for a bot's colour. `bad`: state `crash_looping`, or running with health `unreachable`. `warn`: `unprovisioned`, `unknown`, health `degraded`, or a config push that failed (`config.stale && config.lastError`). `neutral`: `stopped`, `starting`/`stopping`, or no health yet. `good`: running, health ok, config applied. Colour carries status only: mint (`--mint`) is also the accent for the active nav item, focus rings and primary buttons, but no decorative series colours exist. Status is never colour alone; every dot, cell and tile has words next to it or in its accessible name.
 
@@ -191,7 +193,7 @@ The approved prototype is the reference for every measure here; port its values,
 
 ## Page behaviour
 
-Every page starts with `PageHeader`; bot pages put a crumb ("Overview / <name>") above the title and a header row (`BotHeader`: name, state and health badges, pill tabs Overview / Configuration / Logs with `aria-current="page"` on the active one, and `BotActions`).
+Every page starts with `PageHeader`; bot pages put a crumb ("Overview / <name>") above the title and a header row (`BotHeader`: name, state and health badges, pill tabs Overview / Configuration / Logs with `aria-current="page"` on the active one; an unprovisioned bot has no configuration, so it gets no Configuration tab, and `BotActions`).
 
 **BotsPage (Overview).** Title "Overview", sub "Every bot on this VM at a glance". In order:
 
@@ -214,7 +216,7 @@ Every page starts with `PageHeader`; bot pages put a crumb ("Overview / <name>")
 
 **BotDetailPage.** Crumb, title (bot name), sub (description or "No description in the manifest"), `BotHeader`. Then:
 
-- Four tiles: State (StatusBadge value, note "up for 3 h" from `container.startedAt`, or "since …"), Health (latest status in its tone with "checked x ago" only while running; otherwise a neutral "not checked" with "the bot is not running"), Gateway latency (latest `payload.gateway.latencyMs` "142 ms", neutral, note "median 24 h: N ms"), Guilds (`guildCount`, note "from the bot" or "unavailable").
+- Four tiles: State (StatusBadge value, note "up for 3 h" from `container.startedAt`, or "since …"), Health (latest status in its tone with "checked x ago" only while running; otherwise a neutral "not checked" with "the bot is not running"), Gateway latency (latest `payload.discord.latencyMs` "142 ms", neutral, note "median 24 h: N ms"), Guilds (`guildCount`, note "from the bot" or "unavailable").
 - **Health** (`Card span 2 keep`, sub "Worst status per 15 minutes over the last 24 h, newest on the right"): `HealthStrip` (not compact) from the summary, `stripWords` under it, `HealthLegend`, and a `<details>` "Latest checks" with the last 10 raw samples (time, status, config version).
 - **Gateway latency** (`Card`, sub "From the health checks, last 24 h"): `LatencyChart`.
 - **Guilds** (`Card`): name and id per guild, or the note when unavailable.

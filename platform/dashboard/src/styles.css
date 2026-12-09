@@ -1008,7 +1008,7 @@ dd {
 .field select:focus,
 .field textarea:focus,
 .control:focus {
-  outline: 2px solid color-mix(in srgb, var(--mint) 60%, transparent);
+  outline: 2px solid var(--mint);
   border-color: var(--mint-fill);
 }
 
@@ -1160,6 +1160,10 @@ pre.mono {
 }
 
 /* Logs */
+
+.log-empty {
+  color: var(--log-dim);
+}
 
 .log-view {
   height: 520px;
@@ -1616,6 +1620,8 @@ pre.mono {
 
   .shell {
     grid-template-columns: minmax(0, 1fr);
+    /* Stops the empty height of a short page from being shared out to the top bar row. */
+    align-content: start;
   }
 
   .side {

@@ -136,6 +136,7 @@ function ResendFix({
         type="button"
         className="btn btn-small btn-primary"
         aria-label={`Send again to ${botId}`}
+        disabled={perform.pending}
         onClick={() => {
           void perform.run();
         }}

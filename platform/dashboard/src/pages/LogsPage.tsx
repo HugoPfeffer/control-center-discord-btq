@@ -333,7 +333,7 @@ function LogsPageInner({
               setFollow(distance <= FOLLOW_SLACK_PX);
             }}
           >
-            {visible.length === 0 ? <div className="muted">No log lines.</div> : null}
+            {visible.length === 0 ? <div className="log-empty">No log lines.</div> : null}
             {visible.map((entry) => (
               <LogLineView key={entry.key} entry={entry} />
             ))}

@@ -1,6 +1,6 @@
 # Dashboard
 
-Last updated 2026-12-07.
+Last updated 2026-12-09.
 
 ## Access
 
@@ -14,13 +14,13 @@ Google IAP was considered and dropped for stage 1. It needs a global HTTPS load 
 
 ## Pages
 
-| Page       | Shows                                                                                                                                                      | Actions                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Bots       | Every bot: name, version, state, health status, config delivery status, guild count, intents badges.                                                       | Start, stop, restart.                                                       |
-| Bot detail | Health history for 24 h, current manifest, guilds, recent events.                                                                                          | Same as above, plus "open config", "open logs".                             |
-| Config     | A form generated from the bot's schema. Tabs: Global, then one per guild for guild-scoped fields. Shows which version is stored and which the bot applied. | Save, revert a field to default, view revision history, restore a revision. |
-| Logs       | Live tail from the container with level filter and text search over the buffered lines. Buffer is the last 2,000 lines, client side.                       | Pause, clear, download the buffer.                                          |
-| Platform   | Control plane version, Postgres status, disk usage on the VM, Docker info, alert webhook test button, allowlist (read only, it is env).                    | Send test alert.                                                            |
+| Page          | Shows                                                                                                                                                                                                                                     | Actions                                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Overview      | Title "Overview". Needs attention (problems first: crashes, unreachable bots, failed config pushes with "Send again"), Fleet today (every bot: name, version, state, health, config status, guild count), Last 24 hours (health summary). | Start, stop, restart per bot; Send again for a failed config push.                                        |
+| Bot detail    | Header with name, id, version, state and health badges. Overview: health history for 24 h, gateway latency (`discord.latencyMs`), guilds, manifest, recent events. No Configuration tab for an unprovisioned bot.                         | Same as above, plus the Configuration and Logs tabs.                                                      |
+| Configuration | A form generated from the bot's schema. Tabs: Global, then one per guild for guild-scoped fields. Shows which version is stored and which the bot applied; a failed push offers "Send again".                                             | Save, revert a field to default, view revision history, restore a revision, send the configuration again. |
+| Logs          | Live tail from the container with level filter and text search over the buffered lines. Buffer is the last 2,000 lines, client side.                                                                                                      | Pause, clear, download the buffer.                                                                        |
+| Platform      | Control plane version, Postgres status, disk usage on the VM, Docker info, alert webhook test button, allowlist (read only, it is env).                                                                                                   | Send test alert.                                                                                          |
 
 There is no page for adding a bot. Bots are added through the repository and compose. The dashboard discovers them.
 

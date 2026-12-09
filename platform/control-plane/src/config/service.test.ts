@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GLOBAL_GUILD } from '../db/types.js';
 import { GUILD, harness, helloManifest } from '../test-helpers.js';
 import { ConfigError } from './service.js';
@@ -130,6 +130,37 @@ describe('ConfigService', () => {
     await h.config.settled('hello');
     expect(h.bot.requests.filter((r) => r.includes('/v1/config'))).toHaveLength(1);
     expect((await h.config.view('hello')).delivery.lastError).toMatch(/rejected version 1/);
+  });
+
+  it('coalesces concurrent pushes into the in-flight one plus a single follow-up', async () => {
+    const h = await harness();
+    await h.config.putGlobal('hello', { mode: 'loud' }, 'u');
+    await h.config.settled('hello');
+    const before = h.bot.pushes.length;
+    await Promise.all([1, 2, 3, 4, 5].map(() => h.config.push('hello')));
+    expect(h.bot.pushes.length - before).toBe(2);
+  });
+
+  it('still runs the follow-up push, and accepts new pushes, after an in-flight push rejects', async () => {
+    const h = await harness();
+    await h.config.putGlobal('hello', { mode: 'loud' }, 'u');
+    await h.config.settled('hello');
+    const target = h.config as unknown as { doPush: (botId: string) => Promise<void> };
+    const real = target.doPush.bind(h.config);
+    const spy = vi
+      .spyOn(target, 'doPush')
+      .mockImplementationOnce(() => Promise.reject(new Error('store down')));
+    spy.mockImplementation(real);
+    const before = h.bot.pushes.length;
+    const first = h.config.push('hello');
+    const follow = h.config.push('hello');
+    await expect(first).rejects.toThrow('store down');
+    await follow;
+    expect(h.bot.pushes.length - before).toBe(1);
+    await h.config.push('hello');
+    await h.config.settled('hello');
+    expect(h.bot.pushes.length - before).toBe(2);
+    spy.mockRestore();
   });
 
   it('records a delivery error when the container is not running', async () => {

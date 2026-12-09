@@ -736,9 +736,24 @@ describe('ConfigPage', () => {
 
     it('shows Unknown bot with a link back home (404)', async () => {
       vi.mocked(getConfig).mockRejectedValue(new ApiError(404, 'unknown bot'));
+      vi.mocked(getBot).mockRejectedValue(new ApiError(404, 'unknown bot'));
       renderPage();
       expect(await screen.findByRole('heading', { name: 'Unknown bot' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Back to bots' })).toHaveAttribute('href', '/');
+    });
+
+    it('says a known but unprovisioned bot has no configuration yet (404), not that it is unknown', async () => {
+      vi.mocked(getConfig).mockRejectedValue(new ApiError(404, 'unknown bot'));
+      vi.mocked(getBot).mockResolvedValue({
+        ...makeBot({}),
+        name: 'Stranger Bot',
+        state: 'unprovisioned',
+      });
+      renderPage();
+      expect(
+        await screen.findByText(/is not provisioned, so it has no configuration yet/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Unknown bot' })).not.toBeInTheDocument();
     });
   });
 

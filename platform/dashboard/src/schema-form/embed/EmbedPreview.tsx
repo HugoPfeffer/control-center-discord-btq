@@ -143,6 +143,7 @@ export function EmbedPreview(props: EmbedPreviewProps): React.JSX.Element {
           <label htmlFor={selectId}>Message above the embed</label>
           <select
             id={selectId}
+            className="control"
             disabled={disabled}
             value={choice}
             onChange={(event) => {

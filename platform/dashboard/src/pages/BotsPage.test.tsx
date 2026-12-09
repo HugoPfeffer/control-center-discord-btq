@@ -220,6 +220,28 @@ describe('BotsPage', () => {
       });
     });
 
+    it('disables Send again while the resend is in flight, so one click sends once', async () => {
+      vi.mocked(listBots).mockResolvedValue([tracker()]);
+      let finish: (version: number) => void = () => undefined;
+      vi.mocked(resendConfig).mockReturnValue(
+        new Promise<number>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      renderPage();
+
+      const card = await waitFor(() => cardFor('Needs attention'));
+      const button = within(card).getByRole('button', { name: 'Send again to tracker' });
+      fireEvent.click(button);
+      await waitFor(() => {
+        expect(button).toBeDisabled();
+      });
+      fireEvent.click(button);
+      expect(resendConfig).toHaveBeenCalledTimes(1);
+      finish(4);
+      expect(await screen.findByText('Sent v4 to CS2 Tracker again.')).toBeInTheDocument();
+    });
+
     it('links a refused configuration to its config page', async () => {
       vi.mocked(listBots).mockResolvedValue([tracker()]);
       renderPage();

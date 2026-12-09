@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
-import { Layout } from './Layout';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Layout, revealInStrip } from './Layout';
 import { makeBot, makeUser } from './testFixtures';
 
 describe('Layout', () => {
@@ -79,5 +79,65 @@ describe('Layout state words', () => {
       'nav-item',
     );
     expect(screen.getByRole('link', { name: 'Pago, ok, config pending' })).toBeInTheDocument();
+  });
+});
+
+describe('revealInStrip', () => {
+  function box(left: number, width: number): DOMRect {
+    return {
+      left,
+      right: left + width,
+      width,
+      top: 0,
+      bottom: 0,
+      height: 0,
+      x: left,
+      y: 0,
+      toJSON: () => ({}),
+    };
+  }
+
+  function strip(): { bar: HTMLElement; link: HTMLElement } {
+    const bar = document.createElement('div');
+    const link = document.createElement('a');
+    Object.defineProperty(bar, 'scrollWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(bar, 'clientWidth', { configurable: true, value: 400 });
+    Object.defineProperty(bar, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => box(0, 400),
+    });
+    Object.defineProperty(link, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => box(650, 112),
+    });
+    return { bar, link };
+  }
+
+  function stubMedia(matches: boolean): void {
+    // jsdom has no matchMedia; the strip layout is decided by the 860 px query
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockReturnValue({ matches }),
+    });
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'matchMedia');
+  });
+
+  it('scrolls the top bar so an item off the right edge is fully visible', () => {
+    stubMedia(true);
+    const { bar, link } = strip();
+    revealInStrip(bar, link);
+    // the link's right edge (762) must sit inside the 400 px viewport, with a 16 px margin
+    expect(bar.scrollLeft).toBe(762 - 400 + 16);
+  });
+
+  it('leaves the bar alone on desktop layouts', () => {
+    stubMedia(false);
+    const { bar, link } = strip();
+    revealInStrip(bar, link);
+    expect(bar.scrollLeft).toBe(0);
   });
 });

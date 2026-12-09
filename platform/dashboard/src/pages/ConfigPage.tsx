@@ -122,13 +122,28 @@ function ConfigPageInner({ botId: id }: ConfigPageInnerProps): React.JSX.Element
   if (config === undefined && error instanceof ApiError && error.status === 404) {
     return (
       <div className="page">
-        <PageHeader title="Unknown bot" />
-        <p>
-          <Link to="/">Back to bots</Link>
-        </p>
-        <p>
-          No bot has the id <span className="mono">{id}</span>.
-        </p>
+        {bot === undefined ? (
+          <>
+            <PageHeader title="Unknown bot" />
+            <p>
+              <Link to="/">Back to bots</Link>
+            </p>
+            <p>
+              No bot has the id <span className="mono">{id}</span>.
+            </p>
+          </>
+        ) : (
+          <>
+            <PageHeader title={bot.name} />
+            <p>
+              <Link to="/">Back to bots</Link>
+            </p>
+            <p>
+              {bot.name} is not provisioned, so it has no configuration yet. Provision it first,
+              then configure it here.
+            </p>
+          </>
+        )}
       </div>
     );
   }

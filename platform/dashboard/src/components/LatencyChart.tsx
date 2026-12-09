@@ -18,11 +18,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-/** payload.gateway.latencyMs of one health sample, or null when the bot did not report it. */
+/** payload.discord.latencyMs of one health sample, or null when the bot did not report it. */
 export function latencyOf(sample: HealthSample): number | null {
-  const gateway = sample.payload['gateway'];
-  if (!isRecord(gateway)) return null;
-  const ms = gateway['latencyMs'];
+  const discord = sample.payload['discord'];
+  if (!isRecord(discord)) return null;
+  const ms = discord['latencyMs'];
   return typeof ms === 'number' && Number.isFinite(ms) ? ms : null;
 }
 

@@ -46,6 +46,6 @@ export async function runPago(request: PagoRequest): Promise<PagoResult> {
     day,
     season,
     content: buildReplyContent({ userId, counted, total, season }, settings),
-    embed: buildRankingEmbed(rows, season, settings),
+    embed: buildRankingEmbed(rows, season, settings, request.now),
   };
 }

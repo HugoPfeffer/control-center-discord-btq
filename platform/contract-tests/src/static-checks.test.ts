@@ -2,11 +2,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import rules from '@platform/protocol/config-schema.rules.json' with { type: 'json' };
 import { ProtocolValidators } from './openapi.js';
 import { CheckContext } from './report.js';
 import { checkConfigSchemaRules, checkFolderShape, checkManifest } from './static-checks.js';
 
 const validators = new ProtocolValidators();
+type Obj = Record<string, unknown>;
 
 function goodManifest(id = 'sample'): Record<string, unknown> {
   return {
@@ -189,5 +191,352 @@ describe('checkFolderShape', () => {
     const empty = new CheckContext();
     checkFolderShape(mkdtempSync(join(tmpdir(), 'empty-')), empty);
     expect(empty.failures).toHaveLength(8);
+  });
+});
+
+describe('checkConfigSchemaRules: embed widget and previews', () => {
+  const COLOR_PATTERN = rules.widgets.embed.properties.color.pattern;
+  const URL_PATTERN = rules.widgets.embed.urlPattern;
+
+  function violations(schema: Obj): string {
+    const ctx = new CheckContext();
+    checkConfigSchemaRules(schema, ctx);
+    return ctx.failures.join('\n');
+  }
+
+  function url(): Obj {
+    return { type: 'string', maxLength: 2048, pattern: URL_PATTERN, default: '' };
+  }
+
+  function embedProperty(): Obj {
+    return {
+      'x-scope': 'guild',
+      type: 'object',
+      additionalProperties: false,
+      default: {},
+      'x-ui': {
+        widget: 'embed',
+        previewValues: { ranking: '#1 of 8' },
+        previewMessages: ['content'],
+      },
+      required: [
+        'color',
+        'title',
+        'url',
+        'description',
+        'author',
+        'thumbnailUrl',
+        'imageUrl',
+        'fields',
+        'footer',
+        'timestamp',
+      ],
+      properties: {
+        color: { type: 'string', pattern: COLOR_PATTERN, default: '#5865F2' },
+        title: { type: 'string', maxLength: 256, default: 'Standings' },
+        url: url(),
+        description: { type: 'string', maxLength: 4096, default: '{ranking}' },
+        author: {
+          type: 'object',
+          additionalProperties: false,
+          default: {},
+          required: ['name', 'url', 'iconUrl'],
+          properties: {
+            name: { type: 'string', maxLength: 256, default: '' },
+            url: url(),
+            iconUrl: url(),
+          },
+        },
+        thumbnailUrl: url(),
+        imageUrl: url(),
+        fields: {
+          type: 'array',
+          maxItems: 25,
+          default: [],
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['name', 'value', 'inline'],
+            properties: {
+              name: { type: 'string', maxLength: 256 },
+              value: { type: 'string', maxLength: 1024 },
+              inline: { type: 'boolean' },
+            },
+          },
+        },
+        footer: {
+          type: 'object',
+          additionalProperties: false,
+          default: {},
+          required: ['text', 'iconUrl'],
+          properties: {
+            text: { type: 'string', maxLength: 2048, default: '' },
+            iconUrl: url(),
+          },
+        },
+        timestamp: { type: 'boolean', default: false },
+      },
+    };
+  }
+
+  function rootWith(embed: Obj): Obj {
+    return {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        content: { 'x-scope': 'guild', type: 'string', default: '' },
+        count: { 'x-scope': 'global', type: 'integer', default: 0 },
+        embed,
+      },
+    };
+  }
+
+  function props(node: Obj): Obj {
+    return node['properties'] as Obj;
+  }
+
+  it('accepts a full embed with previews and a subset embed', () => {
+    expect(violations(rootWith(embedProperty()))).toBe('');
+    const subset: Obj = {
+      'x-scope': 'guild',
+      type: 'object',
+      additionalProperties: false,
+      default: {},
+      'x-ui': { widget: 'embed' },
+      required: ['title'],
+      properties: { title: { type: 'string', maxLength: 256, default: '' } },
+    };
+    expect(violations(rootWith(subset))).toBe('');
+  });
+
+  it('rejects an embed object, author, footer or fields item without properties', () => {
+    const top = embedProperty();
+    delete top['properties'];
+    expect(violations(rootWith(top))).toMatch(/embed must declare properties/);
+
+    const author = embedProperty();
+    delete (props(author)['author'] as Obj)['properties'];
+    expect(violations(rootWith(author))).toMatch(/author must declare properties/);
+
+    const footer = embedProperty();
+    delete (props(footer)['footer'] as Obj)['properties'];
+    expect(violations(rootWith(footer))).toMatch(/footer must declare properties/);
+
+    const items = embedProperty();
+    delete ((props(items)['fields'] as Obj)['items'] as Obj)['properties'];
+    expect(violations(rootWith(items))).toMatch(/fields\/items must declare properties/);
+  });
+
+  it('requires required to list every declared key at each level', () => {
+    const top = embedProperty();
+    top['required'] = (top['required'] as string[]).filter((k) => k !== 'timestamp');
+    expect(violations(rootWith(top))).toMatch(
+      /embed must list every property in required \(missing: timestamp\)/,
+    );
+
+    const author = embedProperty();
+    (props(author)['author'] as Obj)['required'] = ['name'];
+    expect(violations(rootWith(author))).toMatch(
+      /author must list every property in required \(missing: url, iconUrl\)/,
+    );
+
+    const footer = embedProperty();
+    (props(footer)['footer'] as Obj)['required'] = ['text'];
+    expect(violations(rootWith(footer))).toMatch(
+      /footer must list every property in required \(missing: iconUrl\)/,
+    );
+
+    const items = embedProperty();
+    ((props(items)['fields'] as Obj)['items'] as Obj)['required'] = ['name', 'value'];
+    expect(violations(rootWith(items))).toMatch(
+      /fields\/items must list every property in required \(missing: inline\)/,
+    );
+  });
+
+  it('treats absent required as listing nothing at each level', () => {
+    const top = embedProperty();
+    delete top['required'];
+    expect(violations(rootWith(top))).toMatch(
+      /embed must list every property in required \(missing: color, title, url, description, author, thumbnailUrl, imageUrl, fields, footer, timestamp\)/,
+    );
+
+    const author = embedProperty();
+    delete (props(author)['author'] as Obj)['required'];
+    expect(violations(rootWith(author))).toMatch(
+      /author must list every property in required \(missing: name, url, iconUrl\)/,
+    );
+
+    const footer = embedProperty();
+    delete (props(footer)['footer'] as Obj)['required'];
+    expect(violations(rootWith(footer))).toMatch(
+      /footer must list every property in required \(missing: text, iconUrl\)/,
+    );
+
+    const items = embedProperty();
+    delete ((props(items)['fields'] as Obj)['items'] as Obj)['required'];
+    expect(violations(rootWith(items))).toMatch(
+      /fields\/items must list every property in required \(missing: name, value, inline\)/,
+    );
+  });
+
+  it('accepts required in any order and rejects names that are not properties', () => {
+    const reordered = embedProperty();
+    reordered['required'] = [...(reordered['required'] as string[])].reverse();
+    expect(violations(rootWith(reordered))).toBe('');
+
+    const extra = embedProperty();
+    (props(extra)['footer'] as Obj)['required'] = ['text', 'iconUrl', 'ghost'];
+    expect(violations(rootWith(extra))).toMatch(
+      /footer required lists ghost, which is not a property/,
+    );
+  });
+
+  it('rejects previewValues and previewMessages outside the embed widget', () => {
+    const out = violations({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        content: { 'x-scope': 'guild', type: 'string', default: '' },
+        text: {
+          'x-scope': 'guild',
+          type: 'string',
+          default: '',
+          'x-ui': { widget: 'textarea', previewValues: { a: 'b' }, previewMessages: ['content'] },
+        },
+      },
+    });
+    expect(out).toMatch(/x-ui\.previewValues is only allowed with widget "embed"/);
+    expect(out).toMatch(/x-ui\.previewMessages is only allowed with widget "embed"/);
+  });
+
+  it('rejects malformed previewValues and previewMessages', () => {
+    const embed = embedProperty();
+    embed['x-ui'] = {
+      widget: 'embed',
+      previewValues: { ranking: 3 },
+      previewMessages: ['content', 7],
+    };
+    expect(violations(rootWith(embed))).toMatch(/x-ui\.previewValues must be an object of strings/);
+    expect(violations(rootWith(embed))).toMatch(
+      /x-ui\.previewMessages must be an array of strings/,
+    );
+
+    const named = embedProperty();
+    named['x-ui'] = { widget: 'embed', previewMessages: ['missing', 'count'] };
+    const out = violations(rootWith(named));
+    expect(out).toMatch(/names "missing", which is not a top-level string property/);
+    expect(out).toMatch(/names "count", which is not a top-level string property/);
+  });
+
+  it('rejects an embed that is not a closed object of the right type', () => {
+    const notObject = embedProperty();
+    notObject['type'] = 'string';
+    expect(violations(rootWith(notObject))).toMatch(/embed must be type "object"/);
+
+    const open = embedProperty();
+    open['additionalProperties'] = true;
+    expect(violations(rootWith(open))).toMatch(/embed must have additionalProperties false/);
+  });
+
+  it('rejects keys the embed widget does not render', () => {
+    const top = embedProperty();
+    props(top)['secret'] = { type: 'string', maxLength: 10, default: '' };
+    expect(violations(rootWith(top))).toMatch(
+      /embed\/properties\/secret is not a property of the embed widget/,
+    );
+
+    const nested = embedProperty();
+    props(props(nested)['author'] as Obj)['extra'] = { type: 'string', maxLength: 10 };
+    expect(violations(rootWith(nested))).toMatch(
+      /embed\/properties\/author\/properties\/extra is not a property of the embed widget/,
+    );
+  });
+
+  it('rejects wrong types, missing maxLength and maxLength above the limit', () => {
+    const wrongType = embedProperty();
+    props(wrongType)['title'] = { type: 'integer', maxLength: 256, default: 0 };
+    expect(violations(rootWith(wrongType))).toMatch(/title must be type "string"/);
+
+    const tooLong = embedProperty();
+    props(tooLong)['title'] = { type: 'string', maxLength: 300, default: '' };
+    expect(violations(rootWith(tooLong))).toMatch(/title maxLength must be at most 256/);
+
+    const noMax = embedProperty();
+    props(noMax)['title'] = { type: 'string', default: '' };
+    expect(violations(rootWith(noMax))).toMatch(/title must declare maxLength/);
+
+    const footerLong = embedProperty();
+    props(props(footerLong)['footer'] as Obj)['text'] = {
+      type: 'string',
+      maxLength: 4000,
+      default: '',
+    };
+    expect(violations(rootWith(footerLong))).toMatch(
+      /footer\/properties\/text maxLength must be at most 2048/,
+    );
+  });
+
+  it('requires the exact color pattern and the exact URL pattern', () => {
+    const color = embedProperty();
+    props(color)['color'] = { type: 'string', pattern: '^#.*$', default: '' };
+    expect(violations(rootWith(color))).toMatch(/color must have pattern/);
+
+    const colorNoMax = embedProperty();
+    props(colorNoMax)['color'] = { type: 'string', pattern: COLOR_PATTERN, default: '' };
+    expect(violations(rootWith(colorNoMax))).toBe('');
+
+    const link = embedProperty();
+    props(link)['url'] = { type: 'string', maxLength: 2048, pattern: '^https://', default: '' };
+    expect(violations(rootWith(link))).toMatch(/url must have pattern/);
+
+    const authorIcon = embedProperty();
+    props(props(authorIcon)['author'] as Obj)['iconUrl'] = {
+      type: 'string',
+      maxLength: 2048,
+      default: '',
+    };
+    expect(violations(rootWith(authorIcon))).toMatch(
+      /author\/properties\/iconUrl must have pattern/,
+    );
+  });
+
+  it('limits fields to 25 items and checks each item object', () => {
+    const tooMany = embedProperty();
+    props(tooMany)['fields'] = {
+      type: 'array',
+      maxItems: 30,
+      default: [],
+      items: { type: 'object', additionalProperties: false, properties: {} },
+    };
+    expect(violations(rootWith(tooMany))).toMatch(/fields maxItems must be at most 25/);
+
+    const noMax = embedProperty();
+    props(noMax)['fields'] = {
+      type: 'array',
+      default: [],
+      items: { type: 'object', additionalProperties: false, properties: {} },
+    };
+    expect(violations(rootWith(noMax))).toMatch(/fields must declare maxItems/);
+
+    const open = embedProperty();
+    props(open)['fields'] = {
+      type: 'array',
+      maxItems: 25,
+      default: [],
+      items: { type: 'object', properties: {} },
+    };
+    expect(violations(rootWith(open))).toMatch(
+      /fields\/items must have additionalProperties false/,
+    );
+
+    const extra = embedProperty();
+    (props(extra)['fields'] as Obj)['items'] = {
+      type: 'object',
+      additionalProperties: false,
+      properties: { name: { type: 'string', maxLength: 256 }, extra: { type: 'string' } },
+    };
+    expect(violations(rootWith(extra))).toMatch(
+      /fields\/items\/properties\/extra is not a property of the embed widget/,
+    );
   });
 });

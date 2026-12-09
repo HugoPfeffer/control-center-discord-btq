@@ -11,6 +11,10 @@ export interface XUi {
   order?: number;
   group?: string;
   help?: string;
+  /** Sample text for `{name}` placeholders in the embed preview, keyed by the placeholder name. */
+  previewValues?: Record<string, string>;
+  /** Top-level string properties the embed preview can show as the message above the embed. */
+  previewMessages?: string[];
 }
 
 export interface PropertySchema {

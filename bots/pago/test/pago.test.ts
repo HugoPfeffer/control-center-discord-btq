@@ -105,7 +105,7 @@ describe('runPago with settings changed', () => {
     await pago(store, 'u1', MORNING);
     const settings = {
       season: 2,
-      embedTitle: 'Temporada {season}',
+      embed: { ...DEFAULTS.embed, title: 'Temporada {season}' },
       // Belongs to season 1, so it does not follow the member into season 2.
       adjustments: [adjustment('u1', 10, 1)],
     };
@@ -142,7 +142,8 @@ describe('configuration as the SDK delivers it', () => {
       guilds: {
         [GUILD]: {
           pointsPerCheckin: 2,
-          embedTitle: 'Só aqui',
+          // A guild override replaces the whole embed, so it carries every key.
+          embed: { ...DEFAULTS.embed, title: 'Só aqui' },
           season: 3,
           adjustments: [{ userId: MEMBER, points: 4, season: 3, reason: 'bônus' }],
         },
@@ -173,8 +174,72 @@ describe('configuration as the SDK delivers it', () => {
       settings: config.forGuild(OTHER),
     });
     expect(there.season).toBe(1);
-    expect(there.embed.title).toBe(DEFAULTS.embedTitle);
+    expect(there.embed.title).toBe(DEFAULTS.embed.title);
     expect(there.embed.description).toBe(`🥇 <@${MEMBER}> — **1 ponto**`);
+  });
+
+  it('rejects a guild embed that leaves out a key, since guild overrides get no defaults', async () => {
+    const config = await manifestConfig();
+    const without = (object: object, key: string): Record<string, unknown> =>
+      Object.fromEntries(Object.entries(object).filter(([name]) => name !== key));
+    const withoutKey = (drop: string, nested?: 'author' | 'footer'): Record<string, unknown> =>
+      nested === undefined
+        ? without(DEFAULTS.embed, drop)
+        : { ...DEFAULTS.embed, [nested]: without(DEFAULTS.embed[nested], drop) };
+    const overrides: Record<string, unknown>[] = [
+      { title: 'x' },
+      withoutKey('description'),
+      withoutKey('fields'),
+      withoutKey('timestamp'),
+      withoutKey('author'),
+      withoutKey('footer'),
+      withoutKey('name', 'author'),
+      withoutKey('iconUrl', 'footer'),
+    ];
+    for (const embed of overrides) {
+      const pushed = config.validate({ version: 1, global: {}, guilds: { [GUILD]: { embed } } });
+      expect(pushed.ok, JSON.stringify(embed)).toBe(false);
+    }
+  });
+
+  it('fills the nested defaults of a partial global embed, which is still a whole embed', async () => {
+    const config = await manifestConfig();
+    const pushed = config.validate({
+      version: 1,
+      global: { embed: { title: 'Global' } },
+      guilds: {},
+    });
+    expect(pushed.ok, pushed.ok ? '' : JSON.stringify(pushed.reasons)).toBe(true);
+    if (!pushed.ok) return;
+    await config.apply(pushed.payload);
+    expect(config.global.embed).toEqual({ ...DEFAULTS.embed, title: 'Global' });
+    const result = await runPago({
+      store: memoryStore(),
+      guildId: GUILD,
+      userId: MEMBER,
+      now: MORNING,
+      settings: config.forGuild(GUILD),
+    });
+    expect(result.embed.title).toBe('Global');
+    expect(result.embed.description).toBe(`🥇 <@${MEMBER}> — **1 treino**`);
+  });
+
+  it('accepts a guild embed that carries every key, and shows its own description', async () => {
+    const config = await manifestConfig();
+    const embed = { ...DEFAULTS.embed, title: 'Aqui', description: 'Hoje: {ranking}' };
+    const pushed = config.validate({ version: 1, global: {}, guilds: { [GUILD]: { embed } } });
+    expect(pushed.ok, pushed.ok ? '' : JSON.stringify(pushed.reasons)).toBe(true);
+    if (!pushed.ok) return;
+    await config.apply(pushed.payload);
+    const result = await runPago({
+      store: memoryStore(),
+      guildId: GUILD,
+      userId: MEMBER,
+      now: MORNING,
+      settings: config.forGuild(GUILD),
+    });
+    expect(result.embed.title).toBe('Aqui');
+    expect(result.embed.description).toBe(`Hoje: 🥇 <@${MEMBER}> — **1 treino**`);
   });
 
   it('rejects values the manifest does not allow', async () => {
@@ -184,9 +249,29 @@ describe('configuration as the SDK delivers it', () => {
       { dayStartHour: 24 },
       { pointsPerCheckin: 0 },
       { rankingSize: 26 },
-      { embedColor: 'green' },
-      { embedTitle: '' },
-      { embedTitle: '   ' },
+      { embed: { ...DEFAULTS.embed, color: 'green' } },
+      { embed: { ...DEFAULTS.embed, title: '   ' } },
+      { embed: { ...DEFAULTS.embed, title: 'x'.repeat(257) } },
+      // The ranking must appear exactly once in the description.
+      { embed: { ...DEFAULTS.embed, description: 'sem ranking' } },
+      { embed: { ...DEFAULTS.embed, description: '{ranking} e {ranking}' } },
+      { embed: { ...DEFAULTS.embed, url: 'javascript:alert(1)' } },
+      { embed: { ...DEFAULTS.embed, thumbnailUrl: 'ftp://exemplo.com/a.png' } },
+      { embed: { ...DEFAULTS.embed, author: { ...DEFAULTS.embed.author, name: '  ' } } },
+      { embed: { ...DEFAULTS.embed, footer: { text: 'x'.repeat(501), iconUrl: '' } } },
+      {
+        embed: {
+          ...DEFAULTS.embed,
+          fields: [{ name: ' ', value: 'valor', inline: false }],
+        },
+      },
+      {
+        embed: {
+          ...DEFAULTS.embed,
+          fields: Array.from({ length: 6 }, () => ({ name: 'n', value: 'v', inline: false })),
+        },
+      },
+      { embed: { ...DEFAULTS.embed, extra: true } },
       { countedMessage: '\n' },
       { timezone: 'Mars/Olympus' },
       { season: 0 },
@@ -203,7 +288,21 @@ describe('configuration as the SDK delivers it', () => {
         false,
       );
     }
-    for (const global of [{ embedFooter: '' }, { adjustments: [entry] }, { adjustments: [] }]) {
+    const valid = [
+      { embed: { ...DEFAULTS.embed, footer: { text: '', iconUrl: '' } } },
+      { embed: { ...DEFAULTS.embed, description: 'Antes {ranking} depois', timestamp: true } },
+      {
+        embed: {
+          ...DEFAULTS.embed,
+          url: 'https://exemplo.com/',
+          author: { name: 'Pago', url: '', iconUrl: 'https://exemplo.com/i.png' },
+          fields: [{ name: 'Regra', value: 'Um por dia', inline: true }],
+        },
+      },
+      { adjustments: [entry] },
+      { adjustments: [] },
+    ];
+    for (const global of valid) {
       expect(config.validate({ version: 1, global, guilds: {} }).ok, JSON.stringify(global)).toBe(
         true,
       );

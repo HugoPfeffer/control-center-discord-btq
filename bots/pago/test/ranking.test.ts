@@ -10,9 +10,11 @@ import {
   pointsLabel,
   rank,
 } from '../src/ranking.js';
-import { manifestConfig } from './helpers.js';
+import type { BotConfig } from '../src/config.generated.js';
+import { manifestConfig, manifestFile, type SchemaNode } from './helpers.js';
 
 const config = await manifestConfig();
+const file = await manifestFile();
 const DEFAULTS = config.defaults();
 
 describe('dayKey', () => {
@@ -165,21 +167,30 @@ describe('fillTemplate', () => {
 
 describe('embedColorValue', () => {
   it('reads the hex the dashboard colour picker stores', () => {
-    expect(embedColorValue(DEFAULTS.embedColor)).toBe(0x2ecc71);
+    expect(embedColorValue('#2ecc71')).toBe(0x2ecc71);
     expect(embedColorValue('#FF0000')).toBe(0xff0000);
   });
 });
 
 describe('buildRankingEmbed', () => {
+  const NOW = new Date('2026-12-08T12:00:00Z');
   const rows = [
     { userId: '111', total: 12 },
     { userId: '222', total: 7 },
     { userId: '333', total: 2 },
     { userId: '444', total: 1 },
   ];
+  const embedWith = (overrides: Partial<BotConfig['embed']>): BotConfig['embed'] => ({
+    ...DEFAULTS.embed,
+    ...overrides,
+  });
+  const settingsWith = (
+    overrides: Partial<BotConfig['embed']>,
+    rest: Partial<BotConfig> = {},
+  ): BotConfig => ({ ...DEFAULTS, ...rest, embed: embedWith(overrides) });
 
   it('on the manifest defaults looks the way it did before the settings existed', () => {
-    expect(buildRankingEmbed(rows, 1, DEFAULTS)).toEqual({
+    expect(buildRankingEmbed(rows, 1, DEFAULTS, NOW)).toEqual({
       title: '🏆 Ranking de treinos',
       description: [
         '🥇 <@111> — **12 treinos**',
@@ -187,45 +198,162 @@ describe('buildRankingEmbed', () => {
         '🥉 <@333> — **2 treinos**',
         '**4.** <@444> — **1 treino**',
       ].join('\n'),
-      footer: 'Só um /pago por dia conta para o ranking.',
+      color: 0x2ecc71,
+      footer: { text: 'Só um /pago por dia conta para o ranking.' },
     });
   });
 
-  it('says so when nobody has points', () => {
-    expect(buildRankingEmbed([], 1, DEFAULTS).description).toBe('Ninguém pagou o treino ainda.');
-    expect(buildRankingEmbed([], 1, { ...DEFAULTS, emptyRankingText: 'Vazio.' }).description).toBe(
-      'Vazio.',
+  it('shows the empty text in place of {ranking} while nobody has points', () => {
+    expect(buildRankingEmbed([], 1, DEFAULTS, NOW).description).toBe(
+      'Ninguém pagou o treino ainda.',
     );
+    const settings = settingsWith(
+      { description: '**Hoje:** {ranking}' },
+      { emptyRankingText: 'Vazio.' },
+    );
+    expect(buildRankingEmbed([], 1, settings, NOW).description).toBe('**Hoje:** Vazio.');
   });
 
-  it('uses the configured title, footer and labels, with the season filled in', () => {
-    const embed = buildRankingEmbed(rows.slice(0, 1), 3, {
-      ...DEFAULTS,
-      embedTitle: 'Temporada {season}',
-      embedFooter: 'T{season}',
-      pointLabelSingular: 'ponto',
-      pointLabelPlural: 'pontos',
-    });
-    expect(embed).toEqual({
-      title: 'Temporada 3',
-      description: '🥇 <@111> — **12 pontos**',
-      footer: 'T3',
-    });
+  it('fills {season} in every text', () => {
+    const embed = buildRankingEmbed(
+      rows.slice(0, 1),
+      3,
+      settingsWith({
+        title: 'Temporada {season}',
+        description: 'Temporada {season}: {ranking}',
+        author: { name: 'T{season}', url: '', iconUrl: '' },
+        fields: [{ name: 'S{season}', value: 'v{season}', inline: true }],
+        footer: { text: 'F{season}', iconUrl: '' },
+      }),
+      NOW,
+    );
+    expect(embed.title).toBe('Temporada 3');
+    expect(embed.description).toBe('Temporada 3: 🥇 <@111> — **12 treinos**');
+    expect(embed.author).toEqual({ name: 'T3' });
+    expect(embed.fields).toEqual([{ name: 'S3', value: 'v3', inline: true }]);
+    expect(embed.footer).toEqual({ text: 'F3' });
   });
 
-  it('keeps an empty footer empty', () => {
-    expect(buildRankingEmbed(rows, 1, { ...DEFAULTS, embedFooter: '' }).footer).toBe('');
+  it('puts the ranking where {ranking} stands, with the text around it kept', () => {
+    const embed = buildRankingEmbed(
+      rows.slice(0, 1),
+      1,
+      settingsWith({ description: 'Antes\n{ranking}\nDepois' }),
+      NOW,
+    );
+    expect(embed.description).toBe('Antes\n🥇 <@111> — **12 treinos**\nDepois');
+  });
+
+  it('fills {ranking} with the ranking text once, never re-templating it', () => {
+    const embed = buildRankingEmbed(
+      rows.slice(0, 1),
+      2,
+      settingsWith({ description: '{ranking}' }, { pointLabelPlural: '{season}' }),
+      NOW,
+    );
+    expect(embed.description).toBe('🥇 <@111> — **12 {season}**');
+  });
+
+  it('leaves {ranking} as written in every text other than the description', () => {
+    const embed = buildRankingEmbed(
+      rows,
+      1,
+      settingsWith({
+        title: '{ranking}',
+        author: { name: '{ranking}', url: '', iconUrl: '' },
+        fields: [{ name: '{ranking}', value: '{ranking}', inline: false }],
+        footer: { text: '{ranking}', iconUrl: '' },
+      }),
+      NOW,
+    );
+    expect(embed.title).toBe('{ranking}');
+    expect(embed.author).toEqual({ name: '{ranking}' });
+    expect(embed.fields).toEqual([{ name: '{ranking}', value: '{ranking}', inline: false }]);
+    expect(embed.footer).toEqual({ text: '{ranking}' });
+  });
+
+  it('omits every empty key, and a footer icon without footer text', () => {
+    const embed = buildRankingEmbed(
+      rows,
+      1,
+      settingsWith({
+        title: '',
+        url: '',
+        author: { name: '', url: 'https://exemplo.com/', iconUrl: 'https://exemplo.com/a.png' },
+        thumbnailUrl: '',
+        imageUrl: '',
+        fields: [],
+        footer: { text: '', iconUrl: 'https://exemplo.com/f.png' },
+      }),
+      NOW,
+    );
+    expect(Object.keys(embed).sort()).toEqual(['color', 'description']);
+  });
+
+  it('maps the links and pictures to Discord keys and keeps icons with their text', () => {
+    const embed = buildRankingEmbed(
+      rows,
+      1,
+      settingsWith({
+        url: 'https://exemplo.com/',
+        author: {
+          name: 'Pago',
+          url: 'https://exemplo.com/a',
+          iconUrl: 'https://exemplo.com/a.png',
+        },
+        thumbnailUrl: 'https://exemplo.com/t.png',
+        imageUrl: 'https://exemplo.com/i.png',
+        footer: { text: 'Rodapé', iconUrl: 'https://exemplo.com/f.png' },
+      }),
+      NOW,
+    );
+    expect(embed.url).toBe('https://exemplo.com/');
+    expect(embed.author).toEqual({
+      name: 'Pago',
+      url: 'https://exemplo.com/a',
+      icon_url: 'https://exemplo.com/a.png',
+    });
+    expect(embed.thumbnail).toEqual({ url: 'https://exemplo.com/t.png' });
+    expect(embed.image).toEqual({ url: 'https://exemplo.com/i.png' });
+    expect(embed.footer).toEqual({ text: 'Rodapé', icon_url: 'https://exemplo.com/f.png' });
+  });
+
+  it('adds the time only when the timestamp is on', () => {
+    expect(buildRankingEmbed(rows, 1, DEFAULTS, NOW)).not.toHaveProperty('timestamp');
+    const embed = buildRankingEmbed(rows, 1, settingsWith({ timestamp: true }), NOW);
+    expect(embed.timestamp).toBe('2026-12-08T12:00:00.000Z');
+  });
+
+  it('keeps the fields in order, with their inline flag', () => {
+    const embed = buildRankingEmbed(
+      rows,
+      1,
+      settingsWith({
+        fields: [
+          { name: 'Um', value: 'primeiro', inline: true },
+          { name: 'Dois', value: 'segundo', inline: false },
+        ],
+      }),
+      NOW,
+    );
+    expect(embed.fields).toEqual([
+      { name: 'Um', value: 'primeiro', inline: true },
+      { name: 'Dois', value: 'segundo', inline: false },
+    ]);
   });
 
   it('numbers every position when medals are off', () => {
-    const lines = buildRankingEmbed(rows, 1, { ...DEFAULTS, showMedals: false }).description;
+    const lines = buildRankingEmbed(rows, 1, { ...DEFAULTS, showMedals: false }, NOW).description;
     expect(lines.split('\n')[0]).toBe('**1.** <@111> — **12 treinos**');
   });
 
   it('lists as many members as rankingSize says, then counts the rest', () => {
-    const lines = buildRankingEmbed(rows, 1, { ...DEFAULTS, rankingSize: 3 }).description.split(
-      '\n',
-    );
+    const lines = buildRankingEmbed(
+      rows,
+      1,
+      { ...DEFAULTS, rankingSize: 3 },
+      NOW,
+    ).description.split('\n');
     expect(lines).toHaveLength(4);
     expect(lines.at(-1)).toBe('… e mais 1 participante');
   });
@@ -236,7 +364,7 @@ describe('buildRankingEmbed', () => {
       total: 100 - index,
     }));
     for (const rankingSize of [DEFAULTS.rankingSize, 500]) {
-      const lines = buildRankingEmbed(many, 1, { ...DEFAULTS, rankingSize }).description.split(
+      const lines = buildRankingEmbed(many, 1, { ...DEFAULTS, rankingSize }, NOW).description.split(
         '\n',
       );
       expect(lines).toHaveLength(MAX_RANKING_LINES + 1);
@@ -244,27 +372,188 @@ describe('buildRankingEmbed', () => {
     }
   });
 
-  it('fits in a Discord embed at the longest values the manifest allows', () => {
-    const longest = (name: string) => 'x'.repeat(config.schema.properties[name]?.maxLength ?? 0);
-    const many = Array.from({ length: MAX_RANKING_LINES + 3 }, (_, index) => ({
-      userId: '1234567890123456789',
-      total: -2_000_000_000 + index,
-    }));
-    const embed = buildRankingEmbed(many, 999_999, {
-      ...DEFAULTS,
-      embedTitle: `${longest('embedTitle').slice(8)}{season}`,
-      embedFooter: `${longest('embedFooter').slice(8)}{season}`,
-      pointLabelSingular: longest('pointLabelSingular'),
-      pointLabelPlural: longest('pointLabelPlural'),
-      showMedals: false,
-    });
-    expect(embed.title.length).toBeLessThanOrEqual(256);
-    expect(embed.description.length).toBeLessThanOrEqual(4096);
-    expect(embed.footer.length).toBeLessThanOrEqual(2048);
-  });
-
   it('caps rankingSize in the manifest at the same number', () => {
     expect(config.schema.properties['rankingSize']?.maximum).toBe(MAX_RANKING_LINES);
+  });
+
+  it('pins the preview ranking in the manifest to what the code prints for the four sample members', () => {
+    const at = (second: number) => new Date(Date.UTC(2026, 11, 1, 0, 0, second));
+    // 222 and 333 tie on 9; 222 checked in first.
+    const totals = [
+      { userId: '111111111111111111', total: 12, lastAt: at(4) },
+      { userId: '333333333333333333', total: 9, lastAt: at(3) },
+      { userId: '222222222222222222', total: 9, lastAt: at(2) },
+      { userId: '444444444444444444', total: 1, lastAt: at(1) },
+    ];
+    const ranked = buildRanking(totals, [], 1);
+    const printed = buildRankingEmbed(ranked, 1, DEFAULTS, NOW).description;
+    const preview = file.configSchema.properties['embed']?.['x-ui']?.previewValues;
+    expect(preview?.['ranking']).toBe(printed);
+    expect(preview?.['user']).toBe('<@111111111111111111>');
+    expect(preview?.['total']).toBe(pointsLabel(12, DEFAULTS));
+    expect(preview?.['season']).toBe('1');
+  });
+
+  it('fits Discord limits in the worst case the manifest allows', () => {
+    const shape = file.configSchema.properties['embed']?.properties ?? {};
+    const limit = (node?: SchemaNode): number => node?.maxLength ?? 0;
+    const authorShape = shape['author']?.properties ?? {};
+    const footerShape = shape['footer']?.properties ?? {};
+    const fieldShape = shape['fields']?.items?.properties ?? {};
+    // Plain ASCII at full length, so code points and UTF-16 units agree.
+    const plain = (n: number): string => 'x'.repeat(n);
+
+    // Every text at its maximum. The description keeps {ranking}, which the
+    // ranking replaces; it is the one text that holds a placeholder.
+    const worstEmbed = embedWith({
+      title: plain(limit(shape['title'])),
+      description: `${'y'.repeat(limit(shape['description']) - '{ranking}'.length)}{ranking}`,
+      author: { name: plain(limit(authorShape['name'])), url: '', iconUrl: '' },
+      fields: Array.from({ length: shape['fields']?.maxItems ?? 0 }, () => ({
+        name: plain(limit(fieldShape['name'])),
+        value: plain(limit(fieldShape['value'])),
+        inline: false,
+      })),
+      footer: { text: plain(limit(footerShape['text'])), iconUrl: '' },
+    });
+    expect(config.validate({ version: 1, global: { embed: worstEmbed }, guilds: {} }).ok).toBe(
+      true,
+    );
+
+    // The longest ranking the code can print: every line numbered (no medals,
+    // "**25.**"), 20-digit ids, 30-character labels, and nine-digit negative
+    // totals, distinct so each position is printed. Then 1 000 000 more members,
+    // so the "… e mais N participantes" line has seven digits.
+    const top = Array.from({ length: MAX_RANKING_LINES }, (_, index) => ({
+      userId: `9${String(index).padStart(19, '0')}`,
+      total: -(999_999_999 - index),
+    }));
+    const hidden = Array.from({ length: 1_000_000 }, () => ({
+      userId: '8'.repeat(20),
+      total: -999_999_999,
+    }));
+    const embed = buildRankingEmbed(
+      [...top, ...hidden],
+      9999,
+      settingsWith(worstEmbed, {
+        showMedals: false,
+        pointLabelSingular: plain(30),
+        pointLabelPlural: plain(30),
+      }),
+      NOW,
+    );
+    expect(embed.description.split('\n').at(-1)).toBe('… e mais 1000000 participantes');
+
+    // Each text against its Discord limit, by code points (what the manifest's
+    // maxLength counts) and by UTF-16 units (`.length`). The free text here is
+    // ASCII, so the two agree; with astral characters such as emoji only the
+    // code-point bound is guaranteed (see AGENTS.md invariant 15).
+    const limits: [string, string, number][] = [
+      ['title', embed.title ?? '', 256],
+      ['description', embed.description, 4096],
+      ['author.name', embed.author?.name ?? '', 256],
+      ['footer.text', embed.footer?.text ?? '', 2048],
+      ...(embed.fields ?? []).flatMap((field): [string, string, number][] => [
+        ['field.name', field.name, 256],
+        ['field.value', field.value, 1024],
+      ]),
+    ];
+    for (const [label, value, max] of limits) {
+      expect(Array.from(value).length, label).toBeLessThanOrEqual(max);
+      expect(value.length, label).toBeLessThanOrEqual(max);
+    }
+    expect(embed.fields?.length ?? 0).toBeLessThanOrEqual(25);
+
+    const all = [
+      embed.title ?? '',
+      embed.description,
+      embed.author?.name ?? '',
+      embed.footer?.text ?? '',
+      ...(embed.fields ?? []).flatMap((field) => [field.name, field.value]),
+    ];
+    const codePoints = all.reduce((sum, value) => sum + Array.from(value).length, 0);
+    const units = all.reduce((sum, value) => sum + value.length, 0);
+    // The longest text the manifest allows, measured: 3012 description (991 plus 2021 of ranking), 256 title, 256 author, 500 footer, 5 fields of 350.
+    expect(codePoints).toBe(5774);
+    expect(units).toBe(5774);
+    expect(units).toBeLessThanOrEqual(6000);
+  });
+
+  it('sends a link in the normalised form new URL() gives it', () => {
+    const embed = buildRankingEmbed(
+      rows,
+      1,
+      settingsWith({ url: 'http:///exemplo.com/a b', thumbnailUrl: 'HTTPS://Exemplo.com' }),
+      NOW,
+    );
+    expect(embed.url).toBe('http://exemplo.com/a%20b');
+    expect(embed.thumbnail).toEqual({ url: 'https://exemplo.com/' });
+  });
+
+  it('leaves out a link that new URL() rejects, or one that is not http or https, and sends the rest', () => {
+    const bad = [
+      'https://[',
+      'https://a:b:c',
+      'https://%zz',
+      'ftp://exemplo.com/a.png',
+      'javascript:alert(1)',
+    ];
+    for (const link of bad) {
+      const embed = buildRankingEmbed(
+        rows,
+        1,
+        settingsWith({
+          title: 'Título',
+          url: link,
+          author: { name: 'Pago', url: link, iconUrl: link },
+          thumbnailUrl: link,
+          imageUrl: link,
+          footer: { text: 'Rodapé', iconUrl: link },
+        }),
+        NOW,
+      );
+      expect(embed.url, link).toBeUndefined();
+      expect(embed.author, link).toEqual({ name: 'Pago' });
+      expect(embed.thumbnail, link).toBeUndefined();
+      expect(embed.image, link).toBeUndefined();
+      expect(embed.footer, link).toEqual({ text: 'Rodapé' });
+      expect(embed.title, link).toBe('Título');
+      expect(embed.description.split('\n')[0], link).toContain('<@111>');
+    }
+
+    const kept = buildRankingEmbed(
+      rows,
+      1,
+      settingsWith({
+        url: 'https://exemplo.com/',
+        author: { name: 'Pago', url: 'http://exemplo.com/a', iconUrl: 'https://exemplo.com/i.png' },
+        thumbnailUrl: 'https://exemplo.com/t.png',
+        imageUrl: 'http://exemplo.com/g.png',
+        footer: { text: 'Rodapé', iconUrl: 'https://exemplo.com/f.png' },
+      }),
+      NOW,
+    );
+    expect(kept.url).toBe('https://exemplo.com/');
+    expect(kept.author).toEqual({
+      name: 'Pago',
+      url: 'http://exemplo.com/a',
+      icon_url: 'https://exemplo.com/i.png',
+    });
+    expect(kept.thumbnail).toEqual({ url: 'https://exemplo.com/t.png' });
+    expect(kept.image).toEqual({ url: 'http://exemplo.com/g.png' });
+    expect(kept.footer).toEqual({ text: 'Rodapé', icon_url: 'https://exemplo.com/f.png' });
+  });
+
+  it('falls back to the bare {ranking} when the description is missing', () => {
+    const { description: _missing, ...rest } = DEFAULTS.embed;
+    const embed = buildRankingEmbed(
+      rows,
+      1,
+      { ...DEFAULTS, embed: rest as BotConfig['embed'] },
+      NOW,
+    );
+    expect(embed.description).toBe(buildRankingEmbed(rows, 1, DEFAULTS, NOW).description);
+    expect(embed.color).toBe(0x2ecc71);
   });
 });
 
@@ -310,5 +599,22 @@ describe('buildReplyContent', () => {
     expect(buildReplyContent({ ...facts, counted: false }, settings)).toBe(
       'De novo, <@111>? Continua com 4 treinos.',
     );
+  });
+});
+
+describe('the embed defaults', () => {
+  // A nested object's default is the defaults of its keys, so the two cannot drift.
+  function defaultOf(node: SchemaNode): unknown {
+    if (node.properties === undefined) return node.default;
+    return Object.fromEntries(
+      Object.entries(node.properties).map(([key, child]) => [key, defaultOf(child)]),
+    );
+  }
+
+  it('equal the values of each key, and the defaults the code starts from', () => {
+    const embed = file.configSchema.properties['embed'];
+    expect(embed).toBeDefined();
+    expect(defaultOf(embed ?? {})).toEqual(embed?.default);
+    expect(DEFAULTS.embed).toEqual(embed?.default);
   });
 });

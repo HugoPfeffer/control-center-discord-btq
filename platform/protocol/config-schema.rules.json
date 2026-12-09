@@ -15,11 +15,67 @@
       "where": "any property",
       "required": false,
       "properties": {
-        "widget": { "enum": ["textarea", "color", "channel", "role", "duration"] },
+        "widget": { "enum": ["textarea", "color", "channel", "role", "duration", "embed"] },
         "order": { "type": "integer" },
         "group": { "type": "string" },
-        "help": { "type": "string" }
+        "help": { "type": "string" },
+        "previewValues": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "onlyWithWidget": "embed",
+          "note": "Sample text for {name} placeholders, used only by the dashboard's embed preview and character counter."
+        },
+        "previewMessages": {
+          "type": "array",
+          "items": { "type": "string" },
+          "onlyWithWidget": "embed",
+          "note": "Names of top-level string properties the embed preview can show as the message content above the embed."
+        }
       }
+    }
+  },
+  "widgets": {
+    "embed": {
+      "rule": "x-ui.widget \"embed\" goes on an object property with additionalProperties false. The embed object, author, footer and each fields item declare properties, and list every declared key in required, so a stored value, a guild override included, is always the whole embed. Its properties are a subset of the keys below, each with the shape given. Every string property declares maxLength no greater than the limit given; fields declares maxItems no greater than 25. A key the bot does not declare is not shown in the editor.",
+      "totalTextLimit": 6000,
+      "properties": {
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "title": { "type": "string", "maxLength": 256 },
+        "url": { "type": "string", "maxLength": 2048, "url": true },
+        "description": { "type": "string", "maxLength": 4096 },
+        "author": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string", "maxLength": 256 },
+            "url": { "type": "string", "maxLength": 2048, "url": true },
+            "iconUrl": { "type": "string", "maxLength": 2048, "url": true }
+          }
+        },
+        "thumbnailUrl": { "type": "string", "maxLength": 2048, "url": true },
+        "imageUrl": { "type": "string", "maxLength": 2048, "url": true },
+        "fields": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "maxLength": 256 },
+              "value": { "type": "string", "maxLength": 1024 },
+              "inline": { "type": "boolean" }
+            }
+          }
+        },
+        "footer": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string", "maxLength": 2048 },
+            "iconUrl": { "type": "string", "maxLength": 2048, "url": true }
+          }
+        },
+        "timestamp": { "type": "boolean" }
+      },
+      "urlPattern": "^(https?://\\S+)?$",
+      "note": "A property marked url must carry exactly urlPattern: empty, or an http(s) URL. Discord counts title, description, field names and values, footer text and author name toward totalTextLimit; the schema cannot express that sum, so each bot pins its worst case in a test."
     }
   },
   "defaults": {

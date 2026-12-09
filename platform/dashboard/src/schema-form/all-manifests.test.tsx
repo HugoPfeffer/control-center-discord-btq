@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SchemaForm } from './SchemaForm';
 import { defaultFor } from './model';
 import type { ConfigSchema, SchemaFormProps } from './types';
@@ -83,6 +83,14 @@ function formPropsFor(
 const targets = loadTargets();
 
 describe('every bot config schema renders', () => {
+  // The embed preview shows "Today at HH:MM"; pin the clock so the snapshot does not change by the minute.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 0, 1, 9, 41));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   for (const target of targets) {
     for (const variant of VARIANTS) {
       it(`${target.id} in ${variant}`, () => {

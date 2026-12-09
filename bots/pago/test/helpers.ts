@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { ConfigStore, loadManifest } from '@platform/sdk';
 import type { BotConfig } from '../src/config.generated.js';
 import type { CheckinStore } from '../src/store.js';
@@ -6,6 +7,33 @@ import type { CheckinStore } from '../src/store.js';
 export async function manifestConfig(): Promise<ConfigStore<BotConfig>> {
   const manifest = await loadManifest(new URL('../bot.manifest.json', import.meta.url));
   return new ConfigStore<BotConfig>(manifest.configSchema);
+}
+
+/** The manifest file as written, for the `x-ui` keys and limits the SDK does not type. */
+export interface ManifestFile {
+  version: string;
+  configSchema: {
+    properties: Record<string, SchemaNode>;
+  };
+}
+
+export interface SchemaNode {
+  type?: string;
+  maxLength?: number;
+  maxItems?: number;
+  maximum?: number;
+  default?: unknown;
+  properties?: Record<string, SchemaNode>;
+  items?: SchemaNode;
+  'x-ui'?: {
+    previewValues?: Record<string, string>;
+    previewMessages?: string[];
+  };
+}
+
+export async function manifestFile(): Promise<ManifestFile> {
+  const text = await readFile(new URL('../bot.manifest.json', import.meta.url), 'utf8');
+  return JSON.parse(text) as ManifestFile;
 }
 
 interface Checkin {

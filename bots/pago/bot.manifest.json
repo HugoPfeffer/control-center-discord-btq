@@ -3,7 +3,7 @@
   "id": "pago",
   "name": "Pago",
   "description": "Daily training check-in: /pago counts once per member per day and shows the server ranking.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "runtime": {
     "language": "typescript",
     "sdkVersion": "0.1.0"
@@ -127,42 +127,174 @@
           }
         }
       },
-      "embedTitle": {
+      "embed": {
         "x-scope": "guild",
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 100,
-        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-        "default": "🏆 Ranking de treinos",
-        "description": "Title of the ranking embed.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "color",
+          "title",
+          "url",
+          "description",
+          "author",
+          "thumbnailUrl",
+          "imageUrl",
+          "fields",
+          "footer",
+          "timestamp"
+        ],
+        "description": "The embed under every /pago reply.",
+        "default": {
+          "color": "#2ecc71",
+          "title": "🏆 Ranking de treinos",
+          "url": "",
+          "description": "{ranking}",
+          "author": { "name": "", "url": "", "iconUrl": "" },
+          "thumbnailUrl": "",
+          "imageUrl": "",
+          "fields": [],
+          "footer": { "text": "Só um /pago por dia conta para o ranking.", "iconUrl": "" },
+          "timestamp": false
+        },
+        "properties": {
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "default": "#2ecc71",
+            "description": "Colour of the bar on the left of the embed."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^$|^[\\s\\S]*\\S[\\s\\S]*$",
+            "default": "🏆 Ranking de treinos",
+            "description": "Title of the embed. Empty for no title."
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^(https?://\\S+)?$",
+            "default": "",
+            "description": "Where the title links to. Empty for no link."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000,
+            "pattern": "^(?:(?!\\{ranking\\})[\\s\\S])*\\{ranking\\}(?:(?!\\{ranking\\})[\\s\\S])*$",
+            "default": "{ranking}",
+            "description": "Text of the embed. {ranking} is replaced by the ranking, exactly once."
+          },
+          "author": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "url", "iconUrl"],
+            "description": "Line above the title. Omitted when its name is empty.",
+            "default": { "name": "", "url": "", "iconUrl": "" },
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^$|^[\\s\\S]*\\S[\\s\\S]*$",
+                "default": ""
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^(https?://\\S+)?$",
+                "default": ""
+              },
+              "iconUrl": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^(https?://\\S+)?$",
+                "default": ""
+              }
+            }
+          },
+          "thumbnailUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^(https?://\\S+)?$",
+            "default": "",
+            "description": "Small picture in the top right corner. Empty for none."
+          },
+          "imageUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^(https?://\\S+)?$",
+            "default": "",
+            "description": "Large picture under the fields. Empty for none."
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 5,
+            "default": [],
+            "description": "Extra named blocks below the description.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "value", "inline"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                  "description": "Heading of the field."
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 250,
+                  "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+                  "description": "Text of the field."
+                },
+                "inline": {
+                  "type": "boolean",
+                  "description": "Sits next to the previous inline field, up to three per row."
+                }
+              }
+            }
+          },
+          "footer": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "iconUrl"],
+            "description": "Small text at the bottom. Omitted when its text is empty.",
+            "default": { "text": "Só um /pago por dia conta para o ranking.", "iconUrl": "" },
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 500,
+                "pattern": "^$|^[\\s\\S]*\\S[\\s\\S]*$",
+                "default": "Só um /pago por dia conta para o ranking."
+              },
+              "iconUrl": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^(https?://\\S+)?$",
+                "default": ""
+              }
+            }
+          },
+          "timestamp": {
+            "type": "boolean",
+            "default": false,
+            "description": "Show the time the reply was sent."
+          }
+        },
         "x-ui": {
           "group": "Embed",
           "order": 1,
-          "help": "{season} is replaced by the current season number."
-        }
-      },
-      "embedColor": {
-        "x-scope": "guild",
-        "type": "string",
-        "pattern": "^#[0-9a-fA-F]{6}$",
-        "default": "#2ecc71",
-        "description": "Colour of the bar on the left of the ranking embed.",
-        "x-ui": {
-          "group": "Embed",
-          "order": 2,
-          "widget": "color"
-        }
-      },
-      "embedFooter": {
-        "x-scope": "guild",
-        "type": "string",
-        "maxLength": 200,
-        "default": "Só um /pago por dia conta para o ranking.",
-        "description": "Small text under the ranking. Leave empty for no footer.",
-        "x-ui": {
-          "group": "Embed",
-          "order": 3,
-          "help": "{season} is replaced by the current season number."
+          "widget": "embed",
+          "help": "{ranking} in the description is replaced by the ranking. {season} works in every text.",
+          "previewValues": {
+            "season": "1",
+            "user": "<@111111111111111111>",
+            "total": "12 treinos",
+            "ranking": "🥇 <@111111111111111111> — **12 treinos**\n🥈 <@222222222222222222> — **9 treinos**\n🥈 <@333333333333333333> — **9 treinos**\n**4.** <@444444444444444444> — **1 treino**"
+          },
+          "previewMessages": ["countedMessage", "repeatMessage"]
         }
       },
       "emptyRankingText": {
@@ -175,7 +307,7 @@
         "description": "Shown in the embed while nobody has points in the current season.",
         "x-ui": {
           "group": "Embed",
-          "order": 4
+          "order": 2
         }
       },
       "showMedals": {
@@ -185,7 +317,7 @@
         "description": "Show 🥇 🥈 🥉 for the first three positions instead of numbers.",
         "x-ui": {
           "group": "Embed",
-          "order": 5
+          "order": 3
         }
       },
       "pointLabelSingular": {
@@ -197,7 +329,7 @@
         "description": "Word after a total of exactly one, as in \"1 treino\".",
         "x-ui": {
           "group": "Embed",
-          "order": 6
+          "order": 4
         }
       },
       "pointLabelPlural": {
@@ -209,7 +341,7 @@
         "description": "Word after any other total, as in \"12 treinos\".",
         "x-ui": {
           "group": "Embed",
-          "order": 7
+          "order": 5
         }
       },
       "countedMessage": {

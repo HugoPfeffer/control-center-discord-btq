@@ -3,9 +3,11 @@ import { buildCommands } from './commands.js';
 import type { BotConfig } from './config.generated.js';
 import { runPago } from './pago.js';
 import { createCheckinStore } from './store.js';
+import { warmRenderer } from './render/warm.js';
 
 const bot = defineBot<BotConfig>({
   rootDir: new URL('..', import.meta.url),
+  onReady: (ctx) => warmRenderer(ctx.logger),
   commands: () => buildCommands(),
   handlers: {
     pago: async (interaction, ctx) => {

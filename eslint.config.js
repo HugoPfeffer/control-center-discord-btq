@@ -37,6 +37,7 @@ export default tseslint.config(
             'deploy/test/discord-live.mjs',
             'tools/dev-stack/*.mjs',
             'tools/dev-stack/demo-bot/*.mjs',
+            'bots/pago/scripts/*.mjs',
           ],
         },
         tsconfigRootDir: import.meta.dirname,
@@ -64,7 +65,12 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['deploy/dev-bot.mjs', 'deploy/test/*.mjs', 'tools/dev-stack/**/*.mjs'],
+    files: [
+      'deploy/dev-bot.mjs',
+      'deploy/test/*.mjs',
+      'tools/dev-stack/**/*.mjs',
+      'bots/pago/scripts/*.mjs',
+    ],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: { globals: globals.node },
   },

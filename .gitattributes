@@ -1,0 +1,3 @@
+# Binary assets: no line-ending or diff handling.
+*.ttf binary
+*.png binary

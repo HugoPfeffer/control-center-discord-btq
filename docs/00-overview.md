@@ -73,6 +73,7 @@ Stage 1 closed with these items partly carried over. Item 2 (`hello` answers in 
 | [11-coding-assistants.md](11-coding-assistants.md) | AGENTS.md policy, skills, subagents, rules.                                                      |
 | [12-infrastructure.md](12-infrastructure.md)       | Terraform modules, bootstrap, bring-up.                                                          |
 | [13-deploy-pipeline.md](13-deploy-pipeline.md)     | Image build, deploy over IAP, smoke test, rollback.                                              |
+| [14-pago-images-plan.md](14-pago-images-plan.md)   | pago /stats and /ranking images: plan and results.                                               |
 
 ## Glossary
 

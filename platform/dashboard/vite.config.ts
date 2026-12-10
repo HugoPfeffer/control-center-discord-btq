@@ -12,6 +12,7 @@ export default defineConfig({
       '/auth': { target, changeOrigin: false },
       '/dev': { target, changeOrigin: false },
       '/healthz': { target, changeOrigin: false },
+      '/media': { target, changeOrigin: false },
     },
   },
   build: {

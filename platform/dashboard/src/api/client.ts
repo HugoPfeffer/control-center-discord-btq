@@ -6,6 +6,7 @@ import type {
   Guild,
   HealthSample,
   HealthSummary,
+  MediaUpload,
   Me,
   PlatformEvent,
   PlatformStatus,
@@ -43,9 +44,31 @@ function isFieldError(value: unknown): value is FieldError {
   return typeof record['path'] === 'string' && typeof record['message'] === 'string';
 }
 
+/** The image types `POST /api/v1/media` accepts (D-48), in the order the dashboard lists them. */
+export const MEDIA_TYPES: readonly MediaUpload['contentType'][] = [
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+];
+
+/** The largest upload `POST /api/v1/media` accepts: 5 MiB (D-48). */
+export const MEDIA_MAX_BYTES = 5_242_880;
+
+/** True when `type` is one of `MEDIA_TYPES`. */
+export function isMediaType(type: string): type is MediaUpload['contentType'] {
+  return (MEDIA_TYPES as readonly string[]).includes(type);
+}
+
+/** A Blob is sent as the raw body with its own type (D-48); anything else as JSON. */
 async function send(method: Method, path: string, body?: unknown): Promise<Response> {
   const init: RequestInit = { method, credentials: 'same-origin' };
-  if (body !== undefined) {
+  if (body instanceof Blob) {
+    init.headers = {
+      'content-type': isMediaType(body.type) ? body.type : 'application/octet-stream',
+    };
+    init.body = body;
+  } else if (body !== undefined) {
     init.headers = { 'content-type': 'application/json' };
     init.body = JSON.stringify(body);
   }
@@ -209,6 +232,15 @@ export async function getHealthSummary(hours = 24, bucketMinutes = 15): Promise<
     'GET',
     `/api/v1/health/summary?hours=${String(hours)}&bucketMinutes=${String(bucketMinutes)}`,
   );
+}
+
+/**
+ * Uploads an image for an embed image field (D-48). The file is the raw body; its type is sent
+ * when the server accepts it by name, else application/octet-stream, since the server reads the
+ * type from the bytes. Resolves to the stored image; put its `url` in the field.
+ */
+export function uploadMedia(file: Blob): Promise<MediaUpload> {
+  return requestJson<MediaUpload>('POST', '/api/v1/media', file);
 }
 
 export function logStreamUrl(id: string, tail?: number): string {

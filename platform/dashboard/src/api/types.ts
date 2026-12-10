@@ -6,6 +6,7 @@ export type { FieldError } from '../schema-form/types';
 export type Me = paths['/api/v1/me']['get']['responses'][200]['content']['application/json'];
 export type Bot = components['schemas']['Bot'];
 export type Version = components['schemas']['Version'];
+export type MediaUpload = components['schemas']['MediaUpload'];
 export type ConfigView = components['schemas']['ConfigView'];
 export type HealthSample =
   paths['/api/v1/bots/{id}/health']['get']['responses'][200]['content']['application/json']['health'][number];

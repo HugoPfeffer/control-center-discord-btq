@@ -71,10 +71,14 @@ function restrictEmbed(embed: EmbedValue, schema: PropertySchema): EmbedValue {
   return out;
 }
 
-/** How one text control is drawn: a textarea with rows, and whether it holds a URL. */
+/**
+ * How one text control is drawn: a textarea with rows, whether it holds a URL, and whether an image
+ * can be uploaded into it.
+ */
 interface TextOptions {
   rows?: number;
   url?: boolean;
+  upload?: boolean;
 }
 
 /** A new field item with the declared item keys only, from `{ name: "", value: "", inline: false }`. */
@@ -170,6 +174,7 @@ export function EmbedField(props: EmbedFieldProps): React.JSX.Element {
       disabled={disabled}
       {...(options.rows === undefined ? {} : { rows: options.rows })}
       {...(options.url === true ? { url: true } : {})}
+      {...(options.upload === true ? { upload: true } : {})}
       onChange={write}
     />
   );
@@ -372,7 +377,7 @@ export function EmbedField(props: EmbedFieldProps): React.JSX.Element {
                   (next) => {
                     setNested('author', 'iconUrl', next);
                   },
-                  { url: true },
+                  { url: true, upload: true },
                 )
               : null}
             {declared.has('thumbnailUrl')
@@ -384,7 +389,7 @@ export function EmbedField(props: EmbedFieldProps): React.JSX.Element {
                   (next) => {
                     setKey('thumbnailUrl', next);
                   },
-                  { url: true },
+                  { url: true, upload: true },
                 )
               : null}
             {declared.has('imageUrl')
@@ -396,7 +401,7 @@ export function EmbedField(props: EmbedFieldProps): React.JSX.Element {
                   (next) => {
                     setKey('imageUrl', next);
                   },
-                  { url: true },
+                  { url: true, upload: true },
                 )
               : null}
             {footerKeys.has('text')
@@ -419,7 +424,7 @@ export function EmbedField(props: EmbedFieldProps): React.JSX.Element {
                   (next) => {
                     setNested('footer', 'iconUrl', next);
                   },
-                  { url: true },
+                  { url: true, upload: true },
                 )
               : null}
             {errorNodesFor(idOf(at(pointer, 'author')), errorsOf(at(pointer, 'author')))}

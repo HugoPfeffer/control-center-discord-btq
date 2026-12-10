@@ -18,7 +18,7 @@ React + Vite single page app, title "Control Center". It talks only to the contr
 ```
 platform/dashboard/
   index.html
-  vite.config.ts            # dev proxy: /api, /auth, /dev, /healthz -> http://127.0.0.1:8080
+  vite.config.ts            # dev proxy: /api, /auth, /dev, /healthz, /media -> http://127.0.0.1:8080
   vitest.config.ts          # jsdom, setup file src/test/setup.ts
   playwright.config.ts
   Dockerfile                # build context = repository root; final image only holds /dist
@@ -82,7 +82,8 @@ Auth gate (`App.tsx`): on mount call `GET /api/v1/me`. While loading show a spin
 
 - Every function returns the parsed JSON typed with the aliases in `src/api/types.ts`; no `any`.
 - Non-2xx throws `ApiError` with `status: number`, `message: string` (the body's `error`), and `details: FieldError[]` (the body's `details`, empty when absent).
-- `credentials: 'same-origin'` on every call; JSON bodies send `content-type: application/json`.
+- `credentials: 'same-origin'` on every call; JSON bodies send `content-type: application/json`. A `Blob` body (only `uploadMedia`) is sent raw, not as multipart, with `content-type` set to its own type when that is `image/png`, `image/jpeg`, `image/gif` or `image/webp`, else `application/octet-stream`; the server reads the type from the bytes (D-48).
+- `MEDIA_TYPES` (those four types), `MEDIA_MAX_BYTES` (5242880, 5 MiB) and `isMediaType(type)` are exported for the embed widget's upload check, so the limits live in one place on the dashboard side.
 - `onUnauthorized(listener): () => void` registers a listener called on any 401.
 - `GET /bots/:id/guilds` answers 503 with `{ error, guilds: [] }` when the bot is down: `getGuilds` returns `{ guilds: [], unavailable: true }` in that case instead of throwing.
 
@@ -111,10 +112,11 @@ logStreamUrl(id: string, tail?: number): string
 getPlatformStatus(): Promise<PlatformStatus>
 sendTestAlert(): Promise<boolean>                                                    // resolves to `sent`
 getPlatformEvents(limit?: number): Promise<PlatformEvent[]>
+uploadMedia(file: Blob): Promise<MediaUpload>                                        // POST /api/v1/media, raw body, D-48
 onUnauthorized(listener: () => void): () => void
 ```
 
-`src/api/types.ts` exports `Me`, `Bot`, `HealthSample`, `HealthSummary`, `HealthBucket`, `Guild`, `PlatformEvent`, `ConfigView`, `Revision`, `PlatformStatus`, all derived from `src/generated/api.ts`, plus `FieldError` re-exported from the schema-form types.
+`src/api/types.ts` exports `Me`, `Bot`, `Version`, `MediaUpload`, `HealthSample`, `HealthSummary`, `HealthBucket`, `Guild`, `PlatformEvent`, `ConfigView`, `Revision`, `PlatformStatus`, all derived from `src/generated/api.ts`, plus `FieldError` re-exported from the schema-form types.
 
 ## Shared components and hooks
 
@@ -325,7 +327,7 @@ Rules:
 
 **Shape check.** `assertRenderable` throws `UnsupportedSchemaError` when an `embed` property is not `type: "object"` with `additionalProperties: false`, declares a key outside the table, or declares a key with another type (`author`/`footer` objects and `fields` items are checked key by key the same way). Any subset of the keys is valid; undeclared keys are simply not shown. `x-ui.previewValues` and `x-ui.previewMessages` are ignored on any other widget.
 
-**Files.** `src/schema-form/embed/`: `shape.ts` (the table and the shape check), `EmbedField.tsx` (the editor and the layout), `EmbedControls.tsx` (the text, colour and checkbox controls with their counters and errors), `EmbedJson.tsx` (Discord JSON: Copy and Import), `EmbedPreview.tsx`, `EmbedDocumentContext.ts` (the effective top-level document the preview reads its message from), `markdown.tsx` (Discord markdown to React nodes), `discordJson.ts` (pure: to and from Discord JSON, `safeUrl`, code-point count, placeholder fill), each with colocated tests. `fields.tsx` dispatches to `EmbedField` when the widget is `embed`, inside the same frame as any object field, before the generic object branch.
+**Files.** `src/schema-form/embed/`: `shape.ts` (the table and the shape check), `EmbedField.tsx` (the editor and the layout), `EmbedControls.tsx` (the text, colour and checkbox controls with their counters and errors, and the image upload button), `EmbedJson.tsx` (Discord JSON: Copy and Import), `EmbedPreview.tsx`, `EmbedDocumentContext.ts` (the effective top-level document the preview reads its message from), `markdown.tsx` (Discord markdown to React nodes), `discordJson.ts` (pure: to and from Discord JSON, `safeUrl`, code-point count, placeholder fill), each with colocated tests. `fields.tsx` dispatches to `EmbedField` when the widget is `embed`, inside the same frame as any object field, before the generic object branch.
 
 **Layout.** One field, the same frame as any other top-level field (label, help, badges, the reset or override action). Inside, two columns: the editor on the left and the preview on the right (CSS class `embed-builder`, `align-items: start`). The preview column (`embed-preview-column`) is `position: sticky; top: 1rem` from 900 px up, so it stays in view while the long editor scrolls. Below 900 px it is one column and the preview comes first, above the editor (`order: -1` on the preview column).
 
@@ -340,6 +342,11 @@ Rules:
 - Every control's `id` is built with `fieldId` from its JSON pointer (`/embed/author/name`, `/embed/fields/0/value`), so server errors land under it exactly like any other field (rule 9); `collectPointers` already walks the nested keys.
 - Every string control shows a counter "n / maxLength" next to its label. The counter counts Unicode code points, as the server's `maxLength` does (`Array.from(s).length`, not `.length`), so `🏆 Ranking de treinos` counts 20. No HTML `maxLength` attribute is set on any embed text control, the hex colour box included: the attribute counts UTF-16 units and would stop typing an emoji at half the limit. A value over the limit shows the counter in red (`embed-count-over`), and the server's errors show under the control.
 - A URL control (Title link, Author link, Author icon URL, Thumbnail URL, Image URL, Footer icon URL) with a non-empty value the preview cannot use shows, under the control, a `role="status"` warning with class `field-error`: "Not a valid http(s) URL; the bot leaves it out." A value is unusable when `safeUrl` rejects it: not parsable by `new URL()`, or not http or https. The control is linked to the warning with `aria-describedby` and marked `aria-invalid`.
+- Image upload (D-48). The four image controls (Author icon URL, Thumbnail URL, Image URL, Footer icon URL), and not the two links (Title link, Author link), have a `btn-small` button under the input whose visible text is "Upload image" and whose accessible name is "Upload image for <label>" (the rest in a visually hidden `.sr` span). It opens a hidden `<input type="file" accept="image/png,image/jpeg,image/gif,image/webp">` labelled "Image file for <label>"; the input is cleared after each choice, so the same file can be chosen again. The input keeps its label, value and URL warning as before, and a URL can still be typed or pasted.
+  - A file whose type is not one of those four shows "Choose a PNG, JPEG, GIF or WebP image." and one over 5 MiB (5,242,880 bytes) shows "The image is larger than 5 MiB."; neither is sent. The limits come from `MEDIA_TYPES` and `MEDIA_MAX_BYTES` in the API client.
+  - Otherwise `uploadMedia` sends it. Meanwhile the button is disabled with `aria-busy` and a `role="status"` "Uploading…" shows next to it. On success the returned `url` is written through the control's `onChange`, exactly as if it had been typed: the draft is dirty, the preview loads it and Save stores it. The write uses the latest `onChange`, so edits made elsewhere in the form during the upload are kept; it is dropped when the control has unmounted or become disabled meanwhile.
+  - An error (the client check, the server's `error` message on a 413 or 415, or "The upload failed. Try again." for anything else: a network error, a 5xx or a proxy's answer) shows under the button with `role="alert"` and class `field-error`, and the button is linked to it with `aria-describedby`. The next choice clears it. The field keeps its value on any error.
+  - The button and the file input are disabled whenever the control is (guild mode, not overridden). The stored value is the image's public URL, so nothing else in the form, the preview or the Discord JSON knows about uploads. An uploaded image that no saved configuration references is deleted by the control plane within 24 hours, and one that a save replaces is deleted at once (D-48).
 - The hex input accepts `#rrggbb` only; anything else is not written and shows "Use #rrggbb" until fixed. A longer draft stays in the box.
 - A new field item is `{ name: "", value: "", inline: false }` restricted to the declared item keys.
 - `disabled` (guild mode, not overridden) disables every control except "Copy JSON".
@@ -355,7 +362,7 @@ Rules:
 - Placeholder fill: every `{name}` whose name is a key of `x-ui.previewValues` is replaced by its sample in every previewed text (embed and message); other braces stay as written. A sample is a string, or `{ when, true, false }` (D-45): the preview takes `true` or `false` by the current value of the top-level boolean `when`, then fills `{field}` inside it with the current value of that top-level string or number property (other braces stay). The character counter counts the filled text. Same rule as pago's `fillTemplate`: own keys only. The preview fills every key everywhere; where each placeholder actually works is in the bot's own help (the field's `help`). Under the preview, when `x-ui.previewValues` has keys, a muted line says so: "Placeholders are filled with sample values: {a}, {b}. Where each one works is in the field's help.", listing the keys in declared order.
 - Markdown (`markdown.tsx`), rendered to React elements, never HTML strings: `**bold**`, `*italic*` and `_italic_`, `__underline__`, `~~strike~~`, `||spoiler||` (hidden until clicked), `` `code` ``, fenced code blocks, `> ` quotes, `# `, `## `, `### ` headings and `-# ` subtext at line start, `- `/`* ` list items, `[text](https://…)` masked links and bare `https://` links (`target="_blank" rel="noreferrer"`), `<@id>`/`<@!id>` as a "@user" chip, `<@&id>` as "@role", `<#id>` as "#channel", `<t:unix>`/`<t:unix:style>` as a formatted local date, and `\` escapes. Headings, lists and quotes are rendered in the description and field values; title, author and footer render inline markup only, as Discord does. Anything not recognised is plain text.
 - An empty embed (nothing to show) renders a muted "The embed is empty".
-- Images load straight from the URLs typed; a broken one is hidden (`onError`).
+- Images load straight from the URLs typed or uploaded; a broken one is hidden (`onError`). An uploaded image's URL is the control plane's `PUBLIC_URL` plus `/media/<sha256>.<ext>`; the dashboard sets no Content-Security-Policy, so the preview can load it from any origin.
 
 **Character counter.** Under the preview: "N / 6000 characters across the embed", summing title, description, field names and values, footer text and author name after the placeholder fill, counted in code points (`codePoints` in `discordJson.ts`). Over 6000 it gains a `notice-warn` with "Discord rejects embeds over 6000 characters." It is a warning, not a save block; the bot's own tests are what guarantee the limit (see the rules file note).
 
@@ -381,7 +388,7 @@ Known gap: the `channel` and `role` widgets are id inputs, because the bot proto
 
 ```sh
 pnpm dev:stack                              # real control plane + real hello bot, fake Docker, in-memory store, on :8080
-pnpm --filter @platform/dashboard dev       # Vite on :5173, proxies to :8080; open http://localhost:5173/dev/login first
+pnpm --filter @platform/dashboard dev       # Vite on :5173, proxies to :8080 (/media too); open http://localhost:5173/dev/login first
 pnpm --filter @platform/dashboard test
 pnpm --filter @platform/dashboard generate  # after editing dashboard.openapi.yaml
 pnpm --filter @platform/dashboard e2e       # Playwright against dev:stack (CI runs this)

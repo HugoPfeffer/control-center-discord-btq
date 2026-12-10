@@ -201,4 +201,39 @@ grep -q 'event: log' /tmp/e2e-logs-caddy.txt || fail "log stream through caddy c
 # so only a line written while the stream was open can satisfy this.
 grep -q 'config applied.*\\"version\\":3' /tmp/e2e-logs-caddy.txt || fail "the bot's 'config applied' line for version 3 did not arrive through caddy while the stream was open"
 
+echo "=== embed image upload through caddy (D-48)"
+# A 1x1 PNG and a 1x1 GIF. The type comes from the bytes, so the PNG is sent as octet-stream.
+printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' | base64 -d > /tmp/e2e-media.png
+printf '%s' 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' | base64 -d > /tmp/e2e-media.gif
+PNG_ID="$(sha256sum /tmp/e2e-media.png | cut -d' ' -f1)"
+GIF_ID="$(sha256sum /tmp/e2e-media.gif | cut -d' ' -f1)"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: image/png' --data-binary @/tmp/e2e-media.png "$WEB/api/v1/media")" == 401 ]] || fail "POST /api/v1/media without cookie must be 401"
+[[ "$(api -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/octet-stream' --data-binary 'not an image' "$WEB/api/v1/media")" == 415 ]] || fail "a body that is not PNG, JPEG, GIF or WebP must be 415"
+UPLOAD="$(api -X POST -H 'content-type: application/octet-stream' --data-binary @/tmp/e2e-media.png -w '\n%{http_code}' "$WEB/api/v1/media")"
+[[ "$(tail -1 <<<"$UPLOAD")" == 201 ]] || fail "POST /api/v1/media: $UPLOAD"
+sed '$d' <<<"$UPLOAD" | jq -e --arg id "$PNG_ID" --arg url "$WEB/media/$PNG_ID.png" --argjson size "$(stat -c %s /tmp/e2e-media.png)" '
+  .id == $id and .url == $url and .contentType == "image/png" and .size == $size' >/dev/null \
+  || fail "upload response does not match the file: $UPLOAD"
+[[ "$(api -o /dev/null -w '%{http_code}' -X POST -H 'content-type: image/gif' --data-binary @/tmp/e2e-media.gif "$WEB/api/v1/media")" == 201 ]] || fail "POST the GIF"
+# Public: no cookie, the stored bytes and type, and the D-48 headers through Caddy.
+curl -fsS -D /tmp/e2e-media-headers.txt -o /tmp/e2e-media-fetched.png "$WEB/media/$PNG_ID.png" || fail "GET /media/$PNG_ID.png through caddy"
+cmp -s /tmp/e2e-media.png /tmp/e2e-media-fetched.png || fail "/media served other bytes than were uploaded"
+grep -qi '^content-type: image/png' /tmp/e2e-media-headers.txt || fail "/media did not answer Content-Type image/png"
+grep -qi '^x-content-type-options: nosniff' /tmp/e2e-media-headers.txt || fail "/media did not answer X-Content-Type-Options: nosniff"
+grep -qi '^cache-control: public, max-age=31536000, immutable' /tmp/e2e-media-headers.txt || fail "/media did not answer the immutable Cache-Control"
+# Unknown and mismatched names are the control plane's 404, not the SPA fallback.
+[[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/media/$(printf '0%.0s' {1..64}).png")" == 404 ]] || fail "an unknown /media name must be 404"
+[[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/media/$PNG_ID.gif")" == 404 ]] || fail "a /media name whose extension does not match the stored type must be 404"
+# Referenced from any string of a current document, whatever the host, the image is kept;
+# once no current document references it, the next configuration write deletes it. The GIF
+# was never referenced and is younger than 24 hours, so it survives both sweeps.
+api -X PUT -H 'content-type: application/json' -d "{\"dashboardUrl\":\"https://cc.example.test/media/$PNG_ID.png\"}" \
+  "$WEB/api/v1/bots/platform-bot/config/global" | grep -q '"version":2' || fail "PUT platform-bot config referencing the image"
+curl -fsS -o /dev/null "$WEB/media/$PNG_ID.png" || fail "a referenced image must still be served after the write"
+api -X PUT -H 'content-type: application/json' -d '{"dashboardUrl":"https://cc.example.test"}' \
+  "$WEB/api/v1/bots/platform-bot/config/global" | grep -q '"version":3' || fail "PUT platform-bot config without the image"
+media_gone() { [[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/media/$PNG_ID.png")" == 404 ]]; }
+wait_for 10 "the unreferenced image deleted after the configuration write" media_gone
+curl -fsS -o /dev/null "$WEB/media/$GIF_ID.gif" || fail "an unsaved upload younger than 24 hours must survive the sweep"
+
 echo "E2E OK"

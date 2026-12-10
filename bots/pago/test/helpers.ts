@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { ConfigStore, loadManifest } from '@platform/sdk';
 import type { BotConfig } from '../src/config.generated.js';
-import type { CheckinStore } from '../src/store.js';
+import type { CheckinStore, ProfileStore, SeasonTotal } from '../src/store.js';
 
 /** The SDK's config store over this bot's real manifest, starting on its defaults. */
 export async function manifestConfig(): Promise<ConfigStore<BotConfig>> {
@@ -45,12 +45,44 @@ interface Checkin {
   at: Date;
 }
 
+/** Both halves of the SQL store over one set of rows, for tests that do not need Postgres. */
+export type MemoryStore = CheckinStore & ProfileStore;
+
 /** Same semantics as the SQL store: one check-in per guild, season, member and day. */
-export function memoryStore(): CheckinStore {
+export function memoryStore(): MemoryStore {
   const checkins: Checkin[] = [];
   // Stands in for created_at: each check-in is a second after the one before.
   let clock = Date.parse('2026-12-01T00:00:00Z');
+  const seasonTotals = (guildId: string, season: number): SeasonTotal[] => {
+    const members = new Map<string, SeasonTotal>();
+    for (const row of checkins) {
+      if (row.guildId !== guildId || row.season !== season) continue;
+      const member = members.get(row.userId) ?? {
+        userId: row.userId,
+        total: 0,
+        checkins: 0,
+        lastAt: row.at,
+      };
+      member.total += row.points;
+      member.checkins += 1;
+      if (row.at > member.lastAt) member.lastAt = row.at;
+      members.set(row.userId, member);
+    }
+    return [...members.values()];
+  };
   return {
+    loadSeasonTotals(guildId, season) {
+      return Promise.resolve(seasonTotals(guildId, season));
+    },
+
+    loadStatsSnapshot(guildId, season, userId) {
+      const days = checkins
+        .filter((row) => row.guildId === guildId && row.season === season && row.userId === userId)
+        .map((row) => row.day)
+        .sort();
+      return Promise.resolve({ totals: seasonTotals(guildId, season), days });
+    },
+
     recordCheckin(guildId, season, userId, day, points) {
       const taken = checkins.some(
         (row) =>

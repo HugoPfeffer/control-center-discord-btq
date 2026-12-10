@@ -1,0 +1,1090 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`profile banner > matches its outline snapshot (night, ranked) 1`] = `
+"svg width=960 height=416
+clipPath
+polygon
+clipPath
+path x=0 y=0 width=960 height=416
+mask x=0 y=0 width=960 height=416
+rect x=0 y=0 width=960 height=416 fill=#fff
+path x=0 y=0 width=960 height=416 fill=#111214 clip-path=url(#satori_cp-id)
+clipPath clip-path=url(#satori_cp-id)
+rect x=480 y=0 width=480 height=416
+mask x=480 y=0 width=480 height=416
+g
+rect x=480 y=0 width=480 height=416 fill=#fff
+image x=480 y=0 width=480 height=416 clip-path=url(#satori_cp-id-0)
+mask x=48 y=48 width=864 height=176
+g
+rect x=48 y=48 width=864 height=176 fill=#fff
+mask x=256 y=60 width=363 height=152
+g
+rect x=256 y=60 width=363 height=152 fill=#fff
+clipPath clip-path=url(#satori_cp-id)
+rect x=256 y=60 width=363 height=64
+mask x=256 y=60 width=363 height=64
+g
+rect x=256 y=60 width=363 height=64 fill=#fff
+g clip-path=url(#satori_cp-id-1-1-0)
+path fill=#f2f2f4
+clipPath clip-path=url(#satori_cp-id)
+rect x=256 y=136 width=363 height=32
+mask x=256 y=136 width=363 height=32
+g
+rect x=256 y=136 width=363 height=32 fill=#fff
+g clip-path=url(#satori_cp-id-1-1-1)
+path fill=#a0a2aa
+clipPath clip-path=url(#satori_cp-id)
+rect x=256 y=180 width=363 height=32
+mask x=256 y=180 width=363 height=32
+g
+rect x=256 y=180 width=363 height=32 fill=#fff
+g clip-path=url(#satori_cp-id-1-1-2)
+path fill=#a0a2aa
+mask x=651 y=21 width=261 height=231
+g
+rect x=651 y=21 width=261 height=231 fill=#fff
+mask x=697 y=21 width=215 height=112
+g
+rect x=697 y=21 width=215 height=112 fill=#fff
+mask x=754 y=145 width=158 height=32
+g
+rect x=754 y=145 width=158 height=32 fill=#fff
+mask x=888 y=158 width=24 height=6
+g
+rect x=888 y=158 width=24 height=6 fill=#fff
+rect x=888 y=158 width=24 height=6 fill=#ee0000 clip-path=url(#satori_cp-id)
+clipPath clip-path=url(#satori_cp-id)
+rect x=754 y=145 width=126 height=32
+mask x=754 y=145 width=126 height=32
+g
+rect x=754 y=145 width=126 height=32 fill=#fff
+g clip-path=url(#satori_cp-id-1-2-1-1)
+path fill=#ff4040
+defs
+clipPath clip-path=url(#satori_cp-id)
+rect x=651 y=193 width=261 height=59
+mask x=651 y=193 width=261 height=59
+g
+rect x=651 y=195 width=261 height=57 fill=#fff
+path width=261 height=59 fill=none
+defs
+clipPath
+path
+clipPath
+polygon
+g clip-path=url(#satori_bs-id-1-2-2-0)
+g clip-path=url(#satori_br-id-1-2-2)
+path width=261 height=59 clip-path=url(#satori_bc-id-1-2-2) fill=none
+mask x=779 y=207 width=133 height=45
+g
+rect x=779 y=207 width=133 height=45 fill=#fff
+mask x=810 y=207 width=9 height=45
+g
+rect x=810 y=207 width=9 height=45 fill=#fff
+g clip-path=url(#satori_cp-id)
+path fill=#a0a2aa
+clipPath clip-path=url(#satori_cp-id)
+rect x=651 y=213 width=116 height=32
+mask x=651 y=213 width=116 height=32
+g
+rect x=651 y=213 width=116 height=32 fill=#fff
+g clip-path=url(#satori_cp-id-1-2-2-1)
+path fill=#a0a2aa
+mask x=48 y=48 width=176 height=176
+g
+rect x=48 y=48 width=176 height=176 fill=#fff
+mask x=48 y=48 width=176 height=176
+g
+rect x=48 y=48 width=176 height=176 fill=#fff
+path x=48 y=48 width=176 height=176 fill=#c7d0d8 clip-path=url(#satori_cp-id)
+mask x=56 y=56 width=160 height=160
+g
+rect x=56 y=56 width=160 height=160 fill=#fff
+path x=56 y=56 width=160 height=160 fill=#111214 clip-path=url(#satori_cp-id)
+mask x=60 y=60 width=152 height=152
+g
+rect x=60 y=60 width=152 height=152 fill=#fff
+path x=60 y=60 width=152 height=152 fill=#3d0b0b clip-path=url(#satori_cp-id)
+g clip-path=url(#satori_cp-id)
+path fill=#ff4040
+mask x=164 y=160 width=72 height=72
+g
+rect x=164 y=160 width=72 height=72 fill=#fff
+mask x=164 y=160 width=72 height=72
+g
+rect x=164 y=160 width=72 height=72 fill=#fff
+clipPath clip-path=url(#satori_cp-id)
+rect x=164 y=160 width=72 height=72
+mask x=164 y=160 width=72 height=72
+g
+rect x=164 y=160 width=72 height=72 fill=#fff
+image x=164 y=160 width=72 height=72 clip-path=url(#satori_cp-id-1-0-1-0-0)
+mask x=164 y=160 width=72 height=72
+g
+rect x=164 y=160 width=72 height=72 fill=#fff
+mask x=164 y=160 width=72 height=72
+g
+rect x=164 y=160 width=72 height=72 fill=#fff
+g clip-path=url(#satori_cp-id)
+path fill=#1a1306
+clipPath clip-path=url(#satori_cp-id)
+path x=697 y=21 width=69 height=112
+mask x=697 y=21 width=69 height=112
+g
+rect x=697 y=21 width=69 height=112 fill=#fff
+path x=697 y=21 width=69 height=112 fill=#202125 clip-path=url(#satori_cp-id)
+mask x=697 y=129 width=69 height=4
+g
+rect x=697 y=129 width=69 height=4 fill=#fff
+rect x=697 y=129 width=69 height=4 fill=#2f3036 clip-path=url(#satori_cp-id-1-2-0-0)
+mask x=718 y=33 width=27 height=90
+g
+rect x=718 y=33 width=27 height=90 fill=#fff
+g clip-path=url(#satori_cp-id-1-2-0-0)
+path fill=#f2f2f4
+mask x=697 y=75 width=69 height=3
+g
+rect x=697 y=75 width=69 height=3 fill=#fff
+rect x=697 y=75 width=69 height=3 fill=#111214 clip-path=url(#satori_cp-id-1-2-0-0)
+clipPath clip-path=url(#satori_cp-id)
+path x=770 y=21 width=69 height=112
+mask x=770 y=21 width=69 height=112
+g
+rect x=770 y=21 width=69 height=112 fill=#fff
+path x=770 y=21 width=69 height=112 fill=#202125 clip-path=url(#satori_cp-id)
+mask x=770 y=129 width=69 height=4
+g
+rect x=770 y=129 width=69 height=4 fill=#fff
+rect x=770 y=129 width=69 height=4 fill=#2f3036 clip-path=url(#satori_cp-id-1-2-0-1)
+mask x=784 y=33 width=41 height=90
+g
+rect x=784 y=33 width=41 height=90 fill=#fff
+g clip-path=url(#satori_cp-id-1-2-0-1)
+path fill=#f2f2f4
+mask x=770 y=75 width=69 height=3
+g
+rect x=770 y=75 width=69 height=3 fill=#fff
+rect x=770 y=75 width=69 height=3 fill=#111214 clip-path=url(#satori_cp-id-1-2-0-1)
+clipPath clip-path=url(#satori_cp-id)
+path x=843 y=21 width=69 height=112
+mask x=843 y=21 width=69 height=112
+g
+rect x=843 y=21 width=69 height=112 fill=#fff
+path x=843 y=21 width=69 height=112 fill=#202125 clip-path=url(#satori_cp-id)
+mask x=843 y=129 width=69 height=4
+g
+rect x=843 y=129 width=69 height=4 fill=#fff
+rect x=843 y=129 width=69 height=4 fill=#2f3036 clip-path=url(#satori_cp-id-1-2-0-2)
+mask x=856 y=33 width=43 height=90
+g
+rect x=856 y=33 width=43 height=90 fill=#fff
+g clip-path=url(#satori_cp-id-1-2-0-2)
+path fill=#f2f2f4
+mask x=843 y=75 width=69 height=3
+g
+rect x=843 y=75 width=69 height=3 fill=#fff
+rect x=843 y=75 width=69 height=3 fill=#111214 clip-path=url(#satori_cp-id-1-2-0-2)
+clipPath clip-path=url(#satori_cp-id)
+path x=779 y=207 width=28 height=45
+mask x=779 y=207 width=28 height=45
+g
+rect x=779 y=207 width=28 height=45 fill=#fff
+path x=779 y=207 width=28 height=45 fill=#202125 clip-path=url(#satori_cp-id)
+mask x=779 y=248 width=28 height=4
+g
+rect x=779 y=248 width=28 height=4 fill=#fff
+rect x=779 y=248 width=28 height=4 fill=#2f3036 clip-path=url(#satori_cp-id-1-2-2-0-0)
+mask x=787 y=212 width=12 height=36
+g
+rect x=787 y=212 width=12 height=36 fill=#fff
+g clip-path=url(#satori_cp-id-1-2-2-0-0)
+path fill=#f2f2f4
+mask x=779 y=228 width=28 height=2
+g
+rect x=779 y=228 width=28 height=2 fill=#fff
+rect x=779 y=228 width=28 height=2 fill=#111214 clip-path=url(#satori_cp-id-1-2-2-0-0)
+clipPath clip-path=url(#satori_cp-id)
+path x=822 y=207 width=28 height=45
+mask x=822 y=207 width=28 height=45
+g
+rect x=822 y=207 width=28 height=45 fill=#fff
+path x=822 y=207 width=28 height=45 fill=#202125 clip-path=url(#satori_cp-id)
+mask x=822 y=248 width=28 height=4
+g
+rect x=822 y=248 width=28 height=4 fill=#fff
+rect x=822 y=248 width=28 height=4 fill=#2f3036 clip-path=url(#satori_cp-id-1-2-2-0-2)
+mask x=828 y=212 width=16 height=36
+g
+rect x=828 y=212 width=16 height=36 fill=#fff
+g clip-path=url(#satori_cp-id-1-2-2-0-2)
+path fill=#f2f2f4
+mask x=822 y=228 width=28 height=2
+g
+rect x=822 y=228 width=28 height=2 fill=#fff
+rect x=822 y=228 width=28 height=2 fill=#111214 clip-path=url(#satori_cp-id-1-2-2-0-2)
+clipPath clip-path=url(#satori_cp-id)
+path x=853 y=207 width=28 height=45
+mask x=853 y=207 width=28 height=45
+g
+rect x=853 y=207 width=28 height=45 fill=#fff
+path x=853 y=207 width=28 height=45 fill=#202125 clip-path=url(#satori_cp-id)
+mask x=853 y=248 width=28 height=4
+g
+rect x=853 y=248 width=28 height=4 fill=#fff
+rect x=853 y=248 width=28 height=4 fill=#2f3036 clip-path=url(#satori_cp-id-1-2-2-0-3)
+mask x=859 y=212 width=16 height=36
+g
+rect x=859 y=212 width=16 height=36 fill=#fff
+g clip-path=url(#satori_cp-id-1-2-2-0-3)
+path fill=#f2f2f4
+mask x=853 y=228 width=28 height=2
+g
+rect x=853 y=228 width=28 height=2 fill=#fff
+rect x=853 y=228 width=28 height=2 fill=#111214 clip-path=url(#satori_cp-id-1-2-2-0-3)
+clipPath clip-path=url(#satori_cp-id)
+path x=884 y=207 width=28 height=45
+mask x=884 y=207 width=28 height=45
+g
+rect x=884 y=207 width=28 height=45 fill=#fff
+path x=884 y=207 width=28 height=45 fill=#202125 clip-path=url(#satori_cp-id)
+mask x=884 y=248 width=28 height=4
+g
+rect x=884 y=248 width=28 height=4 fill=#fff
+rect x=884 y=248 width=28 height=4 fill=#2f3036 clip-path=url(#satori_cp-id-1-2-2-0-4)
+mask x=890 y=212 width=16 height=36
+g
+rect x=890 y=212 width=16 height=36 fill=#fff
+g clip-path=url(#satori_cp-id-1-2-2-0-4)
+path fill=#f2f2f4
+mask x=884 y=228 width=28 height=2
+g
+rect x=884 y=228 width=28 height=2 fill=#fff
+rect x=884 y=228 width=28 height=2 fill=#111214 clip-path=url(#satori_cp-id-1-2-2-0-4)
+mask x=48 y=260 width=864 height=108
+g
+rect x=48 y=260 width=864 height=108 fill=#fff
+mask x=48 y=260 width=520 height=108
+g
+rect x=48 y=260 width=520 height=108 fill=#fff
+mask x=48 y=260 width=520 height=32
+g
+rect x=48 y=260 width=520 height=32 fill=#fff
+g clip-path=url(#satori_cp-id)
+path fill=#a0a2aa
+mask x=48 y=304 width=520 height=64
+g
+rect x=48 y=304 width=520 height=64 fill=#fff
+defs
+clipPath clip-path=url(#satori_cp-id)
+path x=48 y=304 width=64 height=64
+mask x=48 y=304 width=64 height=64
+g
+rect x=51 y=307 width=58 height=58 fill=#fff
+path width=64 height=64 fill=none
+path x=48 y=304 width=64 height=64 fill=#202125 clip-path=url(#satori_cp-id)
+path width=64 height=64 clip-path=url(#satori_bc-id-2-0-1-0) fill=none
+g clip-path=url(#satori_cp-id)
+path fill=#a0a2aa
+mask x=124 y=304 width=64 height=64
+g
+rect x=124 y=304 width=64 height=64 fill=#fff
+path x=124 y=304 width=64 height=64 fill=#ee0000 clip-path=url(#satori_cp-id)
+g clip-path=url(#satori_cp-id)
+path fill=#ffffff
+mask x=200 y=304 width=64 height=64
+g
+rect x=200 y=304 width=64 height=64 fill=#fff
+path x=200 y=304 width=64 height=64 fill=#ee0000 clip-path=url(#satori_cp-id)
+g clip-path=url(#satori_cp-id)
+path fill=#ffffff
+mask x=276 y=304 width=64 height=64
+g
+rect x=276 y=304 width=64 height=64 fill=#fff
+path x=276 y=304 width=64 height=64 fill=#ee0000 clip-path=url(#satori_cp-id)
+g clip-path=url(#satori_cp-id)
+path fill=#ffffff
+mask x=352 y=304 width=64 height=64
+g
+rect x=352 y=304 width=64 height=64 fill=#fff
+path x=352 y=304 width=64 height=64 fill=#ee0000 clip-path=url(#satori_cp-id)
+g clip-path=url(#satori_cp-id)
+path fill=#ffffff
+mask x=428 y=304 width=64 height=64
+g
+rect x=428 y=304 width=64 height=64 fill=#fff
+path x=428 y=304 width=64 height=64 fill=#ee0000 clip-path=url(#satori_cp-id)
+g clip-path=url(#satori_cp-id)
+path fill=#ffffff
+defs
+clipPath clip-path=url(#satori_cp-id)
+path x=504 y=304 width=64 height=64
+mask x=504 y=304 width=64 height=64
+g
+rect x=507 y=307 width=58 height=58 fill=#fff
+path width=64 height=64 fill=none
+path x=504 y=304 width=64 height=64 fill=transparent clip-path=url(#satori_cp-id)
+defs
+clipPath
+path
+g
+g clip-path=url(#satori_br-id-2-0-1-6)
+path clip-path=url(#satori_bc-id-2-0-1-6) fill=none
+g clip-path=url(#satori_cp-id)
+path fill=#ff4040
+mask x=708 y=272 width=204 height=96
+g
+rect x=708 y=272 width=204 height=96 fill=#fff
+mask x=708 y=272 width=96 height=96
+g
+rect x=708 y=272 width=96 height=96 fill=#fff
+clipPath clip-path=url(#satori_cp-id)
+rect x=708 y=272 width=96 height=96
+mask x=708 y=272 width=96 height=96
+g
+rect x=708 y=272 width=96 height=96 fill=#fff
+image x=708 y=272 width=96 height=96 clip-path=url(#satori_cp-id-2-1-0-0)
+mask x=708 y=273 width=96 height=96
+g
+rect x=708 y=273 width=96 height=96 fill=#fff
+g clip-path=url(#satori_cp-id)
+path fill=#f2f2f4
+mask x=816 y=272 width=96 height=96
+g
+rect x=816 y=272 width=96 height=96 fill=#fff
+clipPath clip-path=url(#satori_cp-id)
+rect x=816 y=272 width=96 height=96
+mask x=816 y=272 width=96 height=96
+g
+rect x=816 y=272 width=96 height=96 fill=#fff
+image x=816 y=272 width=96 height=96 clip-path=url(#satori_cp-id-2-1-1-0)
+mask x=816 y=273 width=96 height=96
+g
+rect x=816 y=273 width=96 height=96 fill=#fff
+g clip-path=url(#satori_cp-id)
+path fill=#f2f2f4"
+`;
+
+exports[`ranking table > matches its outline snapshot (night, ten rows and footer) 1`] = `
+"svg width=960 height=1292
+mask x=0 y=0 width=960 height=1292
+rect x=0 y=0 width=960 height=1292 fill=#fff
+clipPath
+polygon
+clipPath
+path x=0 y=112 width=960 height=1180
+mask x=0 y=112 width=960 height=1180
+rect x=0 y=112 width=960 height=1180 fill=#fff
+path x=0 y=112 width=960 height=1180 fill=#111214 clip-path=url(#satori_cp-id-0)
+clipPath
+rect x=512 y=136 width=400 height=224
+mask x=512 y=136 width=400 height=224
+rect x=512 y=136 width=400 height=224 fill=#fff
+image x=512 y=136 width=400 height=224 clip-path=url(#satori_cp-id-1)
+mask x=48 y=160 width=361 height=141
+rect x=48 y=160 width=361 height=141 fill=#fff
+mask x=48 y=160 width=361 height=32
+rect x=48 y=160 width=361 height=32 fill=#fff
+g
+path fill=#ff4040
+mask x=48 y=200 width=361 height=101
+rect x=48 y=200 width=361 height=101 fill=#fff
+g
+path fill=#f2f2f4
+defs
+pattern x=0 y=0 width=1 height=1
+linearGradient
+stop
+stop
+stop
+stop
+stop
+rect x=0 y=0 width=912 height=24 fill=url(#satori_biid-3_0)
+mask x=24 y=296 width=912 height=24
+rect x=24 y=296 width=912 height=24 fill=#fff
+rect x=24 y=296 width=912 height=24 fill=url(#satori_pattern_id-3_0)
+defs
+clipPath
+path x=24 y=320 width=912 height=948
+mask x=24 y=320 width=912 height=948
+rect x=24 y=324 width=912 height=944 fill=#fff
+path width=912 height=948 fill=none
+path x=24 y=320 width=912 height=948 fill=#18191c
+defs
+clipPath
+path
+clipPath
+polygon
+g clip-path=url(#satori_bs-id-4-0)
+g clip-path=url(#satori_br-id-4)
+path width=912 height=948 clip-path=url(#satori_bc-id-4) fill=none
+mask x=56 y=348 width=848 height=32
+rect x=56 y=348 width=848 height=32 fill=#fff
+mask x=608 y=348 width=136 height=32
+rect x=608 y=348 width=136 height=32 fill=#fff
+clipPath
+rect x=618 y=348 width=126 height=32
+mask x=618 y=348 width=126 height=32
+rect x=618 y=348 width=126 height=32 fill=#fff
+g clip-path=url(#satori_cp-id-4-0-0-0)
+path fill=#a0a2aa
+mask x=768 y=348 width=136 height=32
+rect x=768 y=348 width=136 height=32 fill=#fff
+clipPath
+rect x=788 y=348 width=116 height=32
+mask x=788 y=348 width=116 height=32
+rect x=788 y=348 width=116 height=32 fill=#fff
+g clip-path=url(#satori_cp-id-4-0-1-0)
+path fill=#ff4040
+mask x=40 y=396 width=880 height=800
+rect x=40 y=396 width=880 height=800 fill=#fff
+mask x=56 y=1212 width=848 height=32
+rect x=56 y=1212 width=848 height=32 fill=#fff
+mask x=299 y=1212 width=362 height=32
+rect x=299 y=1212 width=362 height=32 fill=#fff
+g
+path fill=#a0a2aa
+mask x=40 y=396 width=880 height=80
+rect x=40 y=396 width=880 height=80 fill=#fff
+mask x=56 y=408 width=56 height=56
+rect x=56 y=408 width=56 height=56 fill=#fff
+mask x=136 y=408 width=56 height=56
+rect x=136 y=408 width=56 height=56 fill=#fff
+path x=136 y=408 width=56 height=56 fill=#f5c84c
+mask x=139 y=411 width=50 height=50
+rect x=139 y=411 width=50 height=50 fill=#fff
+path x=139 y=411 width=50 height=50 fill=#111214
+mask x=141 y=413 width=46 height=46
+rect x=141 y=413 width=46 height=46 fill=#fff
+path x=141 y=413 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=416 width=368 height=40
+rect x=216 y=416 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=416 width=139 height=40
+mask x=216 y=416 width=139 height=40
+rect x=216 y=416 width=139 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-0-2-0)
+path fill=#f2f2f4
+mask x=608 y=416 width=136 height=40
+rect x=608 y=416 width=136 height=40 fill=#fff
+mask x=687 y=416 width=57 height=40
+rect x=687 y=416 width=57 height=40 fill=#fff
+mask x=687 y=416 width=19 height=40
+rect x=687 y=416 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=706 y=416 width=19 height=40
+rect x=706 y=416 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=416 width=19 height=40
+rect x=725 y=416 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=412 width=136 height=48
+rect x=768 y=412 width=136 height=48 fill=#fff
+mask x=800 y=412 width=104 height=48
+rect x=800 y=412 width=104 height=48 fill=#fff
+mask x=800 y=412 width=23 height=48
+rect x=800 y=412 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=823 y=412 width=12 height=48
+rect x=823 y=412 width=12 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=835 y=412 width=23 height=48
+rect x=835 y=412 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=412 width=23 height=48
+rect x=858 y=412 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=412 width=23 height=48
+rect x=881 y=412 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=56 y=408 width=56 height=56
+rect x=56 y=408 width=56 height=56 fill=#fff
+mask x=56 y=408 width=56 height=56
+rect x=56 y=408 width=56 height=56 fill=#fff
+clipPath
+rect x=56 y=408 width=56 height=56
+mask x=56 y=408 width=56 height=56
+rect x=56 y=408 width=56 height=56 fill=#fff
+image x=56 y=408 width=56 height=56 clip-path=url(#satori_cp-id-4-1-0-0-0-0-0)
+mask x=56 y=408 width=56 height=56
+rect x=56 y=408 width=56 height=56 fill=#fff
+mask x=56 y=408 width=56 height=56
+rect x=56 y=408 width=56 height=56 fill=#fff
+g
+path fill=#1a1306
+mask x=40 y=474 width=880 height=2
+rect x=40 y=474 width=880 height=2 fill=#fff
+rect x=40 y=474 width=880 height=2 fill=#2f3036
+mask x=40 y=476 width=880 height=80
+rect x=40 y=476 width=880 height=80 fill=#fff
+path x=40 y=476 width=880 height=80 fill=#3d0b0b
+mask x=56 y=488 width=56 height=56
+rect x=56 y=488 width=56 height=56 fill=#fff
+mask x=136 y=488 width=56 height=56
+rect x=136 y=488 width=56 height=56 fill=#fff
+path x=136 y=488 width=56 height=56 fill=#c7d0d8
+mask x=139 y=491 width=50 height=50
+rect x=139 y=491 width=50 height=50 fill=#fff
+path x=139 y=491 width=50 height=50 fill=#111214
+mask x=141 y=493 width=46 height=46
+rect x=141 y=493 width=46 height=46 fill=#fff
+path x=141 y=493 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=496 width=368 height=40
+rect x=216 y=496 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=496 width=145 height=40
+mask x=216 y=496 width=145 height=40
+rect x=216 y=496 width=145 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-1-2-0)
+path fill=#f2f2f4
+mask x=377 y=500 width=76 height=32
+rect x=377 y=500 width=76 height=32 fill=#fff
+g
+path fill=#ff4040
+mask x=608 y=496 width=136 height=40
+rect x=608 y=496 width=136 height=40 fill=#fff
+mask x=706 y=496 width=38 height=40
+rect x=706 y=496 width=38 height=40 fill=#fff
+mask x=706 y=496 width=19 height=40
+rect x=706 y=496 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=496 width=19 height=40
+rect x=725 y=496 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=492 width=136 height=48
+rect x=768 y=492 width=136 height=48 fill=#fff
+mask x=835 y=492 width=69 height=48
+rect x=835 y=492 width=69 height=48 fill=#fff
+mask x=835 y=492 width=23 height=48
+rect x=835 y=492 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=492 width=23 height=48
+rect x=858 y=492 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=492 width=23 height=48
+rect x=881 y=492 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=56 y=488 width=56 height=56
+rect x=56 y=488 width=56 height=56 fill=#fff
+mask x=56 y=488 width=56 height=56
+rect x=56 y=488 width=56 height=56 fill=#fff
+clipPath
+rect x=56 y=488 width=56 height=56
+mask x=56 y=488 width=56 height=56
+rect x=56 y=488 width=56 height=56 fill=#fff
+image x=56 y=488 width=56 height=56 clip-path=url(#satori_cp-id-4-1-1-0-0-0-0)
+mask x=56 y=488 width=56 height=56
+rect x=56 y=488 width=56 height=56 fill=#fff
+mask x=56 y=488 width=56 height=56
+rect x=56 y=488 width=56 height=56 fill=#fff
+g
+path fill=#1a1306
+mask x=40 y=556 width=880 height=80
+rect x=40 y=556 width=880 height=80 fill=#fff
+mask x=56 y=568 width=56 height=56
+rect x=56 y=568 width=56 height=56 fill=#fff
+mask x=136 y=568 width=56 height=56
+rect x=136 y=568 width=56 height=56 fill=#fff
+path x=136 y=568 width=56 height=56 fill=#d98c4e
+mask x=139 y=571 width=50 height=50
+rect x=139 y=571 width=50 height=50 fill=#fff
+path x=139 y=571 width=50 height=50 fill=#111214
+mask x=141 y=573 width=46 height=46
+rect x=141 y=573 width=46 height=46 fill=#fff
+path x=141 y=573 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=576 width=368 height=40
+rect x=216 y=576 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=576 width=144 height=40
+mask x=216 y=576 width=144 height=40
+rect x=216 y=576 width=144 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-2-2-0)
+path fill=#f2f2f4
+mask x=608 y=576 width=136 height=40
+rect x=608 y=576 width=136 height=40 fill=#fff
+mask x=706 y=576 width=38 height=40
+rect x=706 y=576 width=38 height=40 fill=#fff
+mask x=706 y=576 width=19 height=40
+rect x=706 y=576 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=576 width=19 height=40
+rect x=725 y=576 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=572 width=136 height=48
+rect x=768 y=572 width=136 height=48 fill=#fff
+mask x=835 y=572 width=69 height=48
+rect x=835 y=572 width=69 height=48 fill=#fff
+mask x=835 y=572 width=23 height=48
+rect x=835 y=572 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=572 width=23 height=48
+rect x=858 y=572 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=572 width=23 height=48
+rect x=881 y=572 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=56 y=568 width=56 height=56
+rect x=56 y=568 width=56 height=56 fill=#fff
+mask x=56 y=568 width=56 height=56
+rect x=56 y=568 width=56 height=56 fill=#fff
+clipPath
+rect x=56 y=568 width=56 height=56
+mask x=56 y=568 width=56 height=56
+rect x=56 y=568 width=56 height=56 fill=#fff
+image x=56 y=568 width=56 height=56 clip-path=url(#satori_cp-id-4-1-2-0-0-0-0)
+mask x=56 y=568 width=56 height=56
+rect x=56 y=568 width=56 height=56 fill=#fff
+mask x=56 y=568 width=56 height=56
+rect x=56 y=568 width=56 height=56 fill=#fff
+g
+path fill=#1a1306
+mask x=40 y=634 width=880 height=2
+rect x=40 y=634 width=880 height=2 fill=#fff
+rect x=40 y=634 width=880 height=2 fill=#2f3036
+mask x=40 y=636 width=880 height=80
+rect x=40 y=636 width=880 height=80 fill=#fff
+mask x=56 y=656 width=56 height=40
+rect x=56 y=656 width=56 height=40 fill=#fff
+mask x=74 y=656 width=20 height=40
+rect x=74 y=656 width=20 height=40 fill=#fff
+mask x=74 y=656 width=20 height=40
+rect x=74 y=656 width=20 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=136 y=648 width=56 height=56
+rect x=136 y=648 width=56 height=56 fill=#fff
+path x=136 y=648 width=56 height=56 fill=#ee0000
+mask x=139 y=651 width=50 height=50
+rect x=139 y=651 width=50 height=50 fill=#fff
+path x=139 y=651 width=50 height=50 fill=#111214
+mask x=141 y=653 width=46 height=46
+rect x=141 y=653 width=46 height=46 fill=#fff
+path x=141 y=653 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=656 width=368 height=40
+rect x=216 y=656 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=656 width=145 height=40
+mask x=216 y=656 width=145 height=40
+rect x=216 y=656 width=145 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-3-2-0)
+path fill=#f2f2f4
+mask x=608 y=656 width=136 height=40
+rect x=608 y=656 width=136 height=40 fill=#fff
+mask x=706 y=656 width=38 height=40
+rect x=706 y=656 width=38 height=40 fill=#fff
+mask x=706 y=656 width=19 height=40
+rect x=706 y=656 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=656 width=19 height=40
+rect x=725 y=656 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=652 width=136 height=48
+rect x=768 y=652 width=136 height=48 fill=#fff
+mask x=835 y=652 width=69 height=48
+rect x=835 y=652 width=69 height=48 fill=#fff
+mask x=835 y=652 width=23 height=48
+rect x=835 y=652 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=652 width=23 height=48
+rect x=858 y=652 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=652 width=23 height=48
+rect x=881 y=652 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=40 y=714 width=880 height=2
+rect x=40 y=714 width=880 height=2 fill=#fff
+rect x=40 y=714 width=880 height=2 fill=#2f3036
+mask x=40 y=716 width=880 height=80
+rect x=40 y=716 width=880 height=80 fill=#fff
+mask x=56 y=736 width=56 height=40
+rect x=56 y=736 width=56 height=40 fill=#fff
+mask x=74 y=736 width=20 height=40
+rect x=74 y=736 width=20 height=40 fill=#fff
+mask x=74 y=736 width=20 height=40
+rect x=74 y=736 width=20 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=136 y=728 width=56 height=56
+rect x=136 y=728 width=56 height=56 fill=#fff
+path x=136 y=728 width=56 height=56 fill=#ee0000
+mask x=139 y=731 width=50 height=50
+rect x=139 y=731 width=50 height=50 fill=#fff
+path x=139 y=731 width=50 height=50 fill=#111214
+mask x=141 y=733 width=46 height=46
+rect x=141 y=733 width=46 height=46 fill=#fff
+path x=141 y=733 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=736 width=368 height=40
+rect x=216 y=736 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=736 width=145 height=40
+mask x=216 y=736 width=145 height=40
+rect x=216 y=736 width=145 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-4-2-0)
+path fill=#f2f2f4
+mask x=608 y=736 width=136 height=40
+rect x=608 y=736 width=136 height=40 fill=#fff
+mask x=706 y=736 width=38 height=40
+rect x=706 y=736 width=38 height=40 fill=#fff
+mask x=706 y=736 width=19 height=40
+rect x=706 y=736 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=736 width=19 height=40
+rect x=725 y=736 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=732 width=136 height=48
+rect x=768 y=732 width=136 height=48 fill=#fff
+mask x=835 y=732 width=69 height=48
+rect x=835 y=732 width=69 height=48 fill=#fff
+mask x=835 y=732 width=23 height=48
+rect x=835 y=732 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=732 width=23 height=48
+rect x=858 y=732 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=732 width=23 height=48
+rect x=881 y=732 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=40 y=794 width=880 height=2
+rect x=40 y=794 width=880 height=2 fill=#fff
+rect x=40 y=794 width=880 height=2 fill=#2f3036
+mask x=40 y=796 width=880 height=80
+rect x=40 y=796 width=880 height=80 fill=#fff
+mask x=56 y=816 width=56 height=40
+rect x=56 y=816 width=56 height=40 fill=#fff
+mask x=74 y=816 width=20 height=40
+rect x=74 y=816 width=20 height=40 fill=#fff
+mask x=74 y=816 width=20 height=40
+rect x=74 y=816 width=20 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=136 y=808 width=56 height=56
+rect x=136 y=808 width=56 height=56 fill=#fff
+path x=136 y=808 width=56 height=56 fill=#ee0000
+mask x=139 y=811 width=50 height=50
+rect x=139 y=811 width=50 height=50 fill=#fff
+path x=139 y=811 width=50 height=50 fill=#111214
+mask x=141 y=813 width=46 height=46
+rect x=141 y=813 width=46 height=46 fill=#fff
+path x=141 y=813 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=816 width=368 height=40
+rect x=216 y=816 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=816 width=146 height=40
+mask x=216 y=816 width=146 height=40
+rect x=216 y=816 width=146 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-5-2-0)
+path fill=#f2f2f4
+mask x=608 y=816 width=136 height=40
+rect x=608 y=816 width=136 height=40 fill=#fff
+mask x=706 y=816 width=38 height=40
+rect x=706 y=816 width=38 height=40 fill=#fff
+mask x=706 y=816 width=19 height=40
+rect x=706 y=816 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=816 width=19 height=40
+rect x=725 y=816 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=812 width=136 height=48
+rect x=768 y=812 width=136 height=48 fill=#fff
+mask x=835 y=812 width=69 height=48
+rect x=835 y=812 width=69 height=48 fill=#fff
+mask x=835 y=812 width=23 height=48
+rect x=835 y=812 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=812 width=23 height=48
+rect x=858 y=812 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=812 width=23 height=48
+rect x=881 y=812 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=40 y=874 width=880 height=2
+rect x=40 y=874 width=880 height=2 fill=#fff
+rect x=40 y=874 width=880 height=2 fill=#2f3036
+mask x=40 y=876 width=880 height=80
+rect x=40 y=876 width=880 height=80 fill=#fff
+mask x=56 y=896 width=56 height=40
+rect x=56 y=896 width=56 height=40 fill=#fff
+mask x=74 y=896 width=20 height=40
+rect x=74 y=896 width=20 height=40 fill=#fff
+mask x=74 y=896 width=20 height=40
+rect x=74 y=896 width=20 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=136 y=888 width=56 height=56
+rect x=136 y=888 width=56 height=56 fill=#fff
+path x=136 y=888 width=56 height=56 fill=#ee0000
+mask x=139 y=891 width=50 height=50
+rect x=139 y=891 width=50 height=50 fill=#fff
+path x=139 y=891 width=50 height=50 fill=#111214
+mask x=141 y=893 width=46 height=46
+rect x=141 y=893 width=46 height=46 fill=#fff
+path x=141 y=893 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=896 width=368 height=40
+rect x=216 y=896 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=896 width=143 height=40
+mask x=216 y=896 width=143 height=40
+rect x=216 y=896 width=143 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-6-2-0)
+path fill=#f2f2f4
+mask x=608 y=896 width=136 height=40
+rect x=608 y=896 width=136 height=40 fill=#fff
+mask x=706 y=896 width=38 height=40
+rect x=706 y=896 width=38 height=40 fill=#fff
+mask x=706 y=896 width=19 height=40
+rect x=706 y=896 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=896 width=19 height=40
+rect x=725 y=896 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=892 width=136 height=48
+rect x=768 y=892 width=136 height=48 fill=#fff
+mask x=835 y=892 width=69 height=48
+rect x=835 y=892 width=69 height=48 fill=#fff
+mask x=835 y=892 width=23 height=48
+rect x=835 y=892 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=892 width=23 height=48
+rect x=858 y=892 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=892 width=23 height=48
+rect x=881 y=892 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=40 y=954 width=880 height=2
+rect x=40 y=954 width=880 height=2 fill=#fff
+rect x=40 y=954 width=880 height=2 fill=#2f3036
+mask x=40 y=956 width=880 height=80
+rect x=40 y=956 width=880 height=80 fill=#fff
+mask x=56 y=976 width=56 height=40
+rect x=56 y=976 width=56 height=40 fill=#fff
+mask x=74 y=976 width=20 height=40
+rect x=74 y=976 width=20 height=40 fill=#fff
+mask x=74 y=976 width=20 height=40
+rect x=74 y=976 width=20 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=136 y=968 width=56 height=56
+rect x=136 y=968 width=56 height=56 fill=#fff
+path x=136 y=968 width=56 height=56 fill=#ee0000
+mask x=139 y=971 width=50 height=50
+rect x=139 y=971 width=50 height=50 fill=#fff
+path x=139 y=971 width=50 height=50 fill=#111214
+mask x=141 y=973 width=46 height=46
+rect x=141 y=973 width=46 height=46 fill=#fff
+path x=141 y=973 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=976 width=368 height=40
+rect x=216 y=976 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=976 width=146 height=40
+mask x=216 y=976 width=146 height=40
+rect x=216 y=976 width=146 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-7-2-0)
+path fill=#f2f2f4
+mask x=608 y=976 width=136 height=40
+rect x=608 y=976 width=136 height=40 fill=#fff
+mask x=706 y=976 width=38 height=40
+rect x=706 y=976 width=38 height=40 fill=#fff
+mask x=706 y=976 width=19 height=40
+rect x=706 y=976 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=976 width=19 height=40
+rect x=725 y=976 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=972 width=136 height=48
+rect x=768 y=972 width=136 height=48 fill=#fff
+mask x=835 y=972 width=69 height=48
+rect x=835 y=972 width=69 height=48 fill=#fff
+mask x=835 y=972 width=23 height=48
+rect x=835 y=972 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=972 width=23 height=48
+rect x=858 y=972 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=972 width=23 height=48
+rect x=881 y=972 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=40 y=1034 width=880 height=2
+rect x=40 y=1034 width=880 height=2 fill=#fff
+rect x=40 y=1034 width=880 height=2 fill=#2f3036
+mask x=40 y=1036 width=880 height=80
+rect x=40 y=1036 width=880 height=80 fill=#fff
+mask x=56 y=1056 width=56 height=40
+rect x=56 y=1056 width=56 height=40 fill=#fff
+mask x=74 y=1056 width=20 height=40
+rect x=74 y=1056 width=20 height=40 fill=#fff
+mask x=74 y=1056 width=20 height=40
+rect x=74 y=1056 width=20 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=136 y=1048 width=56 height=56
+rect x=136 y=1048 width=56 height=56 fill=#fff
+path x=136 y=1048 width=56 height=56 fill=#ee0000
+mask x=139 y=1051 width=50 height=50
+rect x=139 y=1051 width=50 height=50 fill=#fff
+path x=139 y=1051 width=50 height=50 fill=#111214
+mask x=141 y=1053 width=46 height=46
+rect x=141 y=1053 width=46 height=46 fill=#fff
+path x=141 y=1053 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=1056 width=368 height=40
+rect x=216 y=1056 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=1056 width=146 height=40
+mask x=216 y=1056 width=146 height=40
+rect x=216 y=1056 width=146 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-8-2-0)
+path fill=#f2f2f4
+mask x=608 y=1056 width=136 height=40
+rect x=608 y=1056 width=136 height=40 fill=#fff
+mask x=706 y=1056 width=38 height=40
+rect x=706 y=1056 width=38 height=40 fill=#fff
+mask x=706 y=1056 width=19 height=40
+rect x=706 y=1056 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=1056 width=19 height=40
+rect x=725 y=1056 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=1052 width=136 height=48
+rect x=768 y=1052 width=136 height=48 fill=#fff
+mask x=835 y=1052 width=69 height=48
+rect x=835 y=1052 width=69 height=48 fill=#fff
+mask x=835 y=1052 width=23 height=48
+rect x=835 y=1052 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=1052 width=23 height=48
+rect x=858 y=1052 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=1052 width=23 height=48
+rect x=881 y=1052 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=40 y=1114 width=880 height=2
+rect x=40 y=1114 width=880 height=2 fill=#fff
+rect x=40 y=1114 width=880 height=2 fill=#2f3036
+mask x=40 y=1116 width=880 height=80
+rect x=40 y=1116 width=880 height=80 fill=#fff
+mask x=56 y=1136 width=56 height=40
+rect x=56 y=1136 width=56 height=40 fill=#fff
+mask x=64 y=1136 width=40 height=40
+rect x=64 y=1136 width=40 height=40 fill=#fff
+mask x=64 y=1136 width=20 height=40
+rect x=64 y=1136 width=20 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=84 y=1136 width=20 height=40
+rect x=84 y=1136 width=20 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=136 y=1128 width=56 height=56
+rect x=136 y=1128 width=56 height=56 fill=#fff
+path x=136 y=1128 width=56 height=56 fill=#ee0000
+mask x=139 y=1131 width=50 height=50
+rect x=139 y=1131 width=50 height=50 fill=#fff
+path x=139 y=1131 width=50 height=50 fill=#111214
+mask x=141 y=1133 width=46 height=46
+rect x=141 y=1133 width=46 height=46 fill=#fff
+path x=141 y=1133 width=46 height=46 fill=#3d0b0b
+g
+path fill=#ff4040
+mask x=216 y=1136 width=368 height=40
+rect x=216 y=1136 width=368 height=40 fill=#fff
+clipPath
+rect x=216 y=1136 width=158 height=40
+mask x=216 y=1136 width=158 height=40
+rect x=216 y=1136 width=158 height=40 fill=#fff
+g clip-path=url(#satori_cp-id-4-1-9-2-0)
+path fill=#f2f2f4
+mask x=608 y=1136 width=136 height=40
+rect x=608 y=1136 width=136 height=40 fill=#fff
+mask x=706 y=1136 width=38 height=40
+rect x=706 y=1136 width=38 height=40 fill=#fff
+mask x=706 y=1136 width=19 height=40
+rect x=706 y=1136 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=725 y=1136 width=19 height=40
+rect x=725 y=1136 width=19 height=40 fill=#fff
+g
+path fill=#a0a2aa
+mask x=768 y=1132 width=136 height=48
+rect x=768 y=1132 width=136 height=48 fill=#fff
+mask x=835 y=1132 width=69 height=48
+rect x=835 y=1132 width=69 height=48 fill=#fff
+mask x=835 y=1132 width=23 height=48
+rect x=835 y=1132 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=858 y=1132 width=23 height=48
+rect x=858 y=1132 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4
+mask x=881 y=1132 width=23 height=48
+rect x=881 y=1132 width=23 height=48 fill=#fff
+g
+path fill=#f2f2f4"
+`;

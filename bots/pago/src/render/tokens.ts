@@ -157,8 +157,6 @@ export const TYPE = {
   rowTotal: textStyle(DISPLAY, 48, 800, 48),
   /** Chip, row numerals and the 40 px digits of positions 4th and below. */
   position: textStyle(DISPLAY, 40, 800, 40),
-  /** Medal numerals on the podium discs. */
-  medalNumeral: textStyle(DISPLAY, 72, 800, 72),
   /** Every word on a canvas; the smallest text any canvas carries. */
   label: textStyle(TEXT, 28, 700, 32, 0.08),
   dayLetter: textStyle(TEXT, 28, 700, 28),

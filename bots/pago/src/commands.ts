@@ -10,5 +10,11 @@ export function buildCommands(): CommandDefinition[] {
     new SlashCommandBuilder()
       .setName('pago')
       .setDescription('Marca o treino de hoje e mostra o ranking do servidor'),
+    new SlashCommandBuilder()
+      .setName('stats')
+      .setDescription('Mostra o seu cartão da temporada: posição, treinos, semana e conquistas'),
+    new SlashCommandBuilder()
+      .setName('ranking')
+      .setDescription('Mostra o ranking da temporada em imagem'),
   ];
 }

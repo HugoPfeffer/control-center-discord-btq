@@ -30,7 +30,7 @@ export interface BotConfig {
    */
   pointsPerCheckin: number;
   /**
-   * How many members the ranking lists before it says how many more there are.
+   * How many members the ranking lists before it says how many more there are. The ranking image shows at most 10 of them.
    * @scope guild
    * @default 25
    */
@@ -136,25 +136,25 @@ export interface BotConfig {
     timestamp: boolean;
   };
   /**
-   * Shown in the embed while nobody has points in the current season.
+   * Shown in the embed, and on the ranking image, while nobody has points in the current season.
    * @scope guild
    * @default "Ninguém pagou o treino ainda."
    */
   emptyRankingText: string;
   /**
-   * Show 🥇 🥈 🥉 for the first three positions instead of numbers.
+   * Show 🥇 🥈 🥉 in the text ranking for the first three positions instead of numbers. Images always draw medals.
    * @scope guild
    * @default true
    */
   showMedals: boolean;
   /**
-   * Word after a total of exactly one, as in "1 treino".
+   * Word after a total of exactly one, as in "1 treino". Also used, in capitals, on the /stats and /ranking images.
    * @scope guild
    * @default "treino"
    */
   pointLabelSingular: string;
   /**
-   * Word after any other total, as in "12 treinos".
+   * Word after any other total, as in "12 treinos". Also used, in capitals, on the /stats and /ranking images.
    * @scope guild
    * @default "treinos"
    */
@@ -173,4 +173,29 @@ export interface BotConfig {
    * @default "⚠️ {user}, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking."
    */
   repeatMessage: string;
+  /**
+   * Colours of the /stats and /ranking images. Night suits Discord's dark theme, day its light theme.
+   * @scope guild
+   * @default "night"
+   */
+  imageTheme: 'night' | 'day';
+  /**
+   * Seconds a member waits between two /stats, or two /ranking.
+   * 0 turns the wait off.
+   * @scope guild
+   * @default 10
+   */
+  imageCooldownSeconds: number;
+  /**
+   * Show /stats only to the member who sent it.
+   * @scope guild
+   * @default false
+   */
+  statsEphemeral: boolean;
+  /**
+   * Show /ranking only to the member who sent it.
+   * @scope guild
+   * @default false
+   */
+  rankingEphemeral: boolean;
 }

@@ -308,22 +308,90 @@ describe('configuration as the SDK delivers it', () => {
       );
     }
   });
+
+  it('has the image defaults the manifest states', () => {
+    expect(DEFAULTS.imageTheme).toBe('night');
+    expect(DEFAULTS.imageCooldownSeconds).toBe(10);
+    expect(DEFAULTS.statsEphemeral).toBe(false);
+    expect(DEFAULTS.rankingEphemeral).toBe(false);
+  });
+
+  it('applies a live edit of the image fields to every guild that inherits them', async () => {
+    const config = await manifestConfig();
+    const pushed = config.validate({
+      version: 1,
+      global: {
+        imageTheme: 'day',
+        imageCooldownSeconds: 0,
+        statsEphemeral: true,
+        rankingEphemeral: true,
+      },
+      guilds: {},
+    });
+    expect(pushed.ok, pushed.ok ? '' : JSON.stringify(pushed.reasons)).toBe(true);
+    if (!pushed.ok) return;
+    await config.apply(pushed.payload);
+    for (const guildId of [GUILD, OTHER]) {
+      expect(config.forGuild(guildId)).toMatchObject({
+        imageTheme: 'day',
+        imageCooldownSeconds: 0,
+        statsEphemeral: true,
+        rankingEphemeral: true,
+      });
+    }
+  });
+
+  it('lets a guild override one image field without touching other guilds', async () => {
+    const config = await manifestConfig();
+    const pushed = config.validate({
+      version: 1,
+      global: { imageTheme: 'day' },
+      guilds: {
+        [GUILD]: { imageTheme: 'night', rankingEphemeral: true, imageCooldownSeconds: 60 },
+      },
+    });
+    expect(pushed.ok, pushed.ok ? '' : JSON.stringify(pushed.reasons)).toBe(true);
+    if (!pushed.ok) return;
+    await config.apply(pushed.payload);
+    expect(config.forGuild(GUILD)).toMatchObject({
+      imageTheme: 'night',
+      imageCooldownSeconds: 60,
+      statsEphemeral: false,
+      rankingEphemeral: true,
+    });
+    expect(config.forGuild(OTHER)).toMatchObject({
+      imageTheme: 'day',
+      imageCooldownSeconds: 10,
+      statsEphemeral: false,
+      rankingEphemeral: false,
+    });
+  });
 });
 
 describe('buildCommands', () => {
-  it('registers /pago for every member and no operator command', () => {
+  it('registers /pago, /stats and /ranking for every member and no operator command', () => {
     // What Discord receives, read back as plain JSON.
     const commands = JSON.parse(JSON.stringify(buildCommands())) as {
       name: string;
       default_member_permissions?: string | null;
       options?: unknown[];
     }[];
-    expect(commands.map((command) => command.name)).toEqual(['pago']);
+    expect(commands.map((command) => command.name)).toEqual(['pago', 'stats', 'ranking']);
     // Operators configure the bot in the Control Center: no command is gated
     // on a permission, and none takes options that could carry settings.
     for (const command of commands) {
       expect(command.default_member_permissions ?? null).toBeNull();
       expect(command.options ?? []).toEqual([]);
+    }
+  });
+
+  it("keeps every description within Discord's 100 characters", () => {
+    const commands = JSON.parse(JSON.stringify(buildCommands())) as {
+      name: string;
+      description: string;
+    }[];
+    for (const command of commands) {
+      expect(command.description.length, command.name).toBeLessThanOrEqual(100);
     }
   });
 });

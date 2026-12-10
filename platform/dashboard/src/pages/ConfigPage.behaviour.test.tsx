@@ -93,6 +93,12 @@ function makeBot(): Bot {
   };
 }
 
+/**
+ * Queries for the save bar's status line skip the Announcer's live region. It repeats the outcome 50 ms later, so on a
+ * slow runner a plain text query finds two matches, or finds the announced copy after the status line has changed.
+ */
+const SAVE_BAR = { ignore: 'script, style, [aria-live]' };
+
 /** The text of the polite live region that the Announcer mounts. */
 function announced(container: HTMLElement): string {
   return container.querySelector('.sr')?.textContent ?? '';
@@ -155,7 +161,7 @@ describe('ConfigPage behaviour', () => {
     await user.selectOptions(await screen.findByLabelText(/^Mode/), 'loud');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const status = await screen.findByText('Saved as v1');
+    const status = await screen.findByText('Saved as v1', SAVE_BAR);
     expect(status).toHaveFocus();
     expect(status).toHaveClass('t-mint');
     await waitFor(() => {
@@ -175,7 +181,7 @@ describe('ConfigPage behaviour', () => {
     await user.clear(await screen.findByLabelText('Greeting'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const status = await screen.findByText('Not saved: 1 field needs attention.');
+    const status = await screen.findByText('Not saved: 1 field needs attention.', SAVE_BAR);
     expect(status).toHaveClass('t-red');
     expect(greetingInput()).toHaveFocus();
     await waitFor(() => {
@@ -200,7 +206,7 @@ describe('ConfigPage behaviour', () => {
 
     expect(screen.queryByText('must NOT have fewer than 1 characters')).not.toBeInTheDocument();
     expect(screen.queryByText('global config is invalid')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Not saved:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Not saved:/, SAVE_BAR)).not.toBeInTheDocument();
     expect(screen.getByText('1 field changed')).toBeInTheDocument();
   });
 
@@ -215,11 +221,13 @@ describe('ConfigPage behaviour', () => {
     renderPage();
     await user.clear(await screen.findByLabelText('Greeting'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Not saved: 2 fields need attention.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Not saved: 2 fields need attention.', SAVE_BAR),
+    ).toBeInTheDocument();
 
     await user.type(greetingInput(), 'x');
 
-    expect(screen.getByText('Not saved: 1 field needs attention.')).toBeInTheDocument();
+    expect(screen.getByText('Not saved: 1 field needs attention.', SAVE_BAR)).toBeInTheDocument();
     expect(screen.getByText('must be one of the allowed values')).toBeInTheDocument();
   });
 
@@ -429,12 +437,12 @@ describe('ConfigPage focus, errors and confirmations', () => {
     await user.type(screen.getByLabelText(/^Url/), 'y');
 
     expect(screen.getByText('TITLE TOO LONG')).toBeInTheDocument();
-    expect(screen.getByText('Not saved: 1 field needs attention.')).toBeInTheDocument();
+    expect(screen.getByText('Not saved: 1 field needs attention.', SAVE_BAR)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/^Title/), '!');
 
     expect(screen.queryByText('TITLE TOO LONG')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Not saved:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Not saved:/, SAVE_BAR)).not.toBeInTheDocument();
   });
 
   it('the failed-save status stays red while its error remains after the draft is reverted', async () => {
@@ -451,7 +459,7 @@ describe('ConfigPage focus, errors and confirmations', () => {
 
     await user.selectOptions(screen.getByLabelText(/^Mode/), 'quiet');
 
-    const status = screen.getByText('Not saved: 1 field needs attention.');
+    const status = screen.getByText('Not saved: 1 field needs attention.', SAVE_BAR);
     expect(status).toHaveClass('t-red');
     expect(screen.getByText('GREETING BAD')).toBeInTheDocument();
     expect(screen.getByText('global config is invalid')).toBeInTheDocument();
@@ -490,7 +498,7 @@ describe('ConfigPage focus, errors and confirmations', () => {
     await waitFor(() => {
       expect(announced(container)).toBe('Overrides removed.');
     });
-    expect(screen.getByText('Saved as v3')).toHaveFocus();
+    expect(screen.getByText('Saved as v3', SAVE_BAR)).toHaveFocus();
   });
 
   it('Remove all overrides asks without the unsaved sentence when the server tab is clean', async () => {
@@ -582,7 +590,7 @@ describe('ConfigPage focus, errors and confirmations', () => {
         screen.queryByText('Restart required for some of the saved changes.'),
       ).not.toBeInTheDocument();
     });
-    expect(screen.getByText('Saved as v1')).toHaveFocus();
+    expect(screen.getByText('Saved as v1', SAVE_BAR)).toHaveFocus();
     await waitFor(() => {
       expect(announced(container)).toBe('Restarted hello.');
     });

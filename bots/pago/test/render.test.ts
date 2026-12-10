@@ -3,12 +3,29 @@ import fsp from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@platform/sdk';
 
+import type { RankingModel, RankingModelRow, StatsModel } from '../src/profile.js';
+import { BANNER_SIZE, ProfileBanner } from '../src/render/components/ProfileBanner.js';
+import {
+  BANNER_STAT_SPACE,
+  NAME_COLUMN_MIN,
+  pickStatSize,
+  statWidth,
+} from '../src/render/primitives/Stat.js';
+import { RankingTable, rankingHeight } from '../src/render/components/RankingTable.js';
 import { getFonts } from '../src/render/fonts.js';
-import { h } from '../src/render/h.js';
+import { Label } from '../src/render/primitives/Label.js';
+import { labelWidth } from '../src/render/primitives/labelMetrics.js';
+import { h, type Node } from '../src/render/h.js';
 import { QueueFullError, RenderQueue } from '../src/render/queue.js';
 import { rasterise, renderPng, renderSvg, setStyleErrorHandler } from '../src/render/render.js';
 import { warmElement, warmRenderer } from '../src/render/warm.js';
-import { TYPE, type TextStyle } from '../src/render/tokens.js';
+import {
+  THEMES,
+  TYPE,
+  type ColorTokens,
+  type TextStyle,
+  type ThemeId,
+} from '../src/render/tokens.js';
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -172,5 +189,269 @@ describe('warmRenderer', () => {
     expect(typeof fields?.['resvgMs']).toBe('number');
     expect(typeof fields?.['pngBytes']).toBe('number');
     expect(fields?.['pngBytes']).toBeGreaterThan(0);
+  });
+});
+
+// Profile banner and ranking: the components of section 6.8's render row.
+
+const EMPTY_TEXT = 'NINGUÉM PAGOU O TREINO AINDA';
+
+function bannerModel(): StatsModel {
+  return {
+    name: 'Lucas Andrade',
+    avatar: null,
+    avatarKey: 'initial',
+    position: 2,
+    total: 1305,
+    checkins: 128,
+    showCheckins: true,
+    checkinWord: 'TREINOS',
+    pointWord: 'PONTOS',
+    season: 4,
+    streak: 5,
+    bestStreak: 5,
+    week: ['missed', 'paid', 'paid', 'paid', 'paid', 'paid', 'pending'],
+    weekStart: 0,
+    achievements: [
+      { kind: 'checkins', tier: 'gold', value: 100 },
+      { kind: 'streak', tier: 'silver', value: 14 },
+    ],
+  };
+}
+
+function rankingRows(n: number): RankingModelRow[] {
+  return Array.from({ length: n }, (_, i): RankingModelRow => {
+    const row: RankingModelRow = {
+      position: i + 1,
+      userId: `user-${String(i + 1)}`,
+      total: 1000 - i * 10,
+      checkins: 100 - i,
+      name: `Membro ${String(i + 1)}`,
+      avatar: null,
+      avatarKey: 'initial',
+    };
+    return i === 1 ? { ...row, you: true } : row;
+  });
+}
+
+function rankingModel(rows: number, more: number): RankingModel {
+  return {
+    rows: rankingRows(rows),
+    more,
+    showCheckins: true,
+    pointWord: 'PONTOS',
+    season: 4,
+    emptyText: EMPTY_TEXT,
+  };
+}
+
+interface Drawn {
+  svg: string;
+  png: Buffer;
+  pixels: Buffer;
+  width: number;
+  height: number;
+}
+
+async function draw(tree: Node, size: { width: number; height: number }): Promise<Drawn> {
+  const svg = await renderSvg(tree, size);
+  const raster = rasterise(svg, { keepPixels: true });
+  if (raster.pixels === null) throw new Error('pixels were requested');
+  return {
+    svg,
+    png: raster.png,
+    pixels: raster.pixels,
+    width: raster.width,
+    height: raster.height,
+  };
+}
+
+/** RGBA of one pixel. */
+function at(drawn: Drawn, x: number, y: number): [number, number, number, number] {
+  const i = (y * drawn.width + x) * 4;
+  return [
+    drawn.pixels[i] ?? -1,
+    drawn.pixels[i + 1] ?? -1,
+    drawn.pixels[i + 2] ?? -1,
+    drawn.pixels[i + 3] ?? -1,
+  ];
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1, 7), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Element names and the attributes that matter for layout; path and image data dropped. */
+function svgOutline(svg: string): string[] {
+  const keep = new Set(['x', 'y', 'width', 'height', 'fill', 'clip-path']);
+  return [...svg.matchAll(/<([a-zA-Z]+)([^>]*)>/g)].map((match) => {
+    const attrs = [...(match[2] ?? '').matchAll(/([\w-]+)="([^"]*)"/g)]
+      .filter((a) => keep.has(a[1] ?? ''))
+      .map((a) => `${a[1] ?? ''}=${a[2] ?? ''}`);
+    return [match[1] ?? '', ...attrs].join(' ');
+  });
+}
+
+function expectCommonSvg(svg: string): void {
+  // Plan 6.8: no filter at all. The rules and flap lips are children, not inset shadows.
+  expect(svg).not.toContain('<filter');
+  expect(svg.replaceAll('http://www.w3.org/2000/svg', '')).not.toContain('http');
+}
+
+describe('label width', () => {
+  // The Stat's step-down trusts labelWidth; check it against what Satori lays out.
+  for (const text of ['PONTOS', 'TREINOS', 'PONTOS DE PRESENÇA', 'SEMANA · 5 DIAS SEGUIDOS']) {
+    it(`matches the drawn width of ${text}`, async () => {
+      const t = THEMES.night;
+      // A sentinel box right after the label: its x is where the label ends.
+      const tree = h(
+        'div',
+        { style: { display: 'flex', width: 960, height: 40 } },
+        Label({ text }, t),
+        h('div', { style: { width: 10, height: 10, backgroundColor: t.pago } }),
+      );
+      const svg = await renderSvg(tree, { width: 960, height: 40 });
+      const x = /<rect x="([\d.]+)"[^>]*fill="#ee0000"/u.exec(svg)?.[1];
+      expect(x).toBeDefined();
+      expect(Math.abs(Number(x) - labelWidth(text, 28))).toBeLessThanOrEqual(3);
+    });
+  }
+});
+
+describe('stat width', () => {
+  // Plan 2.9: the name column keeps its 240 px floor, labels included, down to the step-down floor.
+  const cases: [string, string, string | null, string | null][] = [
+    ['1.305', 'PONTOS', null, null],
+    ['128', 'TREINOS', '1.305', 'PONTOS'],
+    ['128', 'TREINOS', '1.305', 'PONTOS DE PRESENÇA'],
+    ['128', 'TREINOS', '1.305', 'PONTOS ACUMULADOS NA TEMPORADA'],
+    ['1.234.567', 'PONTOS', null, null],
+    ['1.234.567', 'TREINOS', '1.234.567', 'PONTOS DE PRESENÇA'],
+  ];
+  for (const [value, label, secondary, secondaryLabel] of cases) {
+    it(`keeps the name column at 240 px or more for ${value} ${label} ${secondary ?? '-'}`, () => {
+      const main = { value, label };
+      const sub =
+        secondary === null || secondaryLabel === null
+          ? null
+          : { value: secondary, label: secondaryLabel };
+      const size = pickStatSize(main, sub);
+      const width = statWidth(value, label, size, sub ?? undefined);
+      if (size > (sub === null ? 96 : 80))
+        expect(BANNER_STAT_SPACE - width).toBeGreaterThanOrEqual(NAME_COLUMN_MIN);
+      else expect(BANNER_STAT_SPACE - width).toBeGreaterThan(0);
+    });
+  }
+
+  it('keeps the 128 px stat for the default points-only banner', () => {
+    expect(pickStatSize({ value: '1.305', label: 'PONTOS' }, null)).toBe(128);
+  });
+});
+
+describe('profile banner', () => {
+  it('paints the crosshair motif behind the rows', async () => {
+    // Satori paints positioned boxes after in-flow ones; the rows must be
+    // positioned too or the absolute motif covers the Stat's label and bar.
+    const t = THEMES.night;
+    const svg = await renderSvg(ProfileBanner(bannerModel(), t), BANNER_SIZE);
+    const motif = svg.indexOf('viewBox=%220 0 480 416%22');
+    const bar = svg.indexOf(`width="24" height="6" fill="${t.pago}"`);
+    expect(motif).toBeGreaterThan(-1);
+    expect(bar).toBeGreaterThan(motif);
+  });
+
+  for (const theme of ['night', 'day'] as ThemeId[]) {
+    it(`draws 960 × 416 RGBA with the notch cut and the ground inside (${theme})`, async () => {
+      const t: ColorTokens = THEMES[theme];
+      const onError = vi.fn();
+      setStyleErrorHandler(onError);
+      const drawn = await draw(ProfileBanner(bannerModel(), t), BANNER_SIZE);
+      expect([...drawn.png.subarray(0, 8)]).toEqual(SIGNATURE);
+      expect(drawn.png.readUInt32BE(16)).toBe(960);
+      expect(drawn.png.readUInt32BE(20)).toBe(416);
+      expect(drawn.png[25]).toBe(6);
+      expect(at(drawn, 958, 1)[3]).toBe(0);
+      expect(at(drawn, 700, 395)).toEqual([...hexRgb(t.ground), 255]);
+      expectCommonSvg(drawn.svg);
+      expect(onError).not.toHaveBeenCalled();
+    });
+  }
+
+  it('writes nothing to disk during a render', async () => {
+    const writeFileSync = vi.spyOn(fs, 'writeFileSync');
+    const mkdirSync = vi.spyOn(fs, 'mkdirSync');
+    const writeFile = vi.spyOn(fsp, 'writeFile');
+    const mkdir = vi.spyOn(fsp, 'mkdir');
+    await renderPng(ProfileBanner(bannerModel(), THEMES.night), BANNER_SIZE);
+    expect(writeFileSync).not.toHaveBeenCalled();
+    expect(mkdirSync).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(mkdir).not.toHaveBeenCalled();
+  });
+
+  it('matches its outline snapshot (night, ranked)', async () => {
+    const svg = await renderSvg(ProfileBanner(bannerModel(), THEMES.night), BANNER_SIZE);
+    expect(svgOutline(svg).join('\n')).toMatchSnapshot();
+  });
+});
+
+describe('ranking table', () => {
+  // Rows 0, 1, 3, 10 with and without the footer, both themes.
+  for (const theme of ['night', 'day'] as ThemeId[]) {
+    for (const rows of [0, 1, 3, 10]) {
+      for (const more of [0, 5]) {
+        it(`draws ${String(rows)} rows, footer ${String(more)}, ${theme}`, async () => {
+          const onError = vi.fn();
+          setStyleErrorHandler(onError);
+          const t: ColorTokens = THEMES[theme];
+          const model = rankingModel(rows, more);
+          const height = rankingHeight(rows, more);
+          const drawn = await draw(RankingTable(model, t), { width: 960, height });
+          expect([...drawn.png.subarray(0, 8)]).toEqual(SIGNATURE);
+          expect(drawn.png.readUInt32BE(16)).toBe(960);
+          expect(drawn.png.readUInt32BE(20)).toBe(height);
+          expect(drawn.png[25]).toBe(6);
+          // Headroom above the card is transparent.
+          for (const x of [100, 480, 900]) expect(at(drawn, x, 50)[3]).toBe(0);
+          expect(at(drawn, 958, 113)[3]).toBe(0);
+          // Card ground to the left of the panel.
+          expect(at(drawn, 10, 200)).toEqual([...hexRgb(t.ground), 255]);
+          // The 24 px bottom inset is ground, not panel surface.
+          const inset = at(drawn, 480, height - 12);
+          expect(inset).toEqual([...hexRgb(t.ground), 255]);
+          expect(inset).not.toEqual([...hexRgb(t.surface), 255]);
+          expectCommonSvg(drawn.svg);
+          expect(onError).not.toHaveBeenCalled();
+        });
+      }
+    }
+  }
+
+  it('is 1292 px tall for ten rows and a footer', () => {
+    expect(rankingHeight(10, 5)).toBe(1292);
+  });
+
+  it('writes nothing to disk during a render', async () => {
+    const writeFileSync = vi.spyOn(fs, 'writeFileSync');
+    const mkdirSync = vi.spyOn(fs, 'mkdirSync');
+    const writeFile = vi.spyOn(fsp, 'writeFile');
+    const mkdir = vi.spyOn(fsp, 'mkdir');
+    await renderPng(RankingTable(rankingModel(3, 0), THEMES.night), {
+      width: 960,
+      height: rankingHeight(3, 0),
+    });
+    expect(writeFileSync).not.toHaveBeenCalled();
+    expect(mkdirSync).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(mkdir).not.toHaveBeenCalled();
+  });
+
+  it('matches its outline snapshot (night, ten rows and footer)', async () => {
+    const svg = await renderSvg(RankingTable(rankingModel(10, 5), THEMES.night), {
+      width: 960,
+      height: rankingHeight(10, 5),
+    });
+    expect(svgOutline(svg).join('\n')).toMatchSnapshot();
   });
 });

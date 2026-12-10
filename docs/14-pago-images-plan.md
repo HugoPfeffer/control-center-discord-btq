@@ -1,6 +1,6 @@
 # Pago images plan
 
-Last updated 2026-12-10. Status: planned, not started. Owner: Hugo.
+Last updated 2026-12-10. Status: P2 to P5 implemented on branch `feat/pago-images` (one commit each); P6 production verification not started. Owner: Hugo.
 
 ## Summary
 

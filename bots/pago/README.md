@@ -4,33 +4,39 @@ A daily check-in counter for a Counter-Strike aim training routine. Members send
 
 ## Commands
 
-| Command | Who      | Reply                                                                                                                                                                                |
-| ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/pago` | Everyone | Public. The first of the day counts and confirms the member's new total. Any further `/pago` that day says it does not count. Both are followed by the server's ranking as an embed. |
+| Command    | Who      | Reply                                                                                                                                                                                |
+| ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/pago`    | Everyone | Public. The first of the day counts and confirms the member's new total. Any further `/pago` that day says it does not count. Both are followed by the server's ranking as an embed. |
+| `/stats`   | Everyone | Public unless `statsEphemeral` is on. The member's season card as an image: position, check-ins and points, the last seven days, current streak, achievements. Records nothing.      |
+| `/ranking` | Everyone | Public unless `rankingEphemeral` is on. The season's ranking as an image, at most 10 rows, with the caller's row picked out. Records nothing.                                        |
 
 Replies are in Brazilian Portuguese and mention members without notifying them.
 
-`/pago` is the only command. The bot is configured and managed in the Control Center and nowhere else.
+None of the commands take options. The bot is configured and managed in the Control Center and nowhere else.
 
 ## Configuration
 
 All fields are editable live on pago's page in the Control Center. Each has a global value and can be overridden per server.
 
-| Group    | Field                | Default                                                                                   | What                                                                                                                                    |
-| -------- | -------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Ranking  | `timezone`           | `America/Sao_Paulo`                                                                       | Timezone the `/pago` day is counted in.                                                                                                 |
-| Ranking  | `dayStartHour`       | `0`                                                                                       | Hour, 0 to 23, at which a new day starts. With `4`, a `/pago` at 01:30 counts for the previous day and the daily limit resets at 04:00. |
-| Ranking  | `pointsPerCheckin`   | `1`                                                                                       | Points one counted `/pago` is worth, 1 to 100. Applies to check-ins made after the change; earlier ones keep their points.              |
-| Ranking  | `rankingSize`        | `25`                                                                                      | How many members the embed lists, 1 to 25, before it says how many more there are.                                                      |
-| Season   | `season`             | `1`                                                                                       | Season the ranking counts. See "Resetting the ranking".                                                                                 |
-| Season   | `adjustments`        | empty                                                                                     | Points added to or taken from members. See "Correcting points".                                                                         |
-| Embed    | `embed`              | The defaults reproduce the 0.3.0 reply (see below).                                       | The embed under every reply, edited with the embed builder. Keys below.                                                                 |
-| Embed    | `emptyRankingText`   | `Ninguém pagou o treino ainda.`                                                           | Shown while nobody has points in the current season.                                                                                    |
-| Embed    | `showMedals`         | on                                                                                        | 🥇 🥈 🥉 for the first three positions instead of numbers.                                                                              |
-| Embed    | `pointLabelSingular` | `treino`                                                                                  | Word after a total of one, as in "1 treino".                                                                                            |
-| Embed    | `pointLabelPlural`   | `treinos`                                                                                 | Word after any other total, as in "12 treinos". Change both to `ponto` and `pontos` if a check-in is worth more than one.               |
-| Messages | `countedMessage`     | `✅ Treino pago, {user}! Você agora tem **{total}** no ranking.`                          | Message above the ranking when a `/pago` counts.                                                                                        |
-| Messages | `repeatMessage`      | ``⚠️ {user}, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.`` | Message above the ranking when the member already used `/pago` that day.                                                                |
+| Group    | Field                  | Default                                                                                   | What                                                                                                                                    |
+| -------- | ---------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Ranking  | `timezone`             | `America/Sao_Paulo`                                                                       | Timezone the `/pago` day is counted in.                                                                                                 |
+| Ranking  | `dayStartHour`         | `0`                                                                                       | Hour, 0 to 23, at which a new day starts. With `4`, a `/pago` at 01:30 counts for the previous day and the daily limit resets at 04:00. |
+| Ranking  | `pointsPerCheckin`     | `1`                                                                                       | Points one counted `/pago` is worth, 1 to 100. Applies to check-ins made after the change; earlier ones keep their points.              |
+| Ranking  | `rankingSize`          | `25`                                                                                      | How many members the embed lists, 1 to 25, before it says how many more there are.                                                      |
+| Season   | `season`               | `1`                                                                                       | Season the ranking counts. See "Resetting the ranking".                                                                                 |
+| Season   | `adjustments`          | empty                                                                                     | Points added to or taken from members. See "Correcting points".                                                                         |
+| Embed    | `embed`                | The defaults reproduce the 0.3.0 reply (see below).                                       | The embed under every reply, edited with the embed builder. Keys below.                                                                 |
+| Embed    | `emptyRankingText`     | `Ninguém pagou o treino ainda.`                                                           | Shown while nobody has points in the current season.                                                                                    |
+| Embed    | `showMedals`           | on                                                                                        | 🥇 🥈 🥉 for the first three positions instead of numbers.                                                                              |
+| Embed    | `pointLabelSingular`   | `treino`                                                                                  | Word after a total of one, as in "1 treino".                                                                                            |
+| Embed    | `pointLabelPlural`     | `treinos`                                                                                 | Word after any other total, as in "12 treinos". Change both to `ponto` and `pontos` if a check-in is worth more than one.               |
+| Messages | `countedMessage`       | `✅ Treino pago, {user}! Você agora tem **{total}** no ranking.`                          | Message above the ranking when a `/pago` counts.                                                                                        |
+| Messages | `repeatMessage`        | ``⚠️ {user}, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.`` | Message above the ranking when the member already used `/pago` that day.                                                                |
+| Images   | `imageTheme`           | `night`                                                                                   | Colours of the `/stats` and `/ranking` images: `night` suits Discord's dark theme, `day` its light theme.                               |
+| Images   | `imageCooldownSeconds` | `10`                                                                                      | Seconds, 0 to 300, a member waits between two `/stats` or two `/ranking`. 0 turns the wait off.                                         |
+| Images   | `statsEphemeral`       | off                                                                                       | Show `/stats` only to the member who sent it.                                                                                           |
+| Images   | `rankingEphemeral`     | off                                                                                       | Show `/ranking` only to the member who sent it.                                                                                         |
 
 `embed` holds the embed under every reply: `color`, `title`, `url`, `description`, `author` (`name`, `url`, `iconUrl`), `thumbnailUrl`, `imageUrl`, `fields` (up to 5 of `name`, `value`, `inline`), `footer` (`text`, `iconUrl`) and `timestamp`. `{ranking}` in `description` becomes the ranking and must appear once; `{season}` works in every text. Empty keys are left out of the embed. Every key of `embed`, `author` and `footer` is required, so a guild override carries them all. A link that `new URL()` rejects, or one that is not http or https, is left out and the rest of the embed is sent. The four images (`author.iconUrl`, `thumbnailUrl`, `imageUrl`, `footer.iconUrl`) can be pasted as a URL or uploaded from your computer with the embed builder's upload button. An upload is stored by the Control Center and the field gets its public URL, so pago sees an ordinary link (D-48). An uploaded image is deleted once no configuration uses it, so a revision restored after its image was replaced shows the embed without it; upload the file again. Discord limits are kept by the manifest's maximum lengths; the test suite builds the longest embed they allow, 5774 characters of Discord's 6000.
 
@@ -39,6 +45,14 @@ The values of `embedTitle`, `embedColor` and `embedFooter` from 0.3.0 stop apply
 In the two messages, `{user}` mentions the member, `{total}` is their total with its label ("12 treinos") and `{season}` is the season number.
 
 Changing `timezone` or `dayStartHour` moves the day boundary from then on. Check-ins already recorded keep their day, so around the change a member can gain or lose one check-in.
+
+### Images
+
+`/stats` and `/ranking` answer with a PNG drawn on the spot from the database and the server's configuration, in the Pago Profile design: the image is always current, and a posted image is never edited afterwards. Each reply carries one line of text and a description (alt text) in Portuguese, so nothing is only in the picture. The point words come from `pointLabelSingular` and `pointLabelPlural`, in capitals, and `emptyRankingText` is drawn without emoji or its final full stop. Medals are always drawn on images, whatever `showMedals` says. The ranking image shows at most 10 members and counts the rest in its footer; a caller below them sees their position in the text line.
+
+Names are each member's server display name, fetched from Discord when the image is drawn and never stored. Characters the image fonts cannot draw (emoji, most non-Latin scripts) are left out; a name with nothing left falls back to the username, then to `MEMBRO`. A member who left the server stays listed under their user name, or `EX-MEMBRO`, with Discord's default avatar.
+
+If an image cannot be drawn or sent (for example when the bot may not attach files in that channel), the reply is the same ranking embed `/pago` shows, with a line saying so.
 
 ### Resetting the ranking
 

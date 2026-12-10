@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated 2026-12-09. Decisions referenced as `D-nn` are in [09-decision-log.md](09-decision-log.md).
+Last updated 2026-12-10. Decisions referenced as `D-nn` are in [09-decision-log.md](09-decision-log.md).
 
 ## Runtime topology
 
@@ -51,6 +51,7 @@ Responsibilities:
 - **Supervision.** Start, stop, restart. Listens to Docker events to detect crashes and restart loops. Docker's own restart policy performs the restart; the control plane observes and alerts (D-12).
 - **Health.** Polls every bot's health endpoint on an interval and records the result.
 - **Configuration.** Stores global and per-guild values, validates them against the bot's schema, versions every change, pushes the effective config to the bot and records whether the bot acknowledged it (D-08, D-09).
+- **Uploaded images.** Stores images uploaded for embed image fields, serves them publicly at `/media/<sha256>.<ext>` for Discord to fetch, and deletes each one once no current configuration references it (D-48).
 - **Logs.** Streams container logs through the Docker API to the dashboard. No log storage of its own (D-14).
 - **Alerts.** Posts to a Discord webhook on crash, restart loop, health failure and config push failure (D-15).
 - **Auth and API.** Discord OAuth2 login with a user ID allowlist, session cookies, and the JSON API the dashboard consumes (D-11).
@@ -88,7 +89,7 @@ One instance, one database, one schema per bot plus a `platform` schema. See [04
 
 ### Caddy
 
-Terminates TLS, serves the dashboard static files, and proxies `/api`, `/auth` and `/healthz` to the control plane. `/internal/*` and `/v1/*` return 404, so the bot-facing and loopback-only endpoints are never public. Nothing else is exposed to the internet. Bot protocol ports and Postgres are only on the internal compose network.
+Terminates TLS, serves the dashboard static files, and proxies `/api`, `/auth`, `/healthz` and `/media` to the control plane. `/media/*` serves uploaded embed images without a session, because Discord fetches them by URL (D-48). `/internal/*` and `/v1/*` return 404, so the bot-facing and loopback-only endpoints are never public. Nothing else is exposed to the internet. Bot protocol ports and Postgres are only on the internal compose network.
 
 ## Process and isolation model
 

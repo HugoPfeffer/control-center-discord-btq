@@ -1,6 +1,6 @@
 # Data model
 
-Last updated 2026-12-09.
+Last updated 2026-12-10.
 
 ## Layout
 
@@ -75,7 +75,7 @@ create table platform.config_delivery (
 create table platform.events (
   id              bigserial primary key,
   bot_id          text,                             -- null for platform-level events
-  kind            text not null,                    -- container.start | container.die | crash_loop | bot.started_externally | config.saved | config.restored | config.resent | config.applied | config.failed | health.degraded | login | ...
+  kind            text not null,                    -- container.start | container.die | crash_loop | bot.started_externally | config.saved | config.restored | config.resent | config.applied | config.failed | health.degraded | login | media.uploaded | ...
   payload         jsonb,
   occurred_at     timestamptz not null default now()
 );
@@ -88,6 +88,17 @@ create table platform.sessions (
   created_at      timestamptz not null default now(),
   expires_at      timestamptz not null
 );
+
+create table platform.media (                       -- uploaded embed images, migration 0002_media.sql (D-48)
+  id              text primary key,                 -- SHA-256 of the bytes, lowercase hex; one row per distinct file
+  content_type    text not null,                    -- image/png | image/jpeg | image/gif | image/webp, read from the bytes
+  bytes           bytea not null,
+  size            integer not null,                 -- bytes, at most 5,242,880
+  created_at      timestamptz not null default now(), -- set again when the same bytes are uploaded again
+  used            boolean not null default false    -- set by the sweep once a current configuration references the image
+);
+-- retention: after every configuration write and hourly, images that no current document references are
+-- deleted once they were used or are more than 24 hours old (D-48)
 ```
 
 Guild metadata is not stored. The dashboard asks the bot for its current guilds through the protocol every time it needs them. Stale guild lists in a database are a classic source of confusion and the bot already has the truth in memory.
@@ -106,4 +117,4 @@ Owned by the control plane, same SQL file convention, applied at control plane s
 
 ## Backups
 
-None in stage 1, by decision. The volume is a named Docker volume on the VM disk. A nightly `pg_dump` to a GCS bucket is the planned stage 2 item and will be one cron entry in compose. Until then, the VM disk is the only copy and the operator knows it.
+None in stage 1, by decision. The volume is a named Docker volume on the VM disk. A nightly `pg_dump` to a GCS bucket is the planned stage 2 item and will be one cron entry in compose. Until then, the VM disk is the only copy and the operator knows it. Uploaded embed images are rows in `platform.media` (D-48), so they count toward the database size and will be in the dump.

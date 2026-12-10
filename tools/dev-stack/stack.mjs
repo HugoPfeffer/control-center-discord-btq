@@ -39,7 +39,7 @@ const DASHBOARD_DIST = join(repo, 'platform/dashboard/dist');
 const LINE_CAP = 5000;
 const KILL_AFTER_MS = 5000;
 const UNPROVISIONED_ID = 'stranger';
-const API_PREFIXES = ['/api/', '/auth/', '/v1/', '/internal/', '/dev/'];
+const API_PREFIXES = ['/api/', '/auth/', '/v1/', '/internal/', '/dev/', '/media/'];
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -340,11 +340,15 @@ const supervisor = new cp.Supervisor({
   botProtocolPort: 8080,
   botBaseUrl: (container) => `http://${HOST}:${String(portFor(container.botId))}`,
 });
+const media = new cp.MediaSweeper(store, logger);
 const config = new cp.ConfigService({
   store,
   clientFor: (bot) => supervisor.clientFor(bot),
   alerter,
   logger,
+  afterWrite: async () => {
+    await media.sweep();
+  },
 });
 const sessions = new cp.Sessions(store);
 const poller = new cp.HealthPoller({ store, supervisor, alerter, logger, intervalMs: 3000 });

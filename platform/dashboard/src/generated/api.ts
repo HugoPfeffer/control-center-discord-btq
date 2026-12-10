@@ -130,6 +130,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/media/{file}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * An uploaded image, public and without a session (D-48)
+     * @description Discord fetches embed images from here, so the route needs no cookie. `file` is the SHA-256 of the bytes in lowercase hex and the extension of the stored type. The bytes never change for a name, so the response is cacheable for a year; once the image is deleted the name answers 404.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          file: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The image, with its stored Content-Type. */
+        200: {
+          headers: {
+            'Cache-Control'?: 'public, max-age=31536000, immutable';
+            'X-Content-Type-Options'?: 'nosniff';
+            'Content-Security-Policy'?: "default-src 'none'; sandbox";
+            [name: string]: unknown;
+          };
+          content: {
+            'image/png': string;
+            'image/jpeg': string;
+            'image/gif': string;
+            'image/webp': string;
+          };
+        };
+        404: components['responses']['Error'];
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/me': {
     parameters: {
       query?: never;
@@ -813,6 +861,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/media': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Upload an image for an embed image field (D-48)
+     * @description The request body is the raw file, not multipart. The type is read from the file's own bytes (PNG, JPEG, GIF or WebP); the Content-Type header only has to be one the server accepts: image/png, image/jpeg, image/gif, image/webp or application/octet-stream. The image is stored once per SHA-256 and served publicly at `url`. An upload that no saved configuration references within 24 hours is deleted, and an image is deleted as soon as a configuration write leaves it referenced by no bot's current configuration.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/octet-stream': string;
+          'image/png': string;
+          'image/jpeg': string;
+          'image/gif': string;
+          'image/webp': string;
+        };
+      };
+      responses: {
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['MediaUpload'];
+          };
+        };
+        413: components['responses']['Error'];
+        415: components['responses']['Error'];
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/health/summary': {
     parameters: {
       query?: never;
@@ -989,6 +1085,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    MediaUpload: {
+      /** @description SHA-256 of the bytes. */
+      id: string;
+      /** @description The absolute public URL, PUBLIC_URL + /media/{id}.{ext}. Put it in the image field. */
+      url: string;
+      /** @enum {string} */
+      contentType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
+      /** @description Bytes. */
+      size: number;
+    };
     Version: {
       /** @description The new per-bot configuration version. */
       version: number;

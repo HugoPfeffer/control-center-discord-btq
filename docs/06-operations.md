@@ -1,6 +1,6 @@
 # Operations
 
-Last updated 2026-12-09. Open items are tracked in [10-open-decisions.md](10-open-decisions.md).
+Last updated 2026-12-10. Open items are tracked in [10-open-decisions.md](10-open-decisions.md).
 
 ## The VM
 
@@ -18,13 +18,13 @@ Last updated 2026-12-09. Open items are tracked in [10-open-decisions.md](10-ope
 
 `deploy/compose.yaml` declares:
 
-| Service         | Image                               | Ports             | Notes                                                                                                                                                                                                                     |
-| --------------- | ----------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `caddy`         | `caddy:2.11.9`                      | 80, 443 published | Auto TLS (IP certificate for the reserved address). Serves `dashboard` static files from a volume built by the dashboard image. Proxies `/api`, `/auth`, `/healthz` to `control-plane`; `/internal` and `/v1` return 404. |
-| `control-plane` | built from `platform/control-plane` | 127.0.0.1:8080    | Mounts `/var/run/docker.sock` read-write and `./env`, the latter used only by the `provision` command.                                                                                                                    |
-| `dashboard`     | built from `platform/dashboard`     | none              | Build-only container that copies `dist/` into the volume Caddy serves.                                                                                                                                                    |
-| `postgres`      | `postgres:16.16`                    | none published    | Named volume `pgdata`. Init script creates `platform_cp`.                                                                                                                                                                 |
-| `<bot-id>` × N  | built from `bots/<id>`              | none published    | Label `platform.bot.id=<id>`, `env_file: ./env/<id>.env`, `restart: unless-stopped`, `mem_limit: 256m`. Added by the generator.                                                                                           |
+| Service         | Image                               | Ports             | Notes                                                                                                                                                                                                                                                    |
+| --------------- | ----------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `caddy`         | `caddy:2.11.9`                      | 80, 443 published | Auto TLS (IP certificate for the reserved address). Serves `dashboard` static files from a volume built by the dashboard image. Proxies `/api`, `/auth`, `/healthz` and the public `/media` (D-48) to `control-plane`; `/internal` and `/v1` return 404. |
+| `control-plane` | built from `platform/control-plane` | 127.0.0.1:8080    | Mounts `/var/run/docker.sock` read-write and `./env`, the latter used only by the `provision` command.                                                                                                                                                   |
+| `dashboard`     | built from `platform/dashboard`     | none              | Build-only container that copies `dist/` into the volume Caddy serves.                                                                                                                                                                                   |
+| `postgres`      | `postgres:16.16`                    | none published    | Named volume `pgdata`. Init script creates `platform_cp`.                                                                                                                                                                                                |
+| `<bot-id>` × N  | built from `bots/<id>`              | none published    | Label `platform.bot.id=<id>`, `env_file: ./env/<id>.env`, `restart: unless-stopped`, `mem_limit: 256m`. Added by the generator.                                                                                                                          |
 
 All networked services use the `platform` bridge. Caddy publishes the public ports. The control plane also publishes its smoke endpoints on VM loopback.
 
@@ -49,6 +49,12 @@ Secret scanning: TruffleHog as a pre-commit hook and in CI, carried over from th
 Docker's `json-file` logging driver with `max-size: 20m` and `max-file: 5` per container, set for the whole daemon in the startup script's `daemon.json`. Every container keeps roughly its last 100 MB on the VM disk and nothing grows unbounded. The control plane reads logs through the Docker API, never from the files directly, so the driver can change later.
 
 Viewing logs: the dashboard, or `docker compose logs -f <id>` over SSH. Nothing ships off the VM.
+
+## Uploaded images
+
+Images uploaded in the embed widget are stored by the control plane in `platform.media` and served publicly at `PUBLIC_URL/media/<sha256>.<ext>`, because Discord fetches embed images by URL and sends no cookie (D-48). They live only as long as a bot's current configuration references them: after every configuration write, and on the hourly retention tick, the control plane deletes every unreferenced image that was used before or was uploaded more than 24 hours ago. They are rows in Postgres, up to 5 MiB each, so they count toward the size of `pgdata` and share its lack of backups (OD-10).
+
+The configuration stores the absolute URL. After a change of `PUBLIC_URL` the images are kept, because the reference check matches the `/media/<sha256>.<ext>` path whatever the host, but the stored URLs still point at the old origin, and Discord fetches them from there. Upload them again, or change the host in each field, after moving the address.
 
 ## Alerts
 
@@ -91,6 +97,7 @@ Local development uses `deploy/compose.dev.yaml` as an override that replaces im
 | Caddy cannot get a certificate | Check the assigned external IPv4, ingress on 80/443 and Caddy’s ACME logs. Caddy retries issuance automatically.                                                                                                                                                                                                                                                                                                                                         |
 | Deploy failed and rolled back  | The alert carries the smoke output. The previous tag is live. Fix forward on `main`; nothing on the VM needs touching.                                                                                                                                                                                                                                                                                                                                   |
 | Disk full                      | `docker image prune -af` removes images from previous deploys. Every SHA-tagged image stays on GitHub Container Registry, so any of them can be pulled again. Check `pgdata` size.                                                                                                                                                                                                                                                                       |
+| Embed image missing in Discord | Either the image was deleted (D-48), because a restored revision points at an image that a later save replaced, or the URL still names an old `PUBLIC_URL`. Upload the file again on the configuration page. With `PUBLIC_URL` on `localhost`, as in development, Discord cannot fetch any upload; the dashboard preview still shows it.                                                                                                                 |
 | Postgres down                  | Bots go `degraded` with `database: fail` and keep answering interactions that do not need it. `docker compose restart postgres`.                                                                                                                                                                                                                                                                                                                         |
 | Lost a bot token               | Regenerate it in the Discord portal and update the GitHub secret (`PLATFORM_BOT_DISCORD_TOKEN`, `HELLO_DISCORD_TOKEN` or `PAGO_DISCORD_TOKEN`). Then re-run the latest deploy job; a retry at the same SHA applies rotated settings. Only a bot that is not GitHub-managed is edited in `env/<id>.env`.                                                                                                                                                  |
 | Need a bot gone                | Remove its compose block and folder in a pull request; the next deploy runs `--remove-orphans`. Then drop its schema and role by hand. The platform never drops data on its own.                                                                                                                                                                                                                                                                         |

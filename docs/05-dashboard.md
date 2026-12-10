@@ -1,10 +1,10 @@
 # Dashboard
 
-Last updated 2026-12-09.
+Last updated 2026-12-10.
 
 ## Access
 
-In production the dashboard is served at `https://<reserved-external-ip>/` through Caddy. Register the exact redirect URI `https://<reserved-external-ip>/auth/callback` with Discord. Every API route requires a session. The static SPA is public and shows a login gate until `/api/v1/me` succeeds.
+In production the dashboard is served at `https://<reserved-external-ip>/` through Caddy. Register the exact redirect URI `https://<reserved-external-ip>/auth/callback` with Discord. Every API route requires a session. The static SPA is public and shows a login gate until `/api/v1/me` succeeds. Uploaded embed images under `/media` are public too, because Discord fetches them without a cookie (D-48).
 
 **Login:** Discord OAuth2 authorization code flow with the `identify` scope only. The control plane exchanges the code, reads the user ID, and compares it to `PLATFORM_ADMIN_DISCORD_IDS`, a comma-separated allowlist in the control plane env file. Anyone not on the list gets a 403 page and an event row. Sessions are opaque random IDs in an `HttpOnly; SameSite=Lax` cookie (`Secure` when the public URL is https), stored in `platform.sessions`, 7-day expiry. Each login issues a new session ID. The allowlist is checked at login and again on every API request, so removing an ID and restarting the control plane ends that user's sessions.
 
@@ -27,6 +27,8 @@ There is no page for adding a bot. Bots are added through the repository and com
 ## Form rendering
 
 The form is generated from JSON Schema with the `x-ui` hints described in [03-config-model.md](03-config-model.md). The renderer is the dashboard's own (`platform/dashboard/src/schema-form/`, decision D-38): it supports exactly the subset the config-schema rules allow, including arrays of objects and nullable fields, and throws on anything else. The dashboard must never contain bot-specific code. The contract test for the dashboard is a snapshot test that renders every bot's schema in the repository and fails if any field falls back to a raw JSON editor.
+
+The embed widget's four image fields (author icon, thumbnail, image, footer icon) take a pasted URL or an uploaded file. An upload goes to `POST /api/v1/media`, and the field gets the public `/media` URL it returns, so the stored value is still a URL (D-48).
 
 Discord-aware widgets (`channel`, `role`) are text inputs for the id in stage 1. Real pickers need channel and role lists from the bot, which the protocol does not carry yet; see OD-14.
 
@@ -63,6 +65,9 @@ GET    /api/v1/platform/status
 POST   /api/v1/platform/alerts/test
 GET    /api/v1/platform/events
 GET    /api/v1/health/summary?hours=&bucketMinutes=  -> { from, bucketMinutes, bots: [{ id, buckets }] } (D-44)
+
+POST   /api/v1/media                -> 201 { id, url, contentType, size }, raw image body, PNG, JPEG, GIF or WebP up to 5 MiB; 413 above, 415 otherwise (D-48)
+GET    /media/:sha256.:ext          -> the image, public, no session; 404 once deleted (D-48)
 ```
 
 For `curl` without a browser, `docker compose run --rm control-plane session create --user <discordId>` prints a session cookie for an allowlisted user; the operator already has database access over SSH, so this adds no new trust.

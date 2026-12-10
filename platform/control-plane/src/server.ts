@@ -8,6 +8,7 @@ import { SocketDockerClient } from './docker/client.js';
 import type { ControlPlaneEnv } from './env.js';
 import { buildApp } from './http/app.js';
 import type { Logger } from './logger.js';
+import { MediaSweeper } from './media/sweeper.js';
 import { HealthPoller } from './supervisor/health-poller.js';
 import { Retention } from './supervisor/retention.js';
 import { Supervisor } from './supervisor/supervisor.js';
@@ -31,18 +32,22 @@ export async function serve(env: ControlPlaneEnv, logger: Logger): Promise<void>
     logger,
     botProtocolPort: BOT_PROTOCOL_PORT,
   });
+  const media = new MediaSweeper(store, logger);
   const config = new ConfigService({
     store,
     clientFor: (bot) => supervisor.clientFor(bot),
     alerter,
     logger,
+    afterWrite: async () => {
+      await media.sweep();
+    },
   });
   const sessions = new Sessions(store);
   const oauth = env.discordOAuth
     ? new DiscordOAuth({ ...env.discordOAuth, secret: env.sessionSecret })
     : null;
   const poller = new HealthPoller({ store, supervisor, alerter, logger });
-  const retention = new Retention(store, logger);
+  const retention = new Retention(store, logger, media);
 
   const app = buildApp({
     env,

@@ -1,12 +1,18 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type * as React from 'react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { SchemaForm } from '../SchemaForm';
-import { URL_WARNING } from './EmbedControls';
+import {
+  IMAGE_ACCEPT,
+  IMAGE_TOO_LARGE,
+  IMAGE_UPLOAD_FAILED,
+  IMAGE_WRONG_TYPE,
+  URL_WARNING,
+} from './EmbedControls';
 import type { ConfigSchema, FieldError, PropertySchema, SchemaFormProps } from '../types';
 
 type Doc = Record<string, unknown>;
@@ -911,5 +917,283 @@ describe('EmbedPreview conditional samples (D-45)', () => {
     });
     // "OFF Pts {flag}" is 14 characters once filled.
     expect(region()).toHaveTextContent('14 / 6000 characters');
+  });
+});
+
+describe('EmbedField image upload (D-48)', () => {
+  const STORED_URL = `http://localhost:8080/media/${'b'.repeat(64)}.png`;
+
+  /** Stubs fetch with one response, or with a promise the test resolves itself. */
+  function stubUpload(
+    response: Response | Promise<Response>,
+  ): ReturnType<typeof vi.fn<(input: string, init?: RequestInit) => Promise<Response>>> {
+    const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>(() =>
+      Promise.resolve(response),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  function created(): Response {
+    return new Response(
+      JSON.stringify({ id: 'b'.repeat(64), url: STORED_URL, contentType: 'image/png', size: 4 }),
+      { status: 201, headers: { 'content-type': 'application/json' } },
+    );
+  }
+
+  function png(size = 4): File {
+    return new File([new Uint8Array(size)], 'logo.png', { type: 'image/png' });
+  }
+
+  function choose(label: string, file: File): void {
+    fireEvent.change(screen.getByLabelText(`Image file for ${label}`), {
+      target: { files: [file] },
+    });
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('offers upload on the four image fields only, not on the two links', () => {
+    setup();
+    for (const label of ['Author icon URL', 'Thumbnail URL', 'Image URL', 'Footer icon URL']) {
+      const button = screen.getByRole('button', { name: `Upload image for ${label}` });
+      expect(button).toHaveTextContent(`Upload image for ${label}`);
+      expect(button).toBeEnabled();
+      const picker = screen.getByLabelText(`Image file for ${label}`);
+      expect(picker).toHaveAttribute('type', 'file');
+      expect(picker).toHaveAttribute('accept', IMAGE_ACCEPT);
+    }
+    expect(IMAGE_ACCEPT).toBe('image/png,image/jpeg,image/gif,image/webp');
+    expect(screen.queryByRole('button', { name: 'Upload image for Title link' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Upload image for Author link' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Upload image/ })).toHaveLength(4);
+  });
+
+  it('opens the file picker from the button', () => {
+    setup();
+    const picker = screen.getByLabelText('Image file for Thumbnail URL');
+    const click = vi.spyOn(picker, 'click');
+    fireEvent.click(screen.getByRole('button', { name: 'Upload image for Thumbnail URL' }));
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('uploads the file and writes the returned URL as an ordinary edit', async () => {
+    const fetchMock = stubUpload(created());
+    const { onDoc } = setup();
+    const file = png();
+    choose('Thumbnail URL', file);
+
+    await screen.findByDisplayValue(STORED_URL);
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/media', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'image/png' },
+      body: file,
+    });
+    expect(onDoc).toHaveBeenCalledTimes(1);
+    expect(lastEmbed(onDoc)).toMatchObject({ thumbnailUrl: STORED_URL, title: 'Ranking' });
+    expect(screen.getByLabelText('Thumbnail URL')).toHaveValue(STORED_URL);
+    expect(within(region()).getByRole('img', { name: 'Thumbnail' })).toHaveAttribute(
+      'src',
+      STORED_URL,
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('writes into the nested author and footer icons', async () => {
+    stubUpload(created());
+    const { onDoc } = setup();
+    choose('Footer icon URL', png());
+    await screen.findByDisplayValue(STORED_URL);
+    expect(lastEmbed(onDoc)).toMatchObject({
+      footer: { text: 'Footer text', iconUrl: STORED_URL },
+    });
+
+    stubUpload(created());
+    choose('Author icon URL', png());
+    await vi.waitFor(() => {
+      expect(screen.getByLabelText('Author icon URL')).toHaveValue(STORED_URL);
+    });
+    expect(lastEmbed(onDoc)).toMatchObject({
+      author: { iconUrl: STORED_URL },
+      footer: { iconUrl: STORED_URL },
+    });
+  });
+
+  it('disables the button and says Uploading… until the server answers', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    stubUpload(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    setup();
+    choose('Image URL', png());
+
+    const button = screen.getByRole('button', { name: 'Upload image for Image URL' });
+    expect(button).toBeDisabled();
+    expect(screen.getByText('Uploading…')).toHaveAttribute('role', 'status');
+
+    await act(async () => {
+      answer(created());
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    expect(screen.queryByText('Uploading…')).toBeNull();
+    expect(screen.getByLabelText('Image URL')).toHaveValue(STORED_URL);
+  });
+
+  it('keeps edits made while the upload runs', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    stubUpload(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { onDoc } = setup();
+    choose('Image URL', png());
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Typed meanwhile' } });
+
+    await act(async () => {
+      answer(created());
+      await Promise.resolve();
+    });
+    await screen.findByDisplayValue(STORED_URL);
+    expect(lastEmbed(onDoc)).toMatchObject({ title: 'Typed meanwhile', imageUrl: STORED_URL });
+  });
+
+  it('refuses a file over 5 MiB without sending it', () => {
+    const fetchMock = stubUpload(created());
+    const { onDoc } = setup();
+    choose('Image URL', png(5_242_881));
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(IMAGE_TOO_LARGE);
+    expect(alert).toHaveClass('field-error');
+    expect(
+      screen.getByRole('button', { name: 'Upload image for Image URL' }),
+    ).toHaveAccessibleDescription(IMAGE_TOO_LARGE);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onDoc).not.toHaveBeenCalled();
+  });
+
+  it('accepts a file of exactly 5 MiB', async () => {
+    const fetchMock = stubUpload(created());
+    setup();
+    choose('Image URL', png(5_242_880));
+    await screen.findByDisplayValue(STORED_URL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a file that is not PNG, JPEG, GIF or WebP without sending it', () => {
+    const fetchMock = stubUpload(created());
+    const { onDoc } = setup();
+    choose('Thumbnail URL', new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(IMAGE_WRONG_TYPE);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onDoc).not.toHaveBeenCalled();
+  });
+
+  it('shows the server message when the upload is refused, and leaves the field alone', async () => {
+    stubUpload(
+      new Response(JSON.stringify({ error: 'not a PNG, JPEG, GIF or WebP image' }), {
+        status: 415,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const { onDoc } = setup();
+    choose('Thumbnail URL', png());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'not a PNG, JPEG, GIF or WebP image',
+    );
+    expect(onDoc).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Thumbnail URL')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Upload image for Thumbnail URL' })).toBeEnabled();
+  });
+
+  it('clears the error on the next choice and lets the same file be chosen again', async () => {
+    stubUpload(created());
+    setup();
+    const picker = screen.getByLabelText<HTMLInputElement>('Image file for Image URL');
+    // jsdom's value getter ignores files set by fireEvent, so watch the setter instead.
+    const reset = vi.spyOn(picker, 'value', 'set');
+    choose('Image URL', png(5_242_881));
+    expect(screen.getByRole('alert')).toHaveTextContent(IMAGE_TOO_LARGE);
+    expect(reset).toHaveBeenCalledWith('');
+
+    choose('Image URL', png());
+    expect(screen.queryByRole('alert')).toBeNull();
+    await screen.findByDisplayValue(STORED_URL);
+  });
+
+  it('shows the generic error for a failure the server did not explain', async () => {
+    stubUpload(new Response('', { status: 502 }));
+    const { onDoc } = setup();
+    choose('Image URL', png());
+    expect(await screen.findByRole('alert')).toHaveTextContent(IMAGE_UPLOAD_FAILED);
+    expect(onDoc).not.toHaveBeenCalled();
+  });
+
+  it('drops the uploaded URL when the control was disabled meanwhile', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const fetchMock = stubUpload(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const onDoc = vi.fn<(doc: Doc) => void>();
+    const props = {
+      schema: SCHEMA,
+      mode: 'global' as const,
+      initial: { embed: BASE_EMBED },
+      onDoc,
+    };
+    const { rerender } = render(<Harness {...props} />);
+    choose('Image URL', png());
+    rerender(<Harness {...props} disabled />);
+
+    await act(async () => {
+      answer(created());
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(screen.queryByText('Uploading…')).toBeNull();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onDoc).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Image URL')).toHaveValue('');
+  });
+
+  it('drops the uploaded URL when the control unmounted meanwhile', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const fetchMock = stubUpload(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { onDoc } = setup();
+    choose('Image URL', png());
+    cleanup();
+
+    await act(async () => {
+      answer(created());
+      await Promise.resolve();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onDoc).not.toHaveBeenCalled();
+  });
+
+  it('disables upload with the rest of the embed in guild mode when not overridden', () => {
+    setup({ mode: 'guild', initial: {}, inherited: { embed: BASE_EMBED } });
+    for (const label of ['Author icon URL', 'Thumbnail URL', 'Image URL', 'Footer icon URL']) {
+      expect(screen.getByRole('button', { name: `Upload image for ${label}` })).toBeDisabled();
+      expect(screen.getByLabelText(`Image file for ${label}`)).toBeDisabled();
+    }
   });
 });

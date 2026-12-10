@@ -1,8 +1,8 @@
 /**
  * The HTTP surface: the bot-facing contract endpoint, the loopback smoke
- * endpoints, Discord login, and the dashboard API under /api/v1
- * (openapi/dashboard.openapi.yaml). Every mutating API call writes an event
- * row with the acting user.
+ * endpoints, Discord login, the public uploaded images under /media (D-48), and
+ * the dashboard API under /api/v1 (openapi/dashboard.openapi.yaml). Every
+ * mutating API call writes an event row with the acting user.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import cookie from '@fastify/cookie';
@@ -15,6 +15,13 @@ import type { DockerClient } from '../docker/client.js';
 import type { HealthStatus, SessionRow, Store } from '../db/types.js';
 import type { ControlPlaneEnv } from '../env.js';
 import type { Logger } from '../logger.js';
+import {
+  MEDIA_FILE,
+  MEDIA_MAX_BYTES,
+  MEDIA_UPLOAD_CONTENT_TYPES,
+  mediaExtension,
+  sniffMedia,
+} from '../media/media.js';
 import { SupervisorError, type Supervisor } from '../supervisor/supervisor.js';
 import { botView } from './views.js';
 
@@ -42,6 +49,14 @@ declare module 'fastify' {
 const STATE_COOKIE = 'platform_oauth';
 const BOT_ID = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const BUCKET_MINUTES = [5, 15, 30, 60] as const;
+const MEDIA_TOO_LARGE = `the image is larger than 5 MiB (${String(MEDIA_MAX_BYTES)} bytes)`;
+const MEDIA_UNSUPPORTED = 'the body must be a PNG, JPEG, GIF or WebP image';
+/** Headers on every served image (D-48). The bytes never change for a name. */
+const MEDIA_HEADERS = {
+  'cache-control': 'public, max-age=31536000, immutable',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; sandbox",
+} as const;
 
 /** Parses an integer query parameter. Absent means the default; anything else must be in range. */
 function intQuery(raw: string | undefined, fallback: number, min: number, max: number): number {
@@ -120,6 +135,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       uptimeSeconds: Math.floor((Date.now() - startedAt.getTime()) / 1000),
       bots,
     };
+  });
+
+  // Public: Discord fetches embed images without a cookie (D-48).
+  app.get<{ Params: { file: string } }>('/media/:file', async (request, reply) => {
+    const match = MEDIA_FILE.exec(request.params.file);
+    const row = match?.[1] ? await store.getMedia(match[1]) : null;
+    if (!row || mediaExtension(row.contentType) !== match?.[2])
+      return reply.code(404).send({ error: 'not found' });
+    return reply.headers(MEDIA_HEADERS).type(row.contentType).send(row.bytes);
   });
 
   // ---- Bot-facing contract endpoint -----------------------------------------
@@ -470,6 +494,52 @@ export function buildApp(deps: AppDeps): FastifyInstance {
               buckets: rt.row ? (byBot.get(rt.id) ?? empty()) : empty(),
             })),
           };
+        },
+      );
+
+      // The raw image is the body (D-48). Only this route reads one, so the parsers are scoped
+      // to it: the accepted types become a Buffer and every other type answers 415.
+      api.register(
+        // eslint-disable-next-line @typescript-eslint/require-await -- fastify plugins are async by convention
+        async (upload) => {
+          upload.removeAllContentTypeParsers();
+          upload.addContentTypeParser(
+            [...MEDIA_UPLOAD_CONTENT_TYPES],
+            { parseAs: 'buffer', bodyLimit: MEDIA_MAX_BYTES },
+            (_request, body, done) => {
+              done(null, body);
+            },
+          );
+          // Fastify rejects a body over the limit or of another type before the handler runs.
+          // Answer those in the words of this route; anything else goes to the app's handler.
+          upload.setErrorHandler(async (error: Error & { code?: string }, _request, reply) => {
+            if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE')
+              return reply.code(413).send({ error: MEDIA_TOO_LARGE });
+            if (error.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE')
+              return reply.code(415).send({ error: MEDIA_UNSUPPORTED });
+            throw error;
+          });
+          upload.post('/media', async (request, reply) => {
+            const body = request.body;
+            const contentType = Buffer.isBuffer(body) ? sniffMedia(body) : null;
+            const ext = contentType ? mediaExtension(contentType) : null;
+            if (!Buffer.isBuffer(body) || !contentType || !ext)
+              return reply.code(415).send({ error: MEDIA_UNSUPPORTED });
+            const id = createHash('sha256').update(body).digest('hex');
+            await store.insertMedia({ id, contentType, bytes: body }, now());
+            await store.insertEvent(null, 'media.uploaded', {
+              id,
+              contentType,
+              size: body.length,
+              actor: actor(request),
+            });
+            return reply.code(201).send({
+              id,
+              url: `${env.publicUrl}/media/${id}.${ext}`,
+              contentType,
+              size: body.length,
+            });
+          });
         },
       );
 

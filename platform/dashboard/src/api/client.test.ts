@@ -7,6 +7,7 @@ import {
   onUnauthorized,
   putGlobalConfig,
   sendTestAlert,
+  uploadMedia,
 } from './client';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -127,6 +128,58 @@ describe('api client', () => {
     stubFetch(jsonResponse(200, { sent: false }));
 
     await expect(sendTestAlert()).resolves.toBe(false);
+  });
+
+  it('uploads an image as the raw body with its own type and resolves to the stored image', async () => {
+    const stored = {
+      id: 'a'.repeat(64),
+      url: `https://cc.example/media/${'a'.repeat(64)}.png`,
+      contentType: 'image/png',
+      size: 4,
+    };
+    const fetchMock = stubFetch(jsonResponse(201, stored));
+    const file = new File([new Uint8Array([137, 80, 78, 71])], 'logo.png', { type: 'image/png' });
+
+    await expect(uploadMedia(file)).resolves.toEqual(stored);
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/media', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'image/png' },
+      body: file,
+    });
+  });
+
+  it('sends application/octet-stream when the file type is not one the server accepts by name', async () => {
+    const fetchMock = stubFetch(jsonResponse(201, {}));
+
+    await uploadMedia(new File(['x'], 'logo', { type: '' }));
+    await uploadMedia(new File(['x'], 'logo.svg', { type: 'image/svg+xml' }));
+
+    for (const call of fetchMock.mock.calls) {
+      expect(call[1]).toMatchObject({ headers: { 'content-type': 'application/octet-stream' } });
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws ApiError with the server message on a refused upload, and reports a 401', async () => {
+    stubFetch(jsonResponse(413, { error: 'the image is larger than 5 MiB' }));
+    const failure: unknown = await uploadMedia(
+      new File(['x'], 'big.png', { type: 'image/png' }),
+    ).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ApiError);
+    if (!(failure instanceof ApiError)) throw new Error('unreachable');
+    expect(failure.status).toBe(413);
+    expect(failure.message).toBe('the image is larger than 5 MiB');
+
+    stubFetch(jsonResponse(401, { error: 'unauthorized' }));
+    const listener = vi.fn();
+    const unsubscribe = onUnauthorized(listener);
+    await expect(
+      uploadMedia(new File(['x'], 'a.png', { type: 'image/png' })),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
   });
 
   it('builds the log stream URL with a default and an explicit tail', () => {

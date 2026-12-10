@@ -13,6 +13,13 @@ handle @api {
 	}
 }
 
+# Uploaded embed images (D-48): public, because Discord fetches them without a cookie.
+# Not compressed; PNG, JPEG, GIF and WebP already are. The control plane sets the caching
+# and security headers.
+handle /media/* {
+	reverse_proxy control-plane:8080
+}
+
 # Hashed build assets: compressed, and a missing asset is a real 404, never index.html.
 handle /assets/* {
 	root * /srv

@@ -3,7 +3,7 @@
   "id": "pago",
   "name": "Pago",
   "description": "Daily training check-in: /pago counts once per member per day and shows the server ranking.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "runtime": {
     "language": "typescript",
     "sdkVersion": "0.1.0"
@@ -67,7 +67,7 @@
         "minimum": 1,
         "maximum": 25,
         "default": 25,
-        "description": "How many members the ranking lists before it says how many more there are.",
+        "description": "How many members the ranking lists before it says how many more there are. The ranking image shows at most 10 of them.",
         "x-ui": {
           "group": "Ranking",
           "order": 4
@@ -308,7 +308,7 @@
         "maxLength": 200,
         "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
         "default": "Ninguém pagou o treino ainda.",
-        "description": "Shown in the embed while nobody has points in the current season.",
+        "description": "Shown in the embed, and on the ranking image, while nobody has points in the current season.",
         "x-ui": {
           "group": "Embed",
           "order": 2
@@ -318,7 +318,7 @@
         "x-scope": "guild",
         "type": "boolean",
         "default": true,
-        "description": "Show 🥇 🥈 🥉 for the first three positions instead of numbers.",
+        "description": "Show 🥇 🥈 🥉 in the text ranking for the first three positions instead of numbers. Images always draw medals.",
         "x-ui": {
           "group": "Embed",
           "order": 3
@@ -330,7 +330,7 @@
         "minLength": 1,
         "maxLength": 30,
         "default": "treino",
-        "description": "Word after a total of exactly one, as in \"1 treino\".",
+        "description": "Word after a total of exactly one, as in \"1 treino\". Also used, in capitals, on the /stats and /ranking images.",
         "x-ui": {
           "group": "Embed",
           "order": 4
@@ -342,7 +342,7 @@
         "minLength": 1,
         "maxLength": 30,
         "default": "treinos",
-        "description": "Word after any other total, as in \"12 treinos\".",
+        "description": "Word after any other total, as in \"12 treinos\". Also used, in capitals, on the /stats and /ranking images.",
         "x-ui": {
           "group": "Embed",
           "order": 5
@@ -377,6 +377,37 @@
           "widget": "textarea",
           "help": "Same placeholders as the message above: {user}, {total}, {season}."
         }
+      },
+      "imageTheme": {
+        "x-scope": "guild",
+        "type": "string",
+        "enum": ["night", "day"],
+        "default": "night",
+        "description": "Colours of the /stats and /ranking images. Night suits Discord's dark theme, day its light theme.",
+        "x-ui": { "group": "Images", "order": 1 }
+      },
+      "imageCooldownSeconds": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 300,
+        "default": 10,
+        "description": "Seconds a member waits between two /stats, or two /ranking.",
+        "x-ui": { "group": "Images", "order": 2, "help": "0 turns the wait off." }
+      },
+      "statsEphemeral": {
+        "x-scope": "guild",
+        "type": "boolean",
+        "default": false,
+        "description": "Show /stats only to the member who sent it.",
+        "x-ui": { "group": "Images", "order": 3 }
+      },
+      "rankingEphemeral": {
+        "x-scope": "guild",
+        "type": "boolean",
+        "default": false,
+        "description": "Show /ranking only to the member who sent it.",
+        "x-ui": { "group": "Images", "order": 4 }
       }
     }
   },

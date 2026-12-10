@@ -42,3 +42,75 @@ export function createCheckinStore(sql: Sql): CheckinStore {
     },
   };
 }
+
+/** A member's season: points (sum), check-ins (count) and last check-in. Structurally a CheckinTotal. */
+export interface SeasonTotal extends CheckinTotal {
+  checkins: number;
+}
+
+/** What /stats and /ranking read. No write method: they cannot record a check-in (pago invariants 2, 9). */
+export interface ProfileStore {
+  loadSeasonTotals(guildId: string, season: number): Promise<SeasonTotal[]>;
+  loadStatsSnapshot(
+    guildId: string,
+    season: number,
+    userId: string,
+  ): Promise<{ totals: SeasonTotal[]; days: string[] }>;
+}
+
+/**
+ * Repeatable read gives both statements one snapshot, so a /pago committing
+ * between them cannot leave "paid today" next to a total without it. Read only
+ * makes Postgres reject any write made inside the transaction.
+ */
+export const READ_ONLY = 'isolation level repeatable read read only';
+
+export function createProfileStore(sql: Sql): ProfileStore {
+  return {
+    async loadSeasonTotals(guildId, season) {
+      return sql.begin(READ_ONLY, async (tx) => {
+        // No order by: buildRanking sorts, and the renderer never does (pago invariant 11).
+        const rows = await tx<
+          { user_id: string; total: number; checkins: number; last_at: Date }[]
+        >`
+          select user_id, sum(points)::int as total, count(*)::int as checkins, max(created_at) as last_at
+          from checkins
+          where guild_id = ${guildId} and season = ${season}
+          group by user_id`;
+        return rows.map((row) => ({
+          userId: row.user_id,
+          total: row.total,
+          checkins: row.checkins,
+          lastAt: row.last_at,
+        }));
+      });
+    },
+
+    async loadStatsSnapshot(guildId, season, userId) {
+      return sql.begin(READ_ONLY, async (tx) => {
+        const totalRows = await tx<
+          { user_id: string; total: number; checkins: number; last_at: Date }[]
+        >`
+          select user_id, sum(points)::int as total, count(*)::int as checkins, max(created_at) as last_at
+          from checkins
+          where guild_id = ${guildId} and season = ${season}
+          group by user_id`;
+        // to_char: a raw date comes back as a JS Date at UTC midnight, which invites timezone bugs.
+        const dayRows = await tx<{ day: string }[]>`
+          select to_char(day, 'YYYY-MM-DD') as day
+          from checkins
+          where guild_id = ${guildId} and season = ${season} and user_id = ${userId}
+          order by day`;
+        return {
+          totals: totalRows.map((row) => ({
+            userId: row.user_id,
+            total: row.total,
+            checkins: row.checkins,
+            lastAt: row.last_at,
+          })),
+          days: dayRows.map((row) => row.day),
+        };
+      });
+    },
+  };
+}

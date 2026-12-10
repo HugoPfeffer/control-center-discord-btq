@@ -4,37 +4,43 @@ Bot-specific guidance for coding assistants. The platform-wide rules are in the 
 
 ## What it does
 
-A daily check-in counter for a Counter-Strike aim training routine among friends. A member sends `/pago` ("paid", as in "treino pago") after training. The first `/pago` of the day adds points; the reply is public and always carries an embed ranking every member of the server by total. A second `/pago` on the same day replies, also publicly, that it does not count, followed by the same ranking. All member-facing text is Brazilian Portuguese.
+A daily check-in counter for a Counter-Strike aim training routine among friends. A member sends `/pago` ("paid", as in "treino pago") after training. The first `/pago` of the day adds points; the reply is public and always carries an embed ranking every member of the server by total. A second `/pago` on the same day replies, also publicly, that it does not count, followed by the same ranking. `/stats` and `/ranking` answer with an image rendered on the spot (Satori, then resvg) from the database and the guild's configuration: the caller's season card and the season's ranking. They read and never write. All member-facing text is Brazilian Portuguese.
 
 Everything the operator does to pago happens in the Control Center, as configuration (root rule 12, D-42): when the day turns over, what a check-in is worth, how the embed and messages read, which season the ranking counts, and corrections to members' points. There is no admin command.
 
 ## Commands
 
-| Command | Who      | Reply  | What                                                                                |
-| ------- | -------- | ------ | ----------------------------------------------------------------------------------- |
-| `/pago` | Everyone | Public | Records today's check-in if there is none, shows the ranking of the current season. |
+| Command    | Who      | Reply                                      | What                                                                                      |
+| ---------- | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `/pago`    | Everyone | Public                                     | Records today's check-in if there is none, shows the ranking of the current season.       |
+| `/stats`   | Everyone | Public, or private with `statsEphemeral`   | The caller's season card as a 960 × 416 PNG, with a content line and alt text.            |
+| `/ranking` | Everyone | Public, or private with `rankingEphemeral` | The season's ranking as a 960 × H PNG, at most 10 rows, with a content line and alt text. |
 
-`/pago` takes no options and is the only command. `test/pago.test.ts` fails if a command gains a permission gate or options.
+No command takes options. `test/pago.test.ts` fails if a command gains a permission gate or options. The design and its decisions are in `docs/14-pago-images-plan.md` and D-49.
 
 ## Configuration
 
 Every field is guild-scoped: the global value is the default and each server may override it.
 
-| Field                | Default                                            | What                                                                                                                                                         |
-| -------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `timezone`           | `America/Sao_Paulo`                                | Timezone the day is counted in. An `enum`, so the dashboard renders a select.                                                                                |
-| `dayStartHour`       | `0`                                                | Local hour (0 to 23) at which a new `/pago` day starts.                                                                                                      |
-| `pointsPerCheckin`   | `1`                                                | Points a counted `/pago` is worth (1 to 100). Stored on the check-in when it is made.                                                                        |
-| `rankingSize`        | `25`                                               | Members listed before "and N more" (1 to 25).                                                                                                                |
-| `season`             | `1`                                                | Season the ranking counts and new check-ins are stored under. Raising it is the reset.                                                                       |
-| `adjustments`        | `[]`                                               | List of `{ userId, points, season, reason }`, at most 100. Added to check-ins of that season.                                                                |
-| `embed`              | See below. The defaults reproduce the 0.3.0 reply. | The embed under every reply: colour, title, link, description with `{ranking}`, author, thumbnail, image, fields, footer, timestamp. Edited with the widget. |
-| `emptyRankingText`   | `Ninguém pagou o treino ainda.`                    | Embed text while the current season has no points.                                                                                                           |
-| `showMedals`         | `true`                                             | 🥇 🥈 🥉 for the first three positions; numbers when off.                                                                                                    |
-| `pointLabelSingular` | `treino`                                           | Word after a total of exactly one.                                                                                                                           |
-| `pointLabelPlural`   | `treinos`                                          | Word after any other total.                                                                                                                                  |
-| `countedMessage`     | `✅ Treino pago, {user}! …`                        | Message above the embed when a `/pago` counts. `{user}`, `{total}`, `{season}`.                                                                              |
-| `repeatMessage`      | `⚠️ {user}, você já usou …`                        | Message above the embed when the member already checked in that day. Same placeholders.                                                                      |
+| Field                  | Default                                            | What                                                                                                                                                         |
+| ---------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `timezone`             | `America/Sao_Paulo`                                | Timezone the day is counted in. An `enum`, so the dashboard renders a select.                                                                                |
+| `dayStartHour`         | `0`                                                | Local hour (0 to 23) at which a new `/pago` day starts.                                                                                                      |
+| `pointsPerCheckin`     | `1`                                                | Points a counted `/pago` is worth (1 to 100). Stored on the check-in when it is made.                                                                        |
+| `rankingSize`          | `25`                                               | Members listed before "and N more" (1 to 25).                                                                                                                |
+| `season`               | `1`                                                | Season the ranking counts and new check-ins are stored under. Raising it is the reset.                                                                       |
+| `adjustments`          | `[]`                                               | List of `{ userId, points, season, reason }`, at most 100. Added to check-ins of that season.                                                                |
+| `embed`                | See below. The defaults reproduce the 0.3.0 reply. | The embed under every reply: colour, title, link, description with `{ranking}`, author, thumbnail, image, fields, footer, timestamp. Edited with the widget. |
+| `emptyRankingText`     | `Ninguém pagou o treino ainda.`                    | Embed text while the current season has no points.                                                                                                           |
+| `showMedals`           | `true`                                             | 🥇 🥈 🥉 for the first three positions; numbers when off.                                                                                                    |
+| `pointLabelSingular`   | `treino`                                           | Word after a total of exactly one.                                                                                                                           |
+| `pointLabelPlural`     | `treinos`                                          | Word after any other total.                                                                                                                                  |
+| `countedMessage`       | `✅ Treino pago, {user}! …`                        | Message above the embed when a `/pago` counts. `{user}`, `{total}`, `{season}`.                                                                              |
+| `repeatMessage`        | `⚠️ {user}, você já usou …`                        | Message above the embed when the member already checked in that day. Same placeholders.                                                                      |
+| `imageTheme`           | `night`                                            | `night` or `day`: the colours of the `/stats` and `/ranking` images.                                                                                         |
+| `imageCooldownSeconds` | `10`                                               | Seconds (0 to 300) a member waits between two `/stats`, or two `/ranking`. Keyed `guild:user:command`, in memory.                                            |
+| `statsEphemeral`       | `false`                                            | `/stats` replies privately. Read before the defer.                                                                                                           |
+| `rankingEphemeral`     | `false`                                            | `/ranking` replies privately. Read before the defer.                                                                                                         |
 
 The defaults reproduce exactly what the bot said before these fields existed; `test/ranking.test.ts` pins that.
 
@@ -57,27 +63,35 @@ One table in use in `bot_pago`. Migration `0002_seasons_and_adjustments.sql` als
 
 `checkins (guild_id, season, user_id, day date, points, created_at)`, primary key `(guild_id, season, user_id, day)`. One row per counted check-in, inserted and never updated or deleted.
 
-A member's total is `sum(points)` over their check-ins in the configured season, plus the `adjustments` entries for that member and season from configuration. It is never a stored counter, so there is no read-modify-write state and no `updated_at`. Member names are not stored; replies render `<@user_id>` mentions.
+A member's total is `sum(points)` over their check-ins in the configured season, plus the `adjustments` entries for that member and season from configuration. It is never a stored counter, so there is no read-modify-write state and no `updated_at`. Member names are not stored; replies render `<@user_id>` mentions. Images resolve names and avatars from Discord at render time and keep none (avatar bytes sit in an in-memory LRU of 64 for at most an hour).
 
 Migration 0002 also created `seasons` and `adjustments` tables for the `/pago-admin` command of release 0.2.0. Since 0.3.0 nothing reads or writes them; the season and the adjustments come from configuration. They are left in place so nothing recorded with that command is lost. Do not start using them again, and do not drop them without the operator's word.
 
 ## Files
 
-| Path                             | What                                                                                             |
-| -------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `bot.manifest.json`              | Identity, the Guilds intent, `configSchema`.                                                     |
-| `src/index.ts`                   | `defineBot(...)`: guards, defer, turning the result into an embed.                               |
-| `src/commands.ts`                | The slash command definitions, apart from `index.ts` so a test can build them.                   |
-| `src/pago.ts`                    | `runPago`: record the attempt, load totals, build the reply. No Discord imports.                 |
-| `src/ranking.ts`                 | Pure: day key, totals plus adjustments, tie-aware positions, labels, templates, the embed.       |
-| `src/store.ts`                   | The two SQL statements behind `CheckinStore`.                                                    |
-| `src/config.generated.ts`        | Generated from the manifest by `pnpm generate`. Never edit by hand.                              |
-| `migrations/`                    | Numbered SQL files. Add changes as a new file; never edit a shipped one.                         |
-| `test/helpers.ts`                | The manifest's defaults through the SDK's `ConfigStore`, and an in-memory `CheckinStore`.        |
-| `test/ranking.test.ts`           | Day keys (every manifest timezone, day start hour, DST), ranking with adjustments, embed, texts. |
-| `test/pago.test.ts`              | `runPago` on defaults and with settings changed; a live edit and a guild override via the SDK.   |
-| `test/store.integration.test.ts` | The real migrations and store against Postgres when `TEST_DATABASE_URL` is set.                  |
-| `Dockerfile`                     | Multi-stage, built from the repository root, non-root, labelled `platform.bot.id`.               |
+| Path                                  | What                                                                                                                                      |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `bot.manifest.json`                   | Identity, the Guilds intent, `configSchema`.                                                                                              |
+| `src/index.ts`                        | `defineBot(...)`: guards, defer, turning the result into an embed.                                                                        |
+| `src/commands.ts`                     | The slash command definitions, apart from `index.ts` so a test can build them.                                                            |
+| `src/pago.ts`                         | `runPago`: record the attempt, load totals, build the reply. No Discord imports.                                                          |
+| `src/ranking.ts`                      | Pure: day key, totals plus adjustments, tie-aware positions, labels, templates, the embed.                                                |
+| `src/store.ts`                        | The two SQL statements behind `CheckinStore`, and the read-only `ProfileStore` for the images.                                            |
+| `src/profile.ts`                      | Pure: day arithmetic, streaks, the rolling week, achievements, standings, the image models.                                               |
+| `src/images.ts`                       | `/stats` and `/ranking`: guards, cooldown, visibility, defer, data, identities, render, send, fallbacks.                                  |
+| `src/identities.ts`, `src/avatars.ts` | Member and user lookups with timeouts and fallbacks; the avatar fetch and its LRU.                                                        |
+| `src/cooldown.ts`, `src/replies.ts`   | The per-member cooldown; pt-BR content lines, alt text, guard and fallback texts.                                                         |
+| `src/render/`                         | Element factory, tokens, fonts, glyph filter, primitives and the two canvases; `render.ts` is the only module importing Satori and resvg. |
+| `assets/fonts/`                       | Saira Condensed 700 and 800, Barlow 700, with their OFL licences and hashes.                                                              |
+| `scripts/glyph-coverage.mjs`          | Writes `src/render/glyphs.generated.ts` from the fonts (`pnpm --filter @platform/bot-pago glyphs`).                                       |
+| `scripts/render-samples.mjs`          | Writes the review set of sample PNGs to a folder given on the command line.                                                               |
+| `src/config.generated.ts`             | Generated from the manifest by `pnpm generate`. Never edit by hand.                                                                       |
+| `migrations/`                         | Numbered SQL files. Add changes as a new file; never edit a shipped one.                                                                  |
+| `test/helpers.ts`                     | The manifest's defaults through the SDK's `ConfigStore`, and an in-memory `CheckinStore`.                                                 |
+| `test/ranking.test.ts`                | Day keys (every manifest timezone, day start hour, DST), ranking with adjustments, embed, texts.                                          |
+| `test/pago.test.ts`                   | `runPago` on defaults and with settings changed; a live edit and a guild override via the SDK.                                            |
+| `test/store.integration.test.ts`      | The real migrations and store against Postgres when `TEST_DATABASE_URL` is set.                                                           |
+| `Dockerfile`                          | Multi-stage, built from the repository root, non-root, labelled `platform.bot.id`.                                                        |
 
 ## Invariants
 
@@ -99,3 +113,14 @@ Migration 0002 also created `seasons` and `adjustments` tables for the `/pago-ad
 16. After editing `configSchema`, run `pnpm --filter @platform/bot-pago generate` and commit `src/config.generated.ts`, then update the dashboard snapshot (`pnpm exec vitest run platform/dashboard/src/schema-form/all-manifests.test.tsx -u`). CI fails if either is stale. A zone added to the `timezone` enum is covered by `test/ranking.test.ts` automatically.
 17. Before declaring work done: `CONTRACT_TEST_POSTGRES_ADMIN_URL=postgres://postgres:<pw>@127.0.0.1:5432/platform pnpm contract-test bots/pago` against a disposable Postgres. Without the URL the database check is skipped, and this bot has tables.
 18. `src/index.ts` has no unit tests: it is the glue between Discord and the tested modules. Keep logic out of it.
+19. `/stats` and `/ranking` never write. They get a `ProfileStore`, which has no write method, and read inside a read-only transaction.
+20. Images take order, positions and totals only from `buildRanking` and `rank`. The renderer never sorts.
+21. No blur on a canvas: no `filter`, no `boxShadow` with a blur radius. Renders run one at a time through `render/queue.ts`, rasterised with resvg's synchronous call, followed by `gc()` and an `await setImmediate()`. Do not switch to `renderAsync` without `UV_THREADPOOL_SIZE=1` and a fresh memory measurement: each libuv thread that renders keeps about 35 MB.
+22. No network at render time. Satori never receives a URL; every `<img>` is a `data:image/png` the bot fetched itself, with a timeout. No `loadAdditionalAsset`.
+23. Fonts are read once into the array `getFonts()` returns; never pass new Buffers. After changing a font file, run `pnpm --filter @platform/bot-pago glyphs` and commit the result.
+24. `satori` and `@resvg/resvg-js` are pinned exactly. Upgrade only with the outline snapshot diff reviewed and the samples compared.
+25. Guards, cooldown and the visibility read come before `deferReply`, in `prepareImageCommand` (not in `index.ts`); after the defer, every path ends in `editReply`, nothing rethrows, and every reply sets `allowedMentions: { parse: [] }`.
+26. The Pago Profile design system is the visual spec. Re-read it before any visual change and record its `lastChange.at` and the file hashes in `render/tokens.ts`. Its "Use" lines about embed delivery are overridden by D-49 (`docs/14-pago-images-plan.md` section 2.9).
+27. pago sends embeds only in the cases E1 to E3 of `docs/14-pago-images-plan.md` section 3: `/pago`'s configured embed, and the render-failure, size-limit, send-failure and no-Attach-Files fallbacks of `/stats` and `/ranking`. Guards and the cooldown reply are ephemeral plain text, and the image reply is never an embed.
+28. pago does not depend on `discord.js` directly. Discord errors are matched by their numeric `code`; member and guild types come from the SDK's `ChatInputCommandInteraction<'cached'>`, after `interaction.inCachedGuild()`.
+29. On a canvas, absolutely positioned decoration (the crosshair motif) paints after in-flow boxes, as in CSS. Content drawn over it must be positioned too, or the decoration covers it (`test/render.test.ts`, "paints the crosshair motif behind the rows").

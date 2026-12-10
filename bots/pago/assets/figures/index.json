@@ -1,3 +1,140 @@
 {
-  "figures": []
+  "figures": [
+    {
+      "file": "arno-the-overgrown-guerrilla-warfare.png",
+      "sha256": "8725b4b8c6738a611b7564e29700ae18ecbdb1275961ff7f60b59b14cc454cf0"
+    },
+    {
+      "file": "blackwolf-sabre.png",
+      "sha256": "95e3d9eba18b73e7f69a84438b003756ced009da261f85fe85478e16324a5aa3"
+    },
+    {
+      "file": "bloody-darryl-the-strapped-the-professionals.png",
+      "sha256": "0b309e3f81839ad31313169cfac1a0bb25e2647828f26d71c344d87d2e9a84cf"
+    },
+    {
+      "file": "col-mangos-dabisi-guerrilla-warfare.png",
+      "sha256": "c76a57fad6c0a6297afcb01926a56ec84f30b846f070e2774cdf4783a1b8c7a4"
+    },
+    {
+      "file": "crasswater-the-forgotten-guerrilla-warfare.png",
+      "sha256": "51e170f9da7c98b5fb3bb4e9ceeda64cf29a99f645b5f3bb8e3ca8c619165230"
+    },
+    {
+      "file": "dragomir-sabre-footsoldier.png",
+      "sha256": "b11b99376c1f27d242a5db3bdb72deb8babb0159849018301f43f9ecbcba32fe"
+    },
+    {
+      "file": "dragomir-sabre.png",
+      "sha256": "6c075299ca025b427ba1a09b5d5e901f91c31abb79a0cbbd3959aed8ab037dc6"
+    },
+    {
+      "file": "elite-trapper-solman-guerrilla-warfare.png",
+      "sha256": "ca10b9b71d33ddd8d2f5a10b6599fb621e5215ac788fcba4478c3dcabc4b2144"
+    },
+    {
+      "file": "enforcer-phoenix.png",
+      "sha256": "00fd27084beadc90c285852dc0bf894031ead240ec595b8e414cb5805d3ba04d"
+    },
+    {
+      "file": "getaway-sally-the-professionals.png",
+      "sha256": "4d8e2708ce361d233260a2e4ae0f636f91676ee059f200bf9ef95d8dcec102f5"
+    },
+    {
+      "file": "ground-rebel-elite-crew.png",
+      "sha256": "2e1a5bcfe2064b34985ba1bb52e1fe9fae8c14b4398dcb933155def001027770"
+    },
+    {
+      "file": "jungle-rebel-elite-crew.png",
+      "sha256": "7862c61b92b7185a8c9f297a8363b10e86f5f6562671dc0025098dd6907e2b98"
+    },
+    {
+      "file": "little-kev-the-professionals.png",
+      "sha256": "7fbfe06d807bdfb0dca3fa46d61fa41ac954123889b627dcc64013fd0a68c61b"
+    },
+    {
+      "file": "maximus-sabre.png",
+      "sha256": "c656d9eb4e5ca65059d9e8f290b3196bbe4d98f28bb3539b179727d392a96ac3"
+    },
+    {
+      "file": "medium-rare-crasswater-guerrilla-warfare.png",
+      "sha256": "c329940fa5fe4f80c4fd2b5738794a9c616d7716ed714124c9cd739abdae325b"
+    },
+    {
+      "file": "number-k-the-professionals.png",
+      "sha256": "fd9a3667ef0b42380c96c8fca33e87072f2ae486384d444d9d3c7e6b30d4d917"
+    },
+    {
+      "file": "osiris-elite-crew.png",
+      "sha256": "68bab2668e6f9a3fd39c683350987bb8c3c7a288ed1b098cb5822d3deed6e5cd"
+    },
+    {
+      "file": "prof-shahmat-elite-crew.png",
+      "sha256": "8c31cd7bfd8bc90f900b609278c46e70ac07811cb389a4df28ee3594bdc1ba9d"
+    },
+    {
+      "file": "rezan-the-ready-sabre.png",
+      "sha256": "6a2434520951acb394061343301eb0bee44ab9b06cf78f222c24bdbfdd29f847"
+    },
+    {
+      "file": "rezan-the-redshirt-sabre.png",
+      "sha256": "b58c164ed503914f2471d894166a5512ffd138e7dc9b3e9c455b66599ffca00a"
+    },
+    {
+      "file": "safecracker-voltzmann-the-professionals.png",
+      "sha256": "c9d7169e1e8e41aeb1778e5e06aba7b831540cf4c36c9ece889475c76a366687"
+    },
+    {
+      "file": "sir-bloody-darryl-royale-the-professionals.png",
+      "sha256": "576980adc4e4d5c45a1ee8df45fceead24bfdd979e5872003a604ba51d1a0ab2"
+    },
+    {
+      "file": "sir-bloody-loudmouth-darryl-the-professionals.png",
+      "sha256": "611cb0e77d8b7b68bb2df0102b05db80250654d09986c7a0103febb4eccbc018"
+    },
+    {
+      "file": "sir-bloody-miami-darryl-the-professionals.png",
+      "sha256": "9b6003189fa6153cfdac1fe40c4da61b4b5f7746b8b9690c745609b8b882fd0f"
+    },
+    {
+      "file": "sir-bloody-silent-darryl-the-professionals.png",
+      "sha256": "aa3b469282acf5a6d8535c57f220ff43006b0be3be78b4d42aae744f37fa68c8"
+    },
+    {
+      "file": "sir-bloody-skullhead-darryl-the-professionals.png",
+      "sha256": "0ce29a181089696662d0284fd06eb8d45cffa12a898f0dd151e05345e5516621"
+    },
+    {
+      "file": "slingshot-phoenix.png",
+      "sha256": "e22de8925363652c238a9b5b73a2b72f44c96adb4b483c6f9361027cbe22a77d"
+    },
+    {
+      "file": "soldier-phoenix.png",
+      "sha256": "3ebe1c69c5ec1ee8411152c02975e89e8df0ee53803cc50e67bcb8e4d14e232f"
+    },
+    {
+      "file": "street-soldier-phoenix.png",
+      "sha256": "1968a483f22a6ce88fe317dc80225443ecaa17818fe2a2b3e61a6060cda7143f"
+    },
+    {
+      "file": "the-doctor-romanov-sabre.png",
+      "sha256": "eb159234086b2288607eb7bba533e03689e754cb361166199a6f676bc5cf5380"
+    },
+    {
+      "file": "the-elite-mr-muhlik-elite-crew.png",
+      "sha256": "b75d857d68594052ceb4e8c610d935c247760f4f4b6b37a035daf2178b10f7ed"
+    },
+    {
+      "file": "trapper-aggressor-guerrilla-warfare.png",
+      "sha256": "14787182e2a8d87af83b45ed767f0e3e7a95c184933c3b996660a2ad144a08dd"
+    },
+    {
+      "file": "trapper-guerrilla-warfare.png",
+      "sha256": "4ff209a23348595c3a74be5d0dd225455557494e686d121084840a42ae77c3e5"
+    },
+    {
+      "file": "vypa-sista-of-the-revolution-guerrilla-warfare.png",
+      "sha256": "85a5005f30cc9f904145fefefb91c1346049782a5341446ae24788033ab6a44d"
+    }
+  ]
 }

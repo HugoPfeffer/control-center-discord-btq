@@ -12,19 +12,24 @@ import { HealthPoller } from './supervisor/health-poller.js';
 import { Retention } from './supervisor/retention.js';
 import { Supervisor } from './supervisor/supervisor.js';
 
+/** The socket path compose mounts into the control plane container. */
+const DOCKER_SOCKET = '/var/run/docker.sock';
+/** Bots listen here; the contract fixes the port and the platform never sets PROTOCOL_PORT (D-36). */
+const BOT_PROTOCOL_PORT = 8080;
+
 export async function serve(env: ControlPlaneEnv, logger: Logger): Promise<void> {
   const store = PgStore.open(env.databaseUrl, logger);
   const applied = await store.migrate();
   logger.info('migrations checked', { applied: applied.length });
 
-  const docker = new SocketDockerClient(env.dockerSocket);
+  const docker = new SocketDockerClient(DOCKER_SOCKET);
   const alerter = new Alerter({ webhookUrl: env.alertWebhookUrl, logger });
   const supervisor = new Supervisor({
     store,
     docker,
     alerter,
     logger,
-    botProtocolPort: env.botProtocolPort,
+    botProtocolPort: BOT_PROTOCOL_PORT,
   });
   const config = new ConfigService({
     store,

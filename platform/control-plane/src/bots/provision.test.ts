@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -57,6 +57,30 @@ describe('provision', () => {
     expect(rotated).toMatchObject({ created: false, rotated: true });
     expect((await store.getBot('hello'))?.protocolToken).not.toBe(token1);
     expect(await readFile(first.envFile, 'utf8')).toContain('DISCORD_TOKEN=\n');
+  });
+
+  it('refuses to report already provisioned when the env file with the credentials is gone', async () => {
+    const store = new MemoryStore();
+    const { logger } = memoryLogger();
+    const envDir = await mkdtemp(join(tmpdir(), 'env-'));
+    const base = {
+      store,
+      logger,
+      platformDatabaseUrl: 'postgres://platform_cp:s@postgres:5432/platform', // trufflehog:ignore
+      envDir,
+      id: 'hello',
+    };
+    const first = await provision(base);
+    const token1 = (await store.getBot('hello'))?.protocolToken;
+    await rm(first.envFile);
+
+    // The role and row exist, but the password was only ever in the file: a rerun must not pretend all is well.
+    await expect(provision(base)).rejects.toThrow(/--rotate-token/);
+    expect((await store.getBot('hello'))?.protocolToken).toBe(token1);
+
+    const repaired = await provision({ ...base, rotate: true });
+    expect(repaired).toMatchObject({ created: false, rotated: true });
+    expect(await readFile(first.envFile, 'utf8')).toMatch(/PLATFORM_BOT_TOKEN=[0-9a-f]{64}\n/);
   });
 
   it('rejects invalid ids', async () => {

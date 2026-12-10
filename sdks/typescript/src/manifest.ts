@@ -20,7 +20,7 @@ export class ManifestError extends Error {
   }
 }
 
-export function formatAjvErrors(errors: readonly ErrorObject[] | null | undefined): string[] {
+function formatAjvErrors(errors: readonly ErrorObject[] | null | undefined): string[] {
   return (errors ?? []).map((e) => {
     const extra: unknown = e.params['additionalProperty'];
     const detail = typeof extra === 'string' ? ` ("${extra}")` : '';

@@ -10,6 +10,7 @@ import {
   checkDatabaseSchema,
   checkEndpointsAndAuth,
   checkGracefulShutdown,
+  checkSigtermShutdown,
   checkHealthLatency,
   checkLogs,
   checkServedManifest,
@@ -181,10 +182,11 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
     const env = makeEnv(botId, port, databaseUrl);
 
     log(`starting ${botId} in ${options.mode} mode on port ${String(port)}`);
-    target =
+    const startFresh = (): BotTarget =>
       options.mode === 'docker'
         ? startDockerTarget({ image: image ?? '', env, port })
         : startLocalTarget({ botDir, env, port });
+    target = startFresh();
     const session: Session = { target, env, manifest: loaded, validators, lastHealth: null };
 
     const start = await runCheck('start-without-control-plane', (ctx) =>
@@ -219,7 +221,10 @@ export async function runContractTests(options: RunOptions): Promise<Report> {
         await runCheck('health-latency-under-load', (ctx) => checkHealthLatency(session, ctx)),
       );
       results.push(
-        await runCheck('graceful-shutdown', (ctx) => checkGracefulShutdown(session, ctx)),
+        await runCheck('graceful-shutdown', async (ctx) => {
+          await checkGracefulShutdown(session, ctx);
+          await checkSigtermShutdown(session, ctx, startFresh);
+        }),
       );
     }
     results.push(

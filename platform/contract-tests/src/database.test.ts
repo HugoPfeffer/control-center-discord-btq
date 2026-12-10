@@ -10,7 +10,6 @@ import {
   migrationFiles,
   provisionThrowaway,
   quoteLiteral,
-  roleFor,
   throwawayName,
   type SqlClient,
 } from './database.js';
@@ -42,13 +41,6 @@ const roleExists: Answer = (text) =>
   text.includes('pg_roles') ? [{ rolname: 'ct_hello_deadbeef' }] : [];
 const ADMIN_URL = 'postgres://postgres:admin-pass@127.0.0.1:5432/platform'; // trufflehog:ignore
 
-describe('roleFor', () => {
-  it('prefixes bot_ and turns dashes into underscores', () => {
-    expect(roleFor('hello')).toBe('bot_hello');
-    expect(roleFor('platform-bot')).toBe('bot_platform_bot');
-  });
-});
-
 describe('throwawayName', () => {
   it('is ct_ plus the id with dashes as underscores, plus an 8-hex suffix', () => {
     expect(throwawayName('hello', 'deadbeef')).toBe('ct_hello_deadbeef');
@@ -64,7 +56,7 @@ describe('throwawayName', () => {
   });
 
   it('never equals a production name', () => {
-    expect(throwawayName('hello')).not.toBe(roleFor('hello'));
+    expect(throwawayName('hello')).not.toBe('bot_hello');
     expect(throwawayName('hello').startsWith('bot_')).toBe(false);
   });
 

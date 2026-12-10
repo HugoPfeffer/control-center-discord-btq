@@ -147,6 +147,32 @@ describe('control plane http', () => {
     expect(config.json()).toMatchObject({ global: { greeting: 'Hello', farewell: 'Bye' } });
   });
 
+  it('ends a session whose user is no longer on the operator allowlist', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    // A session minted while user 99 was an operator; the allowlist no longer names them.
+    const formerOperator = await new Sessions(h.store).create({ id: '99', username: 'former' });
+    const cookie = `${SESSION_COOKIE}=${formerOperator.id}`;
+    const me = await app.inject({ method: 'GET', url: '/api/v1/me', headers: { cookie } });
+    expect(me.statusCode).toBe(401);
+    const stop = await app.inject({
+      method: 'POST',
+      url: '/api/v1/bots/hello/stop',
+      headers: { cookie },
+    });
+    expect(stop.statusCode).toBe(401);
+    expect(h.supervisor.get('hello')?.row?.desiredState).toBe('running');
+    expect(await h.store.getSession(formerOperator.id)).toBeNull();
+    // Allowlisted operators are unaffected.
+    const ok = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me',
+      headers: { cookie: built.cookie },
+    });
+    expect(ok.statusCode).toBe(200);
+  });
+
   it('requires a session on the dashboard api and reports who is logged in', async () => {
     const h = await harness();
     const built = await appFor(h);

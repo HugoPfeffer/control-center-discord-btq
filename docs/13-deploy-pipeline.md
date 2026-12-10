@@ -24,7 +24,7 @@ Set the following under **Settings → Secrets and variables → Actions** on th
 | `PAGO_DISCORD_APPLICATION_ID`  | Variable | Application ID for the pago bot. Install this application in the server before the next deploy.             |
 | `ALERT_WEBHOOK_URL`            | Secret   | Optional Discord alert destination.                                                                         |
 
-The test jobs read their fixture credentials from `TEST_`-prefixed settings, so none are committed. These are not real Discord credentials. Dependabot pull requests receive only **Dependabot** secrets, so add the two `TEST_` secrets there as well (**Settings → Secrets and variables → Dependabot**).
+The test jobs read their fixture credentials from `TEST_`-prefixed settings, so none are committed. These are not real Discord credentials. Dependabot pull requests receive only **Dependabot** secrets, so add the three `TEST_` secrets (`TEST_POSTGRES_PASSWORD`, `TEST_DISCORD_TOKEN`, `TEST_HELLO_DISCORD_TOKEN`) there as well (**Settings → Secrets and variables → Dependabot**). The two `TEST_` variables are read by the same jobs; set them under Dependabot variables too if Dependabot runs need them.
 
 | GitHub setting                      | Kind     | Used by                                                                                                                                |
 | ----------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -50,7 +50,7 @@ For M8, install a second Discord application in the server with the `bot` and `a
 
 The two `PAGO_` settings work the same way for pago and `env/pago.env`: create its own Discord application, install it in the server, set the pair, and make the `pago` package public before the deploy that first carries them. Every application must be distinct from the platform bot's and from each other's.
 
-A bot is GitHub-managed in this way when its id is listed in three places: `MANAGED_BOTS` in `deploy/discord_env.py`, `managed_bots` in `deploy/deploy.sh`, and the preflight step and deploy `env` block in `ci.yml`. The settings are named `<ID>_DISCORD_TOKEN` and `<ID>_DISCORD_APPLICATION_ID`.
+A bot is GitHub-managed in this way when its id is listed in four places: `MANAGED_BOTS` in `deploy/discord_env.py`, `managed_bots` in `deploy/deploy.sh`, the preflight step and deploy `env` block in `ci.yml`, and the expected tuple in `deploy/test/discord_env_test.py`, which must be updated with them. The settings are named `<ID>_DISCORD_TOKEN` and `<ID>_DISCORD_APPLICATION_ID`.
 
 The script takes a host lock. It pulls the four core services, the GitHub-configured platform bot and each additional bot with a shared env file, then applies that release's Compose definition. A healthy release becomes `/opt/platform/current` by an atomic symlink change. The previous healthy SHA is saved in `/opt/platform/.previous-tag`. Retrying the current SHA runs the health checks again. A retry after an interrupted rollout reconciles the stack to the last confirmed release before proceeding.
 
@@ -84,4 +84,4 @@ After on-VM success, the GitHub runner independently checks the SHA and status a
 3. Re-run the failed deploy job. It provisions and starts the platform bot alongside the core services, and hello and pago when their settings are supplied. Provision additional bots using the [operations procedure](06-operations.md#deploying).
 4. To restore a previously healthy version manually, enter a root shell and run `/opt/platform/current/deploy.sh "$(cat /opt/platform/.previous-tag)"`. The script uses the recorded release settings and the same lock and smoke checks.
 
-Live M7 acceptance includes a successful runner HTTPS check and a deliberate failed release with a confirmed rollback and Discord alert. See the [stage 1 checklist](08-stage-1-plan.md).
+Live M7 acceptance: the runner's HTTPS check passed on `ae6d8f1`. The deliberate failed release with a confirmed production rollback and Discord alert was not run before stage 1 closed; it is carried over. See the [stage 1 checklist](08-stage-1-plan.md).

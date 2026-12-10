@@ -1,6 +1,6 @@
 # Data model
 
-Last updated 2026-12-07.
+Last updated 2026-12-09.
 
 ## Layout
 
@@ -17,7 +17,7 @@ Roles:
 - `bot_<id>` has `USAGE` and `CREATE` on its own schema and nothing else. `search_path` is set to its schema on the role, so unqualified table names land in the right place and queries cannot accidentally reach another schema.
 - The compose Postgres superuser is used once, by an init script, to create `platform_cp`. It is never used by application code.
 
-Provisioning a bot is an explicit operator step, `docker compose run --rm control-plane provision <id>`, run before the bot container is first started. It creates the schema and role, generates the role password and the protocol token, stores the token in `platform.bots`, and writes `DATABASE_URL` and `PLATFORM_BOT_TOKEN` into `deploy/env/<id>.env`. Compose reads env files only at container creation, which is why this cannot happen lazily at discovery time. It is the one place where the control plane writes to the host filesystem, and it is confined to `deploy/env/`. Running it twice is a no-op unless `--rotate-token` is passed.
+Provisioning a bot is an explicit operator step, `docker compose run --rm control-plane provision <id>`, run before the bot container is first started. It creates the schema and role, generates the role password and the protocol token, stores the token in `platform.bots`, and writes `DATABASE_URL` and `PLATFORM_BOT_TOKEN` into `<ENV_DIR>/<id>.env` (`/opt/platform/env` on the VM, `deploy/env/` locally). Compose reads env files only at container creation, which is why this cannot happen lazily at discovery time. It is the one place where the control plane writes to the host filesystem, and it is confined to the env directory. Running it twice is a no-op unless `--rotate-token` is passed. If the env file has lost `DATABASE_URL` or `PLATFORM_BOT_TOKEN`, it fails and asks for `--rotate-token`, because the password cannot be recovered from the database.
 
 ## Platform schema
 
@@ -75,7 +75,7 @@ create table platform.config_delivery (
 create table platform.events (
   id              bigserial primary key,
   bot_id          text,                             -- null for platform-level events
-  kind            text not null,                    -- container.start | container.die | crash_loop | config.push | config.applied | config.failed | health.degraded | login | ...
+  kind            text not null,                    -- container.start | container.die | crash_loop | bot.started_externally | config.saved | config.restored | config.resent | config.applied | config.failed | health.degraded | login | ...
   payload         jsonb,
   occurred_at     timestamptz not null default now()
 );
@@ -94,11 +94,11 @@ Guild metadata is not stored. The dashboard asks the bot for its current guilds 
 
 ## Bot schemas
 
-The platform does not know or care what is inside `bot_<id>`. Conventions the template enforces:
+The platform does not know or care what is inside `bot_<id>`. Conventions every bot follows:
 
-- Migrations live in `bots/<id>/migrations` and are applied at startup by the SDK's migration runner. TypeScript bots use plain SQL files named `NNNN_description.sql`, applied in order, tracked in a `_migrations` table inside the bot's schema. The Python SDK will use the same file format and the same tracking table so a bot can be ported between languages without touching its data.
+- Migrations live in `bots/<id>/migrations` and are applied at startup by the SDK's migration runner. TypeScript bots use plain SQL files named `NNNN_description.sql`, applied in order, tracked in a `_migrations` table inside the bot's schema. A `.sql` file whose name does not match the rule is skipped with a warning, and the contract's static check fails the bot. The Python SDK will use the same file format and the same tracking table so a bot can be ported between languages without touching its data.
 - Per-guild tables carry `guild_id text not null` and include it in the primary key.
-- Rows that are read, modified and written back carry `updated_at timestamptz` and use it as an optimistic lock, as in the reference bot.
+- Rows that are read, modified and written back carry `updated_at timestamptz not null default now()` and use it as an optimistic lock: the update is conditional on the `updated_at` the handler read, and zero affected rows is a conflict. No bot in this repository uses the pattern yet; see [02-bot-contract.md](02-bot-contract.md#3-behaviour).
 
 ## Migrations for the platform schema
 

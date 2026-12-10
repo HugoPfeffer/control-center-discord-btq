@@ -245,4 +245,137 @@ describe('Supervisor', () => {
     await expect(h.supervisor.start('nope', 'u')).rejects.toMatchObject({ status: 404 });
     await expect(h.supervisor.start('stranger', 'u')).rejects.toMatchObject({ status: 409 });
   });
+
+  it('a start from Compose after a dashboard stop makes the row running again, so later crashes alert', async () => {
+    let t = 1_000_000;
+    const h = await harness({ now: () => t });
+    await h.supervisor.stop('hello', 'user1');
+    expect((await h.store.getBot('hello'))?.desiredState).toBe('stopped');
+    // The deliberate window of the stop has passed, then `docker compose up -d` starts the bot again.
+    t += 60_000;
+    h.docker.emit({ action: 'start', containerId: 'ctr-hello' });
+    await h.supervisor.onEvent({
+      action: 'start',
+      containerId: 'ctr-hello',
+      botId: 'hello',
+      exitCode: null,
+      time: new Date(),
+    });
+    expect((await h.store.getBot('hello'))?.desiredState).toBe('running');
+    expect(h.supervisor.get('hello')?.row?.desiredState).toBe('running');
+    expect((await h.store.listEvents('hello', 10)).map((e) => e.kind)).toContain(
+      'bot.started_externally',
+    );
+
+    const die = { action: 'die', containerId: 'ctr-hello', botId: 'hello', exitCode: 1 } as const;
+    await h.supervisor.onEvent({ ...die, time: new Date() });
+    expect(h.alerter.sent[0]).toMatchObject({ kind: 'container.died', botId: 'hello' });
+    await h.supervisor.onEvent({ ...die, time: new Date() });
+    await h.supervisor.onEvent({ ...die, time: new Date() });
+    expect(h.alerter.sent.map((a) => a.kind)).toContain('crash_loop');
+  });
+
+  it('a deploy that recreates the control plane too adopts the bot on discovery, so later crashes alert', async () => {
+    let t = 1_000_000;
+    const h = await harness({ now: () => t });
+    await h.supervisor.stop('hello', 'user1');
+    t += 60_000;
+    // The old control plane missed the start: only the new container exists and discovery runs.
+    redeploy(h);
+    const next = h.docker.containers.get('ctr-hello-next');
+    if (!next) throw new Error('fixture container missing');
+    h.docker.containers.set('ctr-hello-next', { ...next, state: 'running' });
+    await h.supervisor.refresh();
+    expect((await h.store.getBot('hello'))?.desiredState).toBe('running');
+    expect(h.supervisor.get('hello')?.row?.desiredState).toBe('running');
+    expect((await h.store.listEvents('hello', 10)).map((e) => e.kind)).toContain(
+      'bot.started_externally',
+    );
+
+    const die = {
+      action: 'die',
+      containerId: 'ctr-hello-next',
+      botId: 'hello',
+      exitCode: 1,
+    } as const;
+    await h.supervisor.onEvent({ ...die, time: new Date() });
+    expect(h.alerter.sent[0]).toMatchObject({ kind: 'container.died', botId: 'hello' });
+  });
+
+  it('a die handled while a Compose start is being recorded is not deliberate', async () => {
+    let t = 1_000_000;
+    const h = await harness({ now: () => t });
+    await h.supervisor.stop('hello', 'user1');
+    t += 60_000;
+    const ev = { containerId: 'ctr-hello', botId: 'hello', exitCode: null, time: new Date() };
+    await Promise.all([
+      h.supervisor.onEvent({ ...ev, action: 'start' }),
+      h.supervisor.onEvent({ ...ev, action: 'die', exitCode: 1 }),
+    ]);
+    expect(h.alerter.sent.map((a) => a.kind)).toContain('container.died');
+  });
+
+  it('a start while a stop is still in its deliberate window leaves the stopped row alone', async () => {
+    let t = 1_000_000;
+    const h = await harness({ now: () => t });
+    await h.supervisor.stop('hello', 'user1');
+    t += 5_000;
+    await h.supervisor.onEvent({
+      action: 'start',
+      containerId: 'ctr-hello',
+      botId: 'hello',
+      exitCode: null,
+      time: new Date(),
+    });
+    expect((await h.store.getBot('hello'))?.desiredState).toBe('stopped');
+  });
+
+  it('a die that Docker reports after a kill (stop, recreate, down) is not a crash', async () => {
+    let t = 1_000_000;
+    const h = await harness({ now: () => t });
+    const ev = (action: string, exitCode: number | null = null) => ({
+      action,
+      containerId: 'ctr-hello',
+      botId: 'hello',
+      exitCode,
+      time: new Date(),
+    });
+    // docker stop, or the old container of a compose recreate: kill, die, stop, destroy.
+    await h.supervisor.onEvent(ev('kill'));
+    await h.supervisor.onEvent(ev('die', 0));
+    await h.supervisor.onEvent(ev('stop'));
+    await h.supervisor.onEvent(ev('destroy'));
+    expect(h.alerter.sent).toHaveLength(0);
+    const deaths = (await h.store.listEvents('hello', 10)).filter(
+      (e) => e.kind === 'container.die',
+    );
+    expect(deaths).toHaveLength(1);
+    expect(deaths[0]?.payload).toMatchObject({ deliberate: true });
+
+    // A crash of the next container, minutes later, still alerts.
+    await h.supervisor.onEvent(ev('kill'));
+    t += 5 * 60_000;
+    await h.supervisor.onEvent(ev('die', 1));
+    expect(h.alerter.sent[0]).toMatchObject({ kind: 'container.died' });
+  });
+
+  it('a die without a kill is still a crash, even right after a kill of another container', async () => {
+    const t = 1_000_000;
+    const h = await harness({ now: () => t });
+    await h.supervisor.onEvent({
+      action: 'kill',
+      containerId: 'ctr-other',
+      botId: 'hello',
+      exitCode: null,
+      time: new Date(),
+    });
+    await h.supervisor.onEvent({
+      action: 'die',
+      containerId: 'ctr-hello',
+      botId: 'hello',
+      exitCode: 1,
+      time: new Date(),
+    });
+    expect(h.alerter.sent[0]).toMatchObject({ kind: 'container.died' });
+  });
 });

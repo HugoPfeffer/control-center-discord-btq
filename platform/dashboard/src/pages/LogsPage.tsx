@@ -23,15 +23,18 @@ import {
 
 const BUFFER_CAP = 2000;
 const RECONNECT_DELAY_MS = 2000;
+const MAX_RECONNECT_DELAY_MS = 30_000;
 const TAIL_LINES = 500;
 const FOLLOW_SLACK_PX = 20;
 
-type Connection = 'connecting' | 'connected' | 'reconnecting';
+/** 'ended': the bot is not running, so the stream was not reopened after it closed. */
+type Connection = 'connecting' | 'connected' | 'reconnecting' | 'ended';
 
 const CONNECTION_TONES: Record<Connection, Tone> = {
   connecting: 'neutral',
   connected: 'good',
   reconnecting: 'warn',
+  ended: 'neutral',
 };
 
 interface LogEntry {
@@ -156,6 +159,9 @@ function LogsPageInner({
   const [search, setSearch] = useState('');
   const [follow, setFollow] = useState(true);
   const viewRef = useRef<HTMLDivElement>(null);
+  // A container that is not running closes its log follow as soon as the tail is replayed. Reopening
+  // it would loop, so the stream reconnects only while the bot runs (or its state is not known yet).
+  const stopped = bot !== undefined && bot.state !== 'running';
   const levelId = useId();
   const searchId = useId();
   const followId = useId();
@@ -165,6 +171,7 @@ function LogsPageInner({
     let source: EventSource | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let key = 0;
+    let failures = 0;
 
     const connect = (): void => {
       const current = new EventSource(logStreamUrl(botId, TAIL_LINES));
@@ -173,6 +180,7 @@ function LogsPageInner({
       // reading and only the held lines are replaced by the replay.
       current.onopen = () => {
         if (!alive) return;
+        failures = 0;
         setConnection('connected');
         setErrorMessage(null);
         setFeed((previous) =>
@@ -202,8 +210,15 @@ function LogsPageInner({
         if (!alive) return;
         const data: unknown = event instanceof MessageEvent ? event.data : undefined;
         setErrorMessage(parseServerError(data));
+        if (stopped) {
+          setConnection('ended');
+          return;
+        }
         setConnection('reconnecting');
-        timer = setTimeout(connect, RECONNECT_DELAY_MS);
+        // Doubles from 2 s up to 30 s while the stream keeps failing.
+        const delay = Math.min(RECONNECT_DELAY_MS * 2 ** failures, MAX_RECONNECT_DELAY_MS);
+        failures += 1;
+        timer = setTimeout(connect, delay);
       };
     };
 
@@ -213,7 +228,7 @@ function LogsPageInner({
       clearTimeout(timer);
       source?.close();
     };
-  }, [botId]);
+  }, [botId, stopped]);
 
   const visible = feed.lines.filter((entry) => matchesFilter(entry.line, minLevel, search));
   const lastKey = visible.at(-1)?.key;
@@ -313,6 +328,11 @@ function LogsPageInner({
             </label>
           </div>
           <div className="row">
+            {connection === 'ended' ? (
+              <span className="muted">
+                The bot is not running. Showing its last output; the stream reopens when it starts.
+              </span>
+            ) : null}
             {errorMessage === null ? null : (
               <span className="notice notice-error" role="alert">
                 {errorMessage}

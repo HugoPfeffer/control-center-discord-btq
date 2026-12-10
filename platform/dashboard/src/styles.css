@@ -326,8 +326,7 @@ a {
   gap: 20px;
 }
 
-.topline,
-.page-header {
+.topline {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
@@ -335,8 +334,7 @@ a {
   gap: 12px;
 }
 
-.topline p,
-.page-header p {
+.topline p {
   margin: 4px 0 0;
 }
 
@@ -690,12 +688,6 @@ a {
   gap: 14px;
 }
 
-.scope-label {
-  padding-bottom: 11px;
-  font-size: 13px;
-  color: var(--muted);
-}
-
 .scope-tabs {
   display: flex;
   flex: 1;
@@ -782,20 +774,6 @@ a {
 
 .bot-link:hover {
   color: var(--mint);
-}
-
-.meter {
-  height: 6px;
-  min-width: 90px;
-  margin-bottom: 8px;
-  border-radius: 99px;
-  background: var(--track);
-}
-
-.meter i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
 }
 
 dl {
@@ -1033,14 +1011,6 @@ dd {
   font-size: 14px;
 }
 
-.field-head {
-  gap: 10px;
-}
-
-.field-head label {
-  margin-right: auto;
-}
-
 .field-help {
   font-size: 13px;
   color: var(--muted);
@@ -1049,14 +1019,6 @@ dd {
 .field-error {
   font-size: 13px;
   color: var(--red);
-}
-
-.inline-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 500 !important;
 }
 
 input[type='checkbox'] {
@@ -1076,17 +1038,6 @@ fieldset {
 legend {
   padding: 0 6px;
   font-weight: 650;
-}
-
-.array-item {
-  margin-bottom: 10px;
-  padding: 12px 14px;
-  background: var(--surface-2);
-  border-radius: 12px;
-}
-
-.form-body {
-  min-width: 0;
 }
 
 .inline-confirm {
@@ -1145,18 +1096,6 @@ pre.mono {
   padding: 10px 12px;
   background: var(--surface-2);
   border-radius: 12px;
-}
-
-.guild-mark {
-  width: 34px;
-  height: 34px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--mint-soft);
-  color: var(--mint);
-  font-weight: 700;
 }
 
 /* Logs */

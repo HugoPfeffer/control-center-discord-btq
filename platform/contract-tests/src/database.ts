@@ -55,11 +55,6 @@ export function connect(url: string): SqlClient {
   };
 }
 
-/** Same rule as the control plane: bot ids with dashes become underscores. Production names only; never used for provisioning. */
-export function roleFor(botId: string): string {
-  return `bot_${botId.replaceAll('-', '_')}`;
-}
-
 /** Prefix every throwaway role and schema carries. Production names never start with it. */
 const THROWAWAY_PREFIX = 'ct_';
 
@@ -192,6 +187,18 @@ export function migrationFiles(botDir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((name) => MIGRATION_FILE.test(name))
+    .sort();
+}
+
+/**
+ * `.sql` entries in `<botDir>/migrations` whose name the SDK rejects. The SDK
+ * never applies them, so they must fail the check instead of passing silently.
+ */
+export function misnamedMigrations(botDir: string): string[] {
+  const dir = join(botDir, 'migrations');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => /\.sql$/i.test(name) && !MIGRATION_FILE.test(name))
     .sort();
 }
 

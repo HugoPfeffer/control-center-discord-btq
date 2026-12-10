@@ -1,6 +1,6 @@
 # Overview
 
-**Status:** foundation design, stage 1. Last updated 2026-12-07.
+**Status:** stage 1 complete and deployed to the VM (release `ae6d8f1`, 2026-12-08). Production acceptance is 9 of 14 checks; the results are in [08-stage-1-plan.md](08-stage-1-plan.md). Last updated 2026-12-09.
 
 ## What this is
 
@@ -53,6 +53,8 @@ Deferred:
 3. The dashboard lists both bots, shows their health, restarts one, tails its logs, and edits one config value that the bot applies without a restart.
 4. The GCP infrastructure is created by Terraform from the repository, and a push to `main` builds, deploys and smoke tests the platform on the VM, rolling back automatically on failure.
 5. The contract test suite passes against both bots, and CI runs lint, type checks, unit tests and the contract tests on every push.
+
+Stage 1 closed with these items partly carried over. Item 2 (`hello` answers in Discord) and item 4 (automatic rollback on a deliberately broken commit) are not fully verified, and item 3's second-server check is open. The checks, with evidence, are in [08-stage-1-plan.md](08-stage-1-plan.md#acceptance-checklist).
 
 ## Document map
 

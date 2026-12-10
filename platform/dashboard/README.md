@@ -25,34 +25,44 @@ platform/dashboard/
   e2e/                      # Playwright specs
   src/
     main.tsx                # createRoot, BrowserRouter, <App/>
-    App.tsx                 # auth gate + routes
+    App.tsx                 # auth gate and routes
     styles.css
     generated/api.ts        # openapi-typescript output. Never edit.
     api/
-      types.ts              # named aliases over generated types (Bot, ConfigView, ...)
+      types.ts              # named aliases over generated types (Bot, ConfigView, Guild, ...)
       client.ts             # one function per endpoint, ApiError, onUnauthorized
     hooks/
       usePolling.ts
       useAsyncAction.ts
-    components/             # Layout, Card, Tile, PageHeader, HealthStrip, LatencyChart, BotHeader, BotActions,
-                            # InlineConfirm, Announcer, StatusBadge (Badge.tsx), Icon, Spinner, ErrorNote, TimeAgo,
-                            # tones.ts (botTone), botLock.ts
+    components/             # Layout, Card, Tile, PageHeader, BotHeader, BotActions, HealthStrip, LatencyChart,
+                            # InlineConfirm, Announcer, Badge.tsx (Badge, StatusBadge), Icon, Spinner, ErrorNote,
+                            # TimeAgo, tones.ts (botTone), botLock.ts, testFixtures.ts (makeBot for tests)
     schema-form/
       types.ts              # ConfigSchema, PropertySchema, FieldError
       SchemaForm.tsx        # the public component
       fields.tsx            # one field renderer per supported shape
       model.ts              # pure helpers: ordering, grouping, defaults, error lookup
+      idScope.ts            # the per-instance id prefix that every control's id starts with
       UnsupportedSchemaError.ts
+      embed/                # the embed widget, see "Embed widget"
       fixtures/cs2-tracker.schema.json
       SchemaForm.test.tsx
-      all-manifests.test.tsx  # the snapshot test over every bots/*/bot.manifest.json
+      all-manifests.test.tsx  # snapshot test over every bot manifest, see rule 8
     pages/
       LoginPage.tsx
-      BotsPage.tsx
+      BotsPage.tsx            # Overview; rows of the "Needs attention" card come from problems.ts
       BotDetailPage.tsx
-      ConfigPage.tsx
+      ConfigPage.tsx          # the scope tabs and the guild list; renders the three tabs below
+      ConfigGlobalTab.tsx
+      ConfigGuildTab.tsx
+      ConfigHistoryTab.tsx
+      ConfigSaveBar.tsx       # the sticky save bar of a form panel
+      configDraft.ts          # useConfigDraft: the draft, its baseline and the three-way rebase
       LogsPage.tsx
+      logFormat.ts            # parses and caps log lines, filters them, reads stream events
       PlatformPage.tsx
+      problems.ts             # the Overview "Needs attention" rows, a pure function
+      botFormat.ts            # delivery labels, health ok share, summarizePayload, pluralize
     test/setup.ts
 ```
 
@@ -121,9 +131,9 @@ Card(props: { title: string; sub?: ReactNode; right?: ReactNode; span?: 1 | 2 | 
 Tile(props: { icon: IconName; tone: Tone; value: ReactNode; label: string; note?: ReactNode })
   // stat tile: icon tinted by tone, large value, label, small note in the tone colour (muted tone -> muted note)
 Icon(props: { name: IconName; className?: string })   // inline SVG, aria-hidden; icons: grid, bot, server, power, users,
-                                                      // refresh, bell, activity, signal, check, alert, logout, copy
+                                                      // refresh, bell, activity, signal, check, alert, logout
 Badge(props: { tone: Tone; title?: string; children })         // Tone = 'good' | 'warn' | 'bad' | 'neutral'
-StatusBadge(props: { value: string })                          // unchanged tone mapping (below)
+StatusBadge(props: { value: string })                          // tone table below; text is the value with "_" -> " "
 HealthStrip(props: { buckets: HealthBucket[]; label: string; compact?: boolean })
   // role="img", aria-label = `${label} health, last 24 hours: ${stripWords(buckets)}`; one cell per bucket,
   // flex 1 1 0 / min-width 0, classes health-ok|degraded|starting|stopping|unreachable|none; compact = 28 px tall
@@ -144,18 +154,31 @@ BotActions(props: { bot: Bot; where: string; onChanged: () => void })
 Announcer / useAnnounce(): (text: string) => void
   // one visually hidden role="status" aria-live="polite" region mounted once by App, outside the routed content,
   // so saves, restarts and test alerts are read out even though the page re-renders
-Spinner, ErrorNote, TimeAgo   // unchanged
+Spinner(props: { label?: string })       // role="status"; shows "Loading" when no label is given
+ErrorNote(props: { error: unknown })     // role="alert"; renders nothing for null or undefined; an Error (ApiError included)
+                                         // shows its message, a string shows itself, anything else "Unexpected error"
+TimeAgo(props: { iso: string | null })   // "just now" under 10 s, then "N s ago", "N min ago", "N h ago", "N d ago"; the title is
+                                         // the ISO string; "never" for null
 ```
 
-`ConfirmButton` (window.confirm) is removed; every confirmation is `InlineConfirm`. `BotActions` lives in `components/`, not `pages/`.
+Every confirmation is `InlineConfirm`; the dashboard never calls `window.confirm`. `BotActions` lives in `components/`, not `pages/`.
+
+StatusBadge tones (`components/Badge.tsx`): `good` for `ok` and `running`; `warn` for `degraded`, `starting`, `stopping` and `stale`; `bad` for `unreachable` and `crash_looping`; every other value is `neutral`.
 
 Tones and colour: `botTone(bot)` is the single source for a bot's colour. `bad`: state `crash_looping`, or running with health `unreachable`. `warn`: `unprovisioned`, `unknown`, health `degraded`, or a config push that failed (`config.stale && config.lastError`). `neutral`: `stopped`, `starting`/`stopping`, or no health yet. `good`: running, health ok, config applied. Colour carries status only: mint (`--mint`) is also the accent for the active nav item, focus rings and primary buttons, but no decorative series colours exist. Status is never colour alone; every dot, cell and tile has words next to it or in its accessible name.
 
 ### Hooks
 
 ```ts
-usePolling<T>(load, intervalMs, deps); // unchanged
-useAsyncAction<A>(action); // unchanged
+usePolling<T>(load: () => Promise<T>, intervalMs: number, deps: readonly unknown[]):
+  { data: T | undefined; error: unknown; loading: boolean; refresh: () => Promise<void> }
+  // Loads at once and every intervalMs. A failed load sets `error` and keeps the last `data`; a successful load
+  // clears `error`. Only the most recently started load may write state, so a slow poll cannot overwrite a newer
+  // refresh(). A change in `deps` drops `data` and starts a new cycle. Results that arrive after unmount or after
+  // a deps change are ignored. refresh() runs one load now and restarts the interval.
+useAsyncAction<A extends unknown[]>(action: (...args: A) => Promise<void>):
+  { run: (...args: A) => Promise<void>; pending: boolean; error: unknown; clearError: () => void }
+  // run sets pending and clears the error, runs the action, and records a thrown error in `error`. run never rejects.
 ```
 
 CSS class names from `src/styles.css`: `shell`, `side`, `main`, `grid`, `span2`, `span3`, `keep`, `fill`, `card`, `card-head`, `tiles`, `tile`, `table`, `badge badge-good|warn|bad|neutral`, `btn`, `btn-primary`, `btn-danger`, `btn-small`, `pill-tabs`, `scope-tabs`, `tab`, `tab-active`, `field`, `field-help`, `field-error`, `muted`, `small`, `mono`, `row`, `stack`, `log-view`, `log-line`, `log-debug|info|warn|error`, `health-strip`, `health-cell`, `strips`, `issues`, `issue`, `cmd`, `savebar`, `notice`, `notice-warn`, `notice-error`, `sr`.
@@ -211,7 +234,7 @@ Every page starts with `PageHeader`; bot pages put a crumb ("Overview / <name>")
    - The card's sub is "N problems, worst first" (severity above 0), or "Nothing broken; in progress below" when only severity 0 rows exist. With no rows at all it shows a check icon and "All bots healthy" / "Every bot is running, answering health checks and on its latest configuration."
    - Each row: icon (alert, or power for neutral) in the tone colour, the bot name linking to its page, a Badge with the tag, the text, the fix at the right (stacked under the text at 700 px and below). Each fix has an `aria-label` naming the bot.
 2. **Fleet today** (`Card`, class `fill`, sub "This VM, right now"): four `Tile`s in a 2 by 2 grid. "Bots running" `running / total` (good when all run, warn otherwise; note "N not provisioned", "N not running" or "all of them"); "Guild installs" (sum of `guildCount`; neutral; note "across N bots"); "Config not applied" (count of stale bots; warn when any, else neutral; note "N push failed" or "all applied"); "Health checks ok" (the ok share of all buckets with data in the summary, "97%"; good at 99 % and above, warn below, bad below 90 %; note "last 24 h").
-3. **Bots** (`Card span 3`, sub "Open a bot for its health, configuration and logs"): a table with columns #, Bot (name linking to its page; below it `id · version · N guilds` and "Intents: …" with privileged intents as badges), Health, 24 h (a compact `HealthStrip`, then the latest status badge and "97% ok · checked 12 s ago"), State (StatusBadge), Config (delivery text as before: "defaults", "v3 applied", "v4 pending", or a warn badge "v4 not applied" with `lastError` as its title), Actions (`BotActions where="table"`). Wrapped in a horizontal scroller below 900 px.
+3. **Bots** (`Card span 3`, sub "Open a bot for its health, configuration and logs"): a table with columns #, Bot (name linking to its page; below it `id · version · N guilds` and "Intents: …" with privileged intents as badges), Health, 24 h (a compact `HealthStrip`, then the latest status badge and "97% ok · checked 12 s ago"), State (StatusBadge), Config (delivery text: "defaults", "v3 applied", "v4 pending", or a warn badge "v4 not applied" with `lastError` as its title), Actions (`BotActions where="table"`). Wrapped in a horizontal scroller below 900 px.
 4. **Last 24 hours** (`Card span 3`, sub "Worst health status per 15 minutes, newest on the right"): a grid with one row per bot: name link, `HealthStrip compact`, and `stripWords` in a third column, so every strip has the same width and the same time axis. At 1100 px and below the words move under the strip; at 700 px and below name, strip and words stack. `HealthLegend` under it.
 
 **BotDetailPage.** Crumb, title (bot name), sub (description or "No description in the manifest"), `BotHeader`. Then:
@@ -226,14 +249,26 @@ Every page starts with `PageHeader`; bot pages put a crumb ("Overview / <name>")
 **ConfigPage.** Crumb, title, `BotHeader` with Configuration active. One card "Configuration":
 
 - Card sub: the status line "stored vN · bot runs vM", or "applying…" while a push is in flight. When the push failed (`delivery.stale && delivery.lastError`) a `notice-warn` under it: "The bot did not apply vN: <lastError>" with a "Send again" button (`resendConfig`, then refetch; announce the result).
-- Scope selector: a row labelled "Editing" then underline tabs (`scope-tabs`, `role="tablist"` with `aria-label="Configuration scope"`): Global, one per guild, History. Same tab rules as before (panels stay mounted, "(unsaved)" marker, guild tabs only with `capabilities.guildOverrides`, the add-by-id form when guilds are unavailable).
+- Scope selector: a row labelled "Editing" then underline tabs (`scope-tabs`, `role="tablist"` with `aria-label="Configuration scope"`): Global, one per guild, History.
+  - Every tab panel stays mounted; inactive panels are hidden, so unsaved edits survive switching tabs.
+  - A tab with unsaved edits reads "<name> (unsaved)". History is named by its revisions, and a guild tab by the guild's name when it is known, else by its id.
+  - Guild tabs exist only when `capabilities.guildOverrides` is true. Their list is the union of: the guilds of the last successful `/guilds` answer, the guilds that have stored overrides, the guilds added by id in this session, and the guilds with unsaved edits. A `/guilds` answer marked `unavailable` (503, the bot is down or restarting) keeps the previous guild list, so a live tab and its unsaved edits survive it. A successful answer replaces the list.
+  - The "Add server by id" form appears only when overrides are supported and there are no live and no stored guilds. Ids are 15 to 22 digits.
 - Each form panel ends with a sticky **save bar** (`savebar`, sticky at `bottom: calc(12px + env(safe-area-inset-bottom, 0px))`, raised shadow; class `dirty` adds a mint border while there are unsaved edits): at the left a status text with `id` and `tabIndex={-1}`: "N fields changed" (top-level keys whose value differs from the saved one), a failed save's "Not saved: N fields need attention." in red while those errors remain, "Saved as vN" in mint after a save, otherwise a muted "No unsaved changes"; at the right Discard and Save (Save disabled when nothing changed). After Save or Discard, focus moves to the status text and the outcome is announced. After a failed save focus moves to the first field with an error. Editing a field removes that field's server error, and when none remain the failed-save message goes too.
 - Restart required: shown only after a save that changed an `x-restartRequired` field, as a `notice-warn` above the save bar: "Restart required for some of the saved changes." with `BotActions where="restart"` (so Restart confirms like everywhere else).
 - Guild tab: "Remove all overrides" asks with `InlineConfirm`; when the tab has unsaved edits the question adds "Unsaved changes here will be lost."
-- History tab: the revisions table; "Restore" asks with `InlineConfirm` ("Restore v5?"), adding "Unsaved changes to <scope> will be lost." when that scope's tab is dirty.
-- The rest is unchanged: 400 details go to SchemaForm as `errors`; when the stored config changes under unsaved edits, untouched fields follow the server and a notice says so.
+- History tab: the revisions table; "Restore" asks with `InlineConfirm` ("Restore v5?"). When that scope's tab has unsaved edits the question adds "Your unsaved changes to <scope> stay on top of the restored version." A restore keeps those edits: the restored values show in every field the operator did not edit, and the edited fields keep the operator's values. The restore itself is not discarded, and nothing is saved until Save is pressed.
+- 400 details go to SchemaForm as `errors`. When the stored configuration changes while a tab has unsaved edits, untouched fields follow the server, edited fields keep the operator's values, and a notice says so.
 
-**LogsPage.** Crumb, title, `BotHeader` with Logs active, then a `Card span 3` "Live output" whose right slot is the connection badge. Behaviour unchanged (filters, search, pause, clear, download, follow).
+**LogsPage.** Crumb, title, `BotHeader` with Logs active, then a `Card span 3` "Live output" whose right slot is the connection badge. The bot is polled every 5 s for the header and for its state.
+
+- **Stream.** `EventSource` on `logStreamUrl(id, 500)`. The server replays the tail on every connection. The view holds at most 2000 lines; the oldest are dropped.
+- **Connection badge.** `connecting` (neutral), `connected` (good), `reconnecting` (warn), `ended` (neutral). A server `event: error` message is shown in a `role="alert"` line; a plain transport failure shows none.
+- **Reconnect.** After an error the stream reopens after 2 s. Each failed attempt doubles the delay, up to 30 s; an open stream resets it.
+- **Stopped bot.** When the bot's state is not `running`, the stream is opened once to show its last output. When it closes, the badge reads `ended` and a note says "The bot is not running. Showing its last output; the stream reopens when it starts." Nothing reconnects until the polled state becomes `running`, and then the stream reopens. A bot with no container answers 409, which shows as `ended` with the server's message.
+- **Replay.** Each open replaces the view with the replay (cleared when not paused). While paused, the replay is held and replaces the held lines on Resume instead of being appended; the "N new lines" count shows what is held.
+- **Controls.** Minimum level (All (debug), Info, Warn, Error; lines with no parsed level always pass). Search over the raw line, case-insensitive. Pause/Resume (paused lines are held, not dropped). Clear empties the view and the held lines. Download saves the buffer (with held lines) as a `.log` file. Follow scrolls to the newest line; it turns off when the user scrolls more than 20 px above the bottom and turns on again at the bottom.
+- **Lines.** JSON lines show time (time only), level, message and the remaining fields as dimmed `key=value`; other lines show raw, and stderr is marked. The view is `role="log"` named "Bot logs".
 
 **PlatformPage.** Title "Platform", sub "The control plane and the VM it runs on". Four tiles: Control plane (version, note "started x ago"), Postgres (ok / down in tone), Docker (ok / down, note "server vX · N containers"), Alerts ("webhook set" good / "no webhook" warn). Cards: Operators (the allowlist ids, read only), Alerts ("Send test alert" with its result, announced), Bots (each bot with its status dot and words, linking to it), Recent events (same table and tones as the bot page).
 
@@ -281,7 +316,7 @@ Rules:
 
    String `minLength`/`maxLength`/`pattern` map to the matching HTML attributes. Array `minItems`/`maxItems` disable Remove/Add at the bounds. A new array item is: the item schema's `default`, else for an object the object built from its properties' defaults (missing default: `""` for string, `0` for number, `false` for boolean, `null` if the type allows null), else the same primitive fallbacks.
 
-8. **No raw JSON fallback.** Any other shape throws `UnsupportedSchemaError` (message names the JSON pointer and the reason) during render. There is no generic JSON textarea and no element with a `data-fallback` attribute may ever be rendered. `all-manifests.test.tsx` renders every `bots/*/bot.manifest.json` in both modes plus `fixtures/cs2-tracker.schema.json`, asserts nothing throws and nothing has `data-fallback`, and snapshots the markup. A bot whose schema the dashboard cannot render fails CI.
+8. **No raw JSON fallback.** Any other shape throws `UnsupportedSchemaError` (message names the JSON pointer and the reason) during render. There is no generic JSON textarea and no element with a `data-fallback` attribute may ever be rendered. `all-manifests.test.tsx` renders every `bots/*/bot.manifest.json`, the dev-stack demo bot's manifest (`tools/dev-stack/demo-bot/bot.manifest.json`) and `fixtures/cs2-tracker.schema.json`, in both modes, asserts nothing throws and nothing has `data-fallback`, and snapshots the markup. A bot whose schema the dashboard cannot render fails CI.
 9. **Errors.** A `FieldError` whose `path` equals a field's pointer renders under that field with `role="alert"`. Errors with an empty path or a path that matches no field render in a summary block at the top of the form.
 
 ### Embed widget

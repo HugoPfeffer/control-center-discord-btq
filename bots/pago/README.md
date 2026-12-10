@@ -87,7 +87,7 @@ On the VM the bot's Discord identity comes from two GitHub Actions settings, des
 ```sh
 pnpm --filter @platform/bot-pago... build
 pnpm --filter @platform/bot-pago test
-pnpm contract-test bots/pago --postgres-admin-url "$TEST_POSTGRES_ADMIN_URL"
+CONTRACT_TEST_POSTGRES_ADMIN_URL=postgres://postgres:<pw>@127.0.0.1:5432/platform pnpm contract-test bots/pago
 ```
 
 Give the contract test a disposable Postgres admin URL so its database check runs; without one that check is skipped. `test/store.integration.test.ts` runs the real migration and queries when `TEST_DATABASE_URL` points at a Postgres admin connection, and is skipped otherwise.

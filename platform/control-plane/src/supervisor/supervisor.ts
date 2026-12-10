@@ -38,6 +38,12 @@ export class SupervisorError extends Error {
   }
 }
 
+/**
+ * How long after a `kill` event a container's exit is still attributed to Docker
+ * (docker stop, compose recreate or down send kill, then die). A later die is a crash.
+ */
+const KILL_WINDOW_MS = 30_000;
+
 /** Identifies one start of one container. A redeploy changes the id, a restart the start time. */
 function startKey(container: ContainerSummary): string {
   return `${container.id}@${container.startedAt?.toISOString() ?? ''}`;
@@ -57,6 +63,8 @@ export class Supervisor {
   private readonly dieTimes = new Map<string, number[]>();
   /** Bot id -> time until which exits count as deliberate (stop, restart, crash-loop stop). */
   private readonly deliberateUntil = new Map<string, number>();
+  /** Container id -> when Docker reported a `kill` for it. Consumed by the container's `die`. */
+  private readonly killedAt = new Map<string, number>();
   private readonly clients = new Map<string, BotClient>();
   /** Bot id -> the container start (see `startKey`) whose manifest was read, and that manifest. */
   private readonly manifestReadFor = new Map<string, { key: string; manifest: Manifest | null }>();
@@ -126,6 +134,7 @@ export class Supervisor {
         }
         continue;
       }
+      if (container.state === 'running') await this.adoptExternalStart(row);
       const state = this.stateFor(row, container);
       const patch: Parameters<Store['updateBot']>[1] = { lastSeenAt: new Date() };
       if (state !== row.state) patch.state = state;
@@ -133,6 +142,23 @@ export class Supervisor {
       row.state = state;
       await this.syncManifest(row);
     }
+  }
+
+  /**
+   * A container that runs while its row says stopped was started outside the
+   * dashboard: a deploy or `docker compose up`. The `start` event is the usual
+   * signal, but the control plane itself is often recreated in the same deploy
+   * and misses it, so discovery checks too. Exits are deliberate only while the
+   * row says stopped, so this must run before a later crash is judged.
+   */
+  private async adoptExternalStart(row: BotRow): Promise<void> {
+    if (row.desiredState !== 'stopped') return;
+    if (this.now() < (this.deliberateUntil.get(row.id) ?? 0)) return;
+    // Set in memory before the first await: a die handled meanwhile must not read the old row.
+    row.desiredState = 'running';
+    this.dieTimes.delete(row.id);
+    await this.o.store.updateBot(row.id, { desiredState: 'running' });
+    await this.o.store.insertEvent(row.id, 'bot.started_externally');
   }
 
   private stateFor(row: BotRow, c: ContainerSummary): BotState {
@@ -258,10 +284,23 @@ export class Supervisor {
   async onEvent(event: DockerEvent): Promise<void> {
     if (!event.botId) return;
     const id = event.botId;
+    if (event.action === 'kill') {
+      // docker stop, compose recreate and compose down send kill before die; a crash sends only die.
+      const now = this.now();
+      for (const [containerId, at] of this.killedAt) {
+        if (now - at >= KILL_WINDOW_MS) this.killedAt.delete(containerId);
+      }
+      this.killedAt.set(event.containerId, now);
+      return;
+    }
     if (event.action === 'die') {
       const until = this.deliberateUntil.get(id) ?? 0;
       const rt = this.runtimes.get(id);
-      const deliberate = this.now() < until || rt?.row?.desiredState === 'stopped';
+      const killedAt = this.killedAt.get(event.containerId);
+      this.killedAt.delete(event.containerId);
+      const killedByDocker = killedAt !== undefined && this.now() - killedAt < KILL_WINDOW_MS;
+      const deliberate =
+        this.now() < until || rt?.row?.desiredState === 'stopped' || killedByDocker;
       await this.o.store.insertEvent(id, 'container.die', { exitCode: event.exitCode, deliberate });
       if (deliberate) {
         await this.refresh();
@@ -306,6 +345,10 @@ export class Supervisor {
       return;
     }
     if (event.action === 'start') {
+      const rt = this.runtimes.get(id);
+      // Only Compose (a deploy, or `docker compose up`) starts a container whose row says stopped:
+      // the operator's own start sets desiredState first. The stop ended with the old container.
+      if (rt?.row) await this.adoptExternalStart(rt.row);
       await this.o.store.insertEvent(id, 'container.start');
       this.clients.delete(id);
       await this.refresh();
@@ -313,6 +356,7 @@ export class Supervisor {
     }
     if (event.action === 'destroy') {
       this.clients.delete(id);
+      this.killedAt.delete(event.containerId);
       await this.refresh();
     }
   }

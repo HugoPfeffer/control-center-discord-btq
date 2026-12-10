@@ -50,13 +50,13 @@ Rules:
 
 The bot serves HTTP on port `8080` on the internal network. Every request from the control plane carries `Authorization: Bearer <PLATFORM_BOT_TOKEN>`. Requests without it get `401`. The token is per bot and comes from the bot's env file.
 
-| Method and path     | Purpose                                                                                                        | Response                                                                               |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `GET /v1/manifest`  | Identity and schema.                                                                                           | The manifest.                                                                          |
-| `GET /v1/health`    | Liveness and status. Must answer within 1 s even while the bot is busy.                                        | See below.                                                                             |
-| `GET /v1/guilds`    | Guilds the bot is currently in, from the gateway cache. The dashboard needs this to offer per-guild overrides. | `{ "guilds": [{ "id", "name", "iconUrl" }] }`                                          |
-| `POST /v1/config`   | New effective config. Body is `{ "version": n, "global": {...}, "guilds": { "<guildId>": {...} } }`.           | `200 { "appliedVersion": n }` once applied. `422` with a reason if the bot rejects it. |
-| `POST /v1/shutdown` | Begin graceful shutdown. The control plane calls this before `docker stop`.                                    | `202`. Bot exits 0 within 10 s.                                                        |
+| Method and path     | Purpose                                                                                                                                                                           | Response                                                                               |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `GET /v1/manifest`  | Identity and schema.                                                                                                                                                              | The manifest.                                                                          |
+| `GET /v1/health`    | Liveness and status. Must answer within 1 s even while the bot is busy.                                                                                                           | See below.                                                                             |
+| `GET /v1/guilds`    | Guilds the bot is currently in, from the gateway cache. The dashboard needs this to offer per-guild overrides. Open decision OD-17: what it returns while the gateway reconnects. | `{ "guilds": [{ "id", "name", "iconUrl" }] }`                                          |
+| `POST /v1/config`   | New effective config. Body is `{ "version": n, "global": {...}, "guilds": { "<guildId>": {...} } }`.                                                                              | `200 { "appliedVersion": n }` once applied. `422` with a reason if the bot rejects it. |
+| `POST /v1/shutdown` | Begin graceful shutdown. The control plane calls this before `docker stop`.                                                                                                       | `202`. Bot exits 0 within 10 s.                                                        |
 
 Health response:
 
@@ -120,7 +120,7 @@ Nothing else is guaranteed. Bot-specific secrets go in the same env file and are
 - A bot writes only to its own schema. The role makes anything else fail.
 - The bot owns its migrations and runs them at startup. The platform guarantees a single instance per bot, so there is no concurrent-migration problem.
 - Key per-guild data by `guild_id` from day one, even if the bot runs in one guild today.
-- Expect concurrent interactions from different users. The reference bot's optimistic concurrency on `updated_at` is the pattern to follow for read-modify-write state.
+- Expect concurrent interactions from different users. Rows that are read, modified and written back carry `updated_at timestamptz not null default now()`. The write is `update ... set ..., updated_at = now() where <key> and updated_at = $read`, and zero affected rows is a conflict: re-read, then retry or tell the member. See [add-migration](playbooks/add-migration.md). No bot in this repository uses the pattern yet.
 
 ### Scheduling
 
@@ -163,7 +163,7 @@ What it checks:
 4. Health answers within 1 s under a config push.
 5. A config push with a valid body is acknowledged and `configVersion` in health reflects it. An invalid body returns 422 and health is unchanged.
 6. Startup with the control plane unreachable still reaches `degraded` within 60 s.
-7. `POST /v1/shutdown` leads to exit code 0 within 10 s.
+7. `POST /v1/shutdown` leads to exit code 0 within 10 s. A `SIGTERM` sent to a fresh target during startup, before the config fetch completes, also exits 0 within 10 s.
 8. Log lines on stdout are valid JSON with the required fields. No line contains the bot token.
 9. The container does not run as root, and the repository shape in section 4 is complete.
 10. Given a database, the bot stays inside its schema. The runner creates a throwaway role and schema with the same grants `control-plane provision` gives (role with `USAGE` and `CREATE` on its own schema, `search_path` set to it, nothing on `public`) under a name that is never a production name (`ct_<id>_<random>`), hands the bot that `DATABASE_URL`, and after the run asserts: health reported `checks.database: ok`; the `_migrations` table exists in the bot's schema; every `migrations/NNNN_*.sql` file is recorded in it exactly once; the role owns no table outside its schema. Then it drops both, and only what it created in that run. It refuses to run against a database that holds the real `platform` schema. Skipped, and reported as skipped, when the runner has no Postgres to provision in.

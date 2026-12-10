@@ -38,6 +38,19 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-32 | The VM carries no git checkout and builds nothing. Images come from a registry; compose files are copied by the deploy.                               |
 | D-33 | GCP region is `us-central1`, zone `us-central1-a`: the cheapest tier. Latency is irrelevant for a bot.                                                |
 | D-34 | Images live on GitHub Container Registry, public, instead of Artifact Registry.                                                                       |
+| D-35 | How the TypeScript SDK derives types from the protocol.                                                                                               |
+| D-36 | Contract-test mode shortcuts and the local runner.                                                                                                    |
+| D-37 | Dashboard API spec lives with the control plane; sessions minted from the CLI.                                                                        |
+| D-38 | Hand-written schema form, no form library.                                                                                                            |
+| D-39 | A dev stack without Docker; Caddy serves the dashboard from M3.                                                                                       |
+| D-40 | The platform bot is configuration only; contract tests get a real Postgres.                                                                           |
+| D-41 | Serve the dashboard on the VM's reserved IPv4 address.                                                                                                |
+| D-42 | Bots are configured and managed only in the Control Center.                                                                                           |
+| D-43 | An embed builder widget in the config schema.                                                                                                         |
+| D-44 | Re-send stored configuration; health history in buckets.                                                                                              |
+| D-45 | Conditional preview samples for the embed widget.                                                                                                     |
+| D-46 | VM size and OS accepted at M6 (closes OD-01 and OD-02).                                                                                               |
+| D-47 | Generated protocol types come from the bot protocol only (clarifies D-35).                                                                            |
 
 ---
 
@@ -216,6 +229,8 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 **Considered:** hand-written protocol types (drift by construction); `json-schema-to-typescript` for config types (a runtime dependency of every bot image for a dev-time task, and it accepts schemas the rules forbid).
 **Why:** The protocol folder must be the source. Generation plus a drift check makes that mechanical for the TypeScript side; the contract tests validate the wire against the same YAML, so a Python SDK is held to the same document. The config generator is small because the config model is deliberately small.
 
+**Clarified 2026-12-09 by D-47:** only `bot.openapi.yaml` is generated from now on. `control-plane.openapi.yaml` no longer produces a generated file.
+
 ### D-36. Contract-test mode shortcuts and the local runner
 
 **Decided 2026-12-07.** With `DISCORD_TOKEN=contract-test` the SDK also shortens the startup config-fetch window from 60 s to 3 s, so the suite stays fast while still exercising the degraded-on-defaults path. The SDK honours `PROTOCOL_PORT` to listen on a port other than 8080; the platform never sets it, the contract-test runner's `--local` mode does. `pnpm contract-test bots/<id> --local` runs the built TypeScript bot as a child process when Docker is unavailable and reports the non-root image check as skipped; CI always runs the Docker mode.
@@ -271,3 +286,15 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 **Decided 2026-12-09.** An entry in `x-ui.previewValues` may be `{ "when": "<boolean property>", "true": "…", "false": "…" }` as well as a string, and `{field}` inside a sample is filled from the current value of that top-level string or number property. The contract tests check that `when` names a top-level boolean property. `bots/pago` uses it so the preview's ranking follows `showMedals` and the point labels. The contract version stays `1`, as in D-43: an optional, additive hint for the dashboard's preview only.
 **Considered:** a static sample (the preview contradicts the toggle beside it); letting the dashboard call the bot to render a real preview (a new protocol endpoint for a cosmetic need).
 **Why:** The preview exists to look like the real reply. With a static sample, unticking "Show medals" changed nothing on screen, which reads as a bug (reported on the prototype).
+
+### D-46. VM size and OS accepted at M6
+
+**Recorded 2026-12-09, decided at M6.** Closes OD-01 and OD-02. The production VM runs the Terraform defaults: `e2-small` (`var.machine_type`), and Debian 12 with Docker Engine and the compose plugin (`var.os_image`). The VM has run on these defaults since M6, so this records the accepted defaults and changes nothing.
+**Considered:** `e2-medium` now, for headroom; Rocky with Podman, which the startup script and compose files do not support.
+**Why:** The four stage 1 containers and the two TypeScript bots fit in about 1 GB, and the platform bot and `pago` added little. Every compose example and the startup script assume Docker. A machine-type change is one variable and an in-place restart (`allow_stopping_for_update`). An OS change is ignored by Terraform, because the image is in `lifecycle.ignore_changes`, and needs a deliberate replacement of the VM, which loses the Postgres data until OD-10 (backups) closes. The defaults stay until a Python bot or more bots need the room.
+
+### D-47. Generated protocol types come from the bot protocol only
+
+**Decided 2026-12-09.** The TypeScript SDK generates wire types from `platform/protocol/bot.openapi.yaml` only. The generated `control-plane-protocol.ts` file and its drift check are removed. `control-plane.openapi.yaml` stays in `platform/protocol` as the written description of the one endpoint the control plane serves to bots, but no generator reads it and no test checks the SDK against it. This clarifies D-35.
+**Considered:** keeping generation from both files so the control-plane spec stays checked for drift; hand-writing a test that compares the SDK's platform client with the control-plane spec.
+**Why:** No code imported the generated control-plane types. The SDK's platform client is written by hand against the endpoint, so generation and the drift check guarded a file nothing used. A spec that nothing checks can drift; until a test covers it, changes to that endpoint are checked by review.

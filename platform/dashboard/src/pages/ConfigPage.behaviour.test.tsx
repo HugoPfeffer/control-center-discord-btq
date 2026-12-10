@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -306,9 +306,69 @@ describe('ConfigPage behaviour', () => {
 
     expect(
       screen.getByRole('group', {
-        name: 'Restore v2? Unsaved changes to Global will be lost.',
+        name: 'Restore v2? Your unsaved changes to Global stay on top of the restored version.',
       }),
     ).toBeInTheDocument();
+  });
+
+  it('keeps a live guild tab with unsaved edits when a later guild poll is unavailable', async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(getGuilds)
+        .mockResolvedValueOnce({
+          guilds: [{ id: GUILD_ONE, name: 'Guild One', iconUrl: null }],
+          unavailable: false,
+        })
+        .mockResolvedValue({ guilds: [], unavailable: true });
+      renderPage();
+      await user.click(await screen.findByRole('tab', { name: 'Guild One' }));
+      const panel = within(screen.getByRole('tabpanel', { name: 'Guild One' }));
+      await user.click(panel.getByRole('checkbox', { name: 'Override Greeting for this server' }));
+      expect(screen.getByRole('tab', { name: 'Guild One (unsaved)' })).toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      expect(getGuilds).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('tab', { name: 'Guild One (unsaved)' })).toBeInTheDocument();
+      expect(screen.queryByLabelText('Add server by id')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the form edits after a restore while a scope has unsaved edits', async () => {
+    const user = userEvent.setup();
+    vi.mocked(restoreRevision).mockResolvedValue(3);
+    vi.mocked(listRevisions).mockResolvedValue([
+      {
+        version: 2,
+        guildId: '*',
+        document: { greeting: 'Restored', mode: 'loud' },
+        changedBy: 'hugo',
+        changedAt: '2026-12-08T10:00:00.000Z',
+      },
+    ]);
+    vi.mocked(getConfig).mockResolvedValue(makeConfig());
+    renderPage();
+    await user.clear(await screen.findByLabelText('Greeting'));
+    await user.type(screen.getByLabelText('Greeting'), 'Howdy');
+    await user.click(screen.getByRole('tab', { name: 'History' }));
+    vi.mocked(getConfig).mockResolvedValue(
+      makeConfig({ global: { greeting: 'Restored', mode: 'loud' }, version: 2 }),
+    );
+    const table = screen.getByRole('table', { name: 'Configuration history' });
+    await user.click(within(table).getByRole('button', { name: 'Restore' }));
+    const confirm = screen.getByRole('group', { name: /^Restore v2\?/ });
+    await user.click(within(confirm).getByRole('button', { name: 'Restore' }));
+
+    await waitFor(() => {
+      expect(restoreRevision).toHaveBeenCalledWith('hello', 2);
+    });
+    await user.click(screen.getByRole('tab', { name: 'Global (unsaved)' }));
+    expect(screen.getByLabelText('Greeting')).toHaveValue('Howdy');
   });
 
   it('the page keeps the save bar and status line inside the configuration card', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedKeys, pointerKey, rebaseDraft, valueAtPointer } from './configDraft';
+import { changedKeys, rebaseDraft, valueAtPointer } from './configDraft';
 
 describe('rebaseDraft', () => {
   it('takes the server value for a key the user did not edit', () => {
@@ -69,15 +69,6 @@ describe('changedKeys', () => {
 
   it('is empty for equal documents', () => {
     expect(changedKeys({ a: [1, 2] }, { a: [1, 2] })).toEqual([]);
-  });
-});
-
-describe('pointerKey', () => {
-  it('returns the top-level key a JSON pointer starts in', () => {
-    expect(pointerKey('/greeting')).toBe('greeting');
-    expect(pointerKey('/mode/0/name')).toBe('mode');
-    expect(pointerKey('/a~1b')).toBe('a/b');
-    expect(pointerKey('')).toBe('');
   });
 });
 

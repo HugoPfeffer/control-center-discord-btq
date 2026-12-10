@@ -14,6 +14,8 @@ export interface BotTarget {
   readonly stderr: readonly string[];
   /** Resolves with the exit code, or null if it did not exit in time. */
   waitForExit(timeoutMs: number): Promise<number | null>;
+  /** Sends SIGTERM, the signal `docker stop` sends first. The bot must exit 0 on it. */
+  terminate(): Promise<void>;
   kill(): Promise<void>;
 }
 
@@ -69,6 +71,7 @@ class ChildTarget implements BotTarget {
   constructor(
     readonly baseUrl: string,
     private readonly child: ChildProcess,
+    private readonly termImpl: () => Promise<void>,
     private readonly killImpl: () => Promise<void>,
   ) {
     child.stdout?.setEncoding('utf8');
@@ -109,6 +112,11 @@ class ChildTarget implements BotTarget {
     return Promise.race([this.exited, timeout]);
   }
 
+  async terminate(): Promise<void> {
+    if (this.child.exitCode !== null) return;
+    await this.termImpl();
+  }
+
   async kill(): Promise<void> {
     if (this.child.exitCode !== null) return;
     await this.killImpl();
@@ -129,10 +137,18 @@ export function startLocalTarget(options: LocalTargetOptions): BotTarget {
     env: { PATH: process.env['PATH'] ?? '', ...options.env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  return new ChildTarget(`http://127.0.0.1:${String(options.port)}`, child, () => {
-    child.kill('SIGKILL');
-    return Promise.resolve();
-  });
+  return new ChildTarget(
+    `http://127.0.0.1:${String(options.port)}`,
+    child,
+    () => {
+      child.kill('SIGTERM');
+      return Promise.resolve();
+    },
+    () => {
+      child.kill('SIGKILL');
+      return Promise.resolve();
+    },
+  );
 }
 
 export interface DockerTargetOptions {
@@ -151,9 +167,16 @@ export function startDockerTarget(options: DockerTargetOptions): BotTarget {
   }
   args.push(options.image);
   const child = spawn('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  return new ChildTarget(`http://127.0.0.1:${String(options.port)}`, child, async () => {
-    await run('docker', ['kill', name]).catch(() => undefined);
-  });
+  return new ChildTarget(
+    `http://127.0.0.1:${String(options.port)}`,
+    child,
+    async () => {
+      await run('docker', ['kill', '--signal', 'TERM', name]).catch(() => undefined);
+    },
+    async () => {
+      await run('docker', ['kill', name]).catch(() => undefined);
+    },
+  );
 }
 
 export interface RunResult {

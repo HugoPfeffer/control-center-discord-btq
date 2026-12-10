@@ -113,7 +113,6 @@ export interface Store {
 
   listBots(): Promise<BotRow[]>;
   getBot(id: string): Promise<BotRow | null>;
-  getBotByToken(token: string): Promise<BotRow | null>;
   /** Inserts the row a provision creates. Fails if the id exists. */
   insertBot(row: Pick<BotRow, 'id' | 'name' | 'protocolToken'> & Partial<BotRow>): Promise<BotRow>;
   updateBot(id: string, patch: BotPatch): Promise<void>;

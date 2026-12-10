@@ -1,14 +1,14 @@
 # Operations
 
-Last updated 2026-12-08. Several values below are marked TBD and tracked in [10-open-decisions.md](10-open-decisions.md).
+Last updated 2026-12-09. Open items are tracked in [10-open-decisions.md](10-open-decisions.md).
 
 ## The VM
 
 | Item            | Value                                                                                                                           |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Provider        | GCP Compute Engine, existing project. Every resource is created by Terraform, see [12-infrastructure.md](12-infrastructure.md). |
-| Machine type    | `var.machine_type`, default `e2-small`. See open decision OD-01.                                                                |
-| OS              | `var.os_image`, default Debian 12. Docker Engine and the compose plugin installed by the startup script. See OD-02.             |
+| Machine type    | `var.machine_type`, default `e2-small`. Decided at M6 (D-46).                                                                   |
+| OS              | `var.os_image`, default Debian 12. Docker Engine and the compose plugin installed by the startup script. Decided at M6 (D-46).  |
 | Disk            | 30 GB balanced persistent disk. Postgres volume and Docker images live here.                                                    |
 | Firewall        | Inbound 22 only from the IAP TCP forwarding range, 80 and 443 from anywhere. Nothing else.                                      |
 | Service account | Dedicated VM service account with no roles in stage 1. Secret Manager access is added when secrets move there.                  |
@@ -18,13 +18,13 @@ Last updated 2026-12-08. Several values below are marked TBD and tracked in [10-
 
 `deploy/compose.yaml` declares:
 
-| Service         | Image                               | Ports             | Notes                                                                                                                                               |
-| --------------- | ----------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `caddy`         | `caddy:2`                           | 80, 443 published | Auto TLS via Let's Encrypt. Serves `dashboard` static files from a volume built by the dashboard image. Proxies `/api`, `/auth` to `control-plane`. |
-| `control-plane` | built from `platform/control-plane` | 127.0.0.1:8080    | Mounts `/var/run/docker.sock` read-write and `./env`, the latter used only by the `provision` command.                                              |
-| `dashboard`     | built from `platform/dashboard`     | none              | Build-only container that copies `dist/` into the volume Caddy serves.                                                                              |
-| `postgres`      | `postgres:16`                       | none published    | Named volume `pgdata`. Init script creates `platform_cp`.                                                                                           |
-| `<bot-id>` × N  | built from `bots/<id>`              | none published    | Label `platform.bot.id=<id>`, `env_file: ./env/<id>.env`, `restart: unless-stopped`, `mem_limit: 256m`. Added by the generator.                     |
+| Service         | Image                               | Ports             | Notes                                                                                                                                                                                                                     |
+| --------------- | ----------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `caddy`         | `caddy:2.11.9`                      | 80, 443 published | Auto TLS (IP certificate for the reserved address). Serves `dashboard` static files from a volume built by the dashboard image. Proxies `/api`, `/auth`, `/healthz` to `control-plane`; `/internal` and `/v1` return 404. |
+| `control-plane` | built from `platform/control-plane` | 127.0.0.1:8080    | Mounts `/var/run/docker.sock` read-write and `./env`, the latter used only by the `provision` command.                                                                                                                    |
+| `dashboard`     | built from `platform/dashboard`     | none              | Build-only container that copies `dist/` into the volume Caddy serves.                                                                                                                                                    |
+| `postgres`      | `postgres:16.16`                    | none published    | Named volume `pgdata`. Init script creates `platform_cp`.                                                                                                                                                                 |
+| `<bot-id>` × N  | built from `bots/<id>`              | none published    | Label `platform.bot.id=<id>`, `env_file: ./env/<id>.env`, `restart: unless-stopped`, `mem_limit: 256m`. Added by the generator.                                                                                           |
 
 All networked services use the `platform` bridge. Caddy publishes the public ports. The control plane also publishes its smoke endpoints on VM loopback.
 
@@ -38,7 +38,7 @@ Stage 1: env files on the VM under `/opt/platform/env/`, mode `0600`, owned by r
 | `platform.env`      | `PLATFORM_DB_URL`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `OAUTH_REDIRECT_URL`, `PLATFORM_ADMIN_DISCORD_IDS`, `SESSION_SECRET`, `ALERT_WEBHOOK_URL`, `PUBLIC_URL` |
 | `<bot-id>.env`      | `DISCORD_TOKEN`, `DISCORD_APPLICATION_ID`, `DATABASE_URL`, `PLATFORM_BOT_TOKEN`, plus bot-specific secrets                                                               |
 
-`DATABASE_URL` and `PLATFORM_BOT_TOKEN` in a bot's file are written by `docker compose run --rm control-plane provision <id>`. Hugo writes the Discord values by hand.
+`DATABASE_URL` and `PLATFORM_BOT_TOKEN` in a bot's file are written by `docker compose run --rm control-plane provision <id>`. The Discord values depend on the bot. For the platform bot and for the GitHub-managed bots (`hello`, `pago`), they come from GitHub settings, and each deploy writes them into `platform-bot.discord.env`, `platform.discord.env` and `<id>.env`. These files are read after the hand-edited ones, so their values win. Only other bots have their Discord values written by hand.
 
 Moving to GCP Secret Manager later means replacing the env files with a small entrypoint that fetches secrets into the environment. The variable names and the contract do not change. This is why the contract talks about environment variables and never about files.
 
@@ -46,7 +46,7 @@ Secret scanning: TruffleHog as a pre-commit hook and in CI, carried over from th
 
 ## Logs
 
-Docker's `json-file` logging driver with `max-size: 20m` and `max-file: 5` per container, so every container keeps roughly its last 100 MB on the VM disk and nothing grows unbounded. The control plane reads logs through the Docker API, never from the files directly, so the driver can change later.
+Docker's `json-file` logging driver with `max-size: 20m` and `max-file: 5` per container, set for the whole daemon in the startup script's `daemon.json`. Every container keeps roughly its last 100 MB on the VM disk and nothing grows unbounded. The control plane reads logs through the Docker API, never from the files directly, so the driver can change later.
 
 Viewing logs: the dashboard, or `docker compose logs -f <id>` over SSH. Nothing ships off the VM.
 
@@ -68,7 +68,7 @@ Alerts are rate limited to one per bot per event kind per 15 minutes.
 
 A green push to `main` publishes SHA-tagged images. The pipeline installs the release over IAP, checks it through Caddy and restores the previous healthy release on activation failure. For package visibility, first-time secrets and recovery, follow the [deploy pipeline runbook](13-deploy-pipeline.md#first-deploy-and-recovery).
 
-For the platform bot, set the Discord credentials in GitHub Actions. CI provisions it during live deployment. For each additional bot, open an IAP SSH session after the core services are healthy, enter a root shell and run the following with its actual id.
+For the platform bot, `hello` and `pago`, set the Discord credentials in GitHub Actions. The deploy provisions them. For any other bot, open an IAP SSH session after the core services are healthy, enter a root shell and run the following with its actual id.
 
 ```bash
 cd /opt/platform/current
@@ -79,18 +79,18 @@ docker compose up -d <id>
 
 Subsequent deploys include the bot when its env file exists. Run Compose operations from `/opt/platform/current` in the root shell. To roll back to the preceding healthy release, run `./deploy.sh "$(cat /opt/platform/.previous-tag)"` from there.
 
-Local development uses `deploy/compose.dev.yaml` as an override that replaces image references with build contexts, so `docker compose -f compose.yaml -f compose.dev.yaml up --build` runs the same topology from source.
+Local development uses `deploy/compose.dev.yaml` as an override that replaces image references with build contexts. From `deploy/`, `export COMPOSE_FILE=compose.yaml:compose.dev.yaml` once, then `docker compose up --build` runs the same topology from source. See [deploy/README.md](../deploy/README.md).
 
 ## Runbook
 
-| Situation                      | Action                                                                                                                                                                             |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bot shows `crash-looping`      | Open logs page, read the last lines before each restart. Fix, redeploy, then press Start. The state clears when the bot reaches `ok`.                                              |
-| Bot shows `config stale`       | Check bot health. If `degraded` with a database check failing, the bot is up but cannot apply. Restart it; it fetches current config on boot.                                      |
-| Dashboard login fails with 403 | Your Discord user ID is not in `PLATFORM_ADMIN_DISCORD_IDS`. Edit `env/platform.env` and restart `control-plane`.                                                                  |
-| Caddy cannot get a certificate | Check the assigned external IPv4, ingress on 80/443 and Caddy’s ACME logs. Caddy retries issuance automatically.                                                                   |
-| Deploy failed and rolled back  | The alert carries the smoke output. The previous tag is live. Fix forward on `main`; nothing on the VM needs touching.                                                             |
-| Disk full                      | `docker image prune -af` removes images from previous deploys. Every SHA-tagged image stays on GitHub Container Registry, so any of them can be pulled again. Check `pgdata` size. |
-| Postgres down                  | Bots go `degraded` with `database: fail` and keep answering interactions that do not need it. `docker compose restart postgres`.                                                   |
-| Lost a bot token               | Regenerate in the Discord portal, update `env/<id>.env`, `docker compose up -d <id>`.                                                                                              |
-| Need a bot gone                | Remove its compose block and folder in a pull request; the next deploy runs `--remove-orphans`. Then drop its schema and role by hand. The platform never drops data on its own.   |
+| Situation                      | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bot shows `crash-looping`      | Open logs page, read the last lines before each restart. Fix, then redeploy. Any start clears it once the bot reports health `ok`: Start in the dashboard, a deploy, or `docker compose up -d` / `docker start` over SSH (recorded as `bot.started_externally`, which also re-arms crash alerts). A redeploy that carries the fix therefore needs no Start. A still-broken image crash-loops again and is stopped after more than 5 exits in 10 minutes. |
+| Bot shows `config stale`       | Check bot health. If `degraded` with a database check failing, fix the database first. Then press "Send again" (`POST /api/v1/bots/:id/config/push`). A restart alone does not clear the state.                                                                                                                                                                                                                                                          |
+| Dashboard login fails with 403 | Your Discord user ID is not in `PLATFORM_ADMIN_DISCORD_IDS`. Update the `PLATFORM_ADMIN_DISCORD_IDS` GitHub variable and re-run the latest deploy. Editing `env/platform.env` takes effect only while that variable is unset.                                                                                                                                                                                                                            |
+| Caddy cannot get a certificate | Check the assigned external IPv4, ingress on 80/443 and Caddy’s ACME logs. Caddy retries issuance automatically.                                                                                                                                                                                                                                                                                                                                         |
+| Deploy failed and rolled back  | The alert carries the smoke output. The previous tag is live. Fix forward on `main`; nothing on the VM needs touching.                                                                                                                                                                                                                                                                                                                                   |
+| Disk full                      | `docker image prune -af` removes images from previous deploys. Every SHA-tagged image stays on GitHub Container Registry, so any of them can be pulled again. Check `pgdata` size.                                                                                                                                                                                                                                                                       |
+| Postgres down                  | Bots go `degraded` with `database: fail` and keep answering interactions that do not need it. `docker compose restart postgres`.                                                                                                                                                                                                                                                                                                                         |
+| Lost a bot token               | Regenerate it in the Discord portal and update the GitHub secret (`PLATFORM_BOT_DISCORD_TOKEN`, `HELLO_DISCORD_TOKEN` or `PAGO_DISCORD_TOKEN`). Then re-run the latest deploy job; a retry at the same SHA applies rotated settings. Only a bot that is not GitHub-managed is edited in `env/<id>.env`.                                                                                                                                                  |
+| Need a bot gone                | Remove its compose block and folder in a pull request; the next deploy runs `--remove-orphans`. Then drop its schema and role by hand. The platform never drops data on its own.                                                                                                                                                                                                                                                                         |

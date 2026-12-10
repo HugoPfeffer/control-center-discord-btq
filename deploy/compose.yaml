@@ -6,7 +6,11 @@ name: platform
 
 services:
   postgres:
-    image: postgres:16
+    # Exact minor pin, like caddy. A floating 16 tag would restart the database on a new
+    # minor during an unrelated deploy. Latest 16.x at pin time: 16.16. Before the first
+    # deploy after this pin, check the VM: `docker compose exec postgres postgres --version`
+    # must not be newer than this tag.
+    image: postgres:16.16
     restart: unless-stopped
     environment:
       POSTGRES_DB: platform

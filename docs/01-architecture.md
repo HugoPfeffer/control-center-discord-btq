@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated 2026-12-07. Decisions referenced as `D-nn` are in [09-decision-log.md](09-decision-log.md).
+Last updated 2026-12-09. Decisions referenced as `D-nn` are in [09-decision-log.md](09-decision-log.md).
 
 ## Runtime topology
 
@@ -47,7 +47,7 @@ One TypeScript service. It is the only process that touches the Docker socket an
 Responsibilities:
 
 - **Discovery.** Lists containers carrying the `platform.bot.id` label and registers each as a bot. Fetches each bot's manifest over the bot protocol, once per container start: a deploy that replaces a bot's container brings its new manifest, and with it the new config form, without anything else being done. A bot must have been provisioned first (see below); an unprovisioned label is shown as `unprovisioned` and nothing else happens.
-- **Provisioning.** `control-plane provision <id>` is a one-shot command run by the operator. It creates the bot's Postgres schema and role, generates the protocol token, and writes `DATABASE_URL` and `PLATFORM_BOT_TOKEN` into `deploy/env/<id>.env`. It is the only time the control plane writes to the host filesystem (D-27).
+- **Provisioning.** `control-plane provision <id>` is a one-shot command run by the operator. It creates the bot's Postgres schema and role, generates the protocol token, and writes `DATABASE_URL` and `PLATFORM_BOT_TOKEN` into `<ENV_DIR>/<id>.env` (`/opt/platform/env` on the VM, `deploy/env/` locally). It is the only time the control plane writes to the host filesystem (D-27).
 - **Supervision.** Start, stop, restart. Listens to Docker events to detect crashes and restart loops. Docker's own restart policy performs the restart; the control plane observes and alerts (D-12).
 - **Health.** Polls every bot's health endpoint on an interval and records the result.
 - **Configuration.** Stores global and per-guild values, validates them against the bot's schema, versions every change, pushes the effective config to the bot and records whether the bot acknowledged it (D-08, D-09).
@@ -88,37 +88,37 @@ One instance, one database, one schema per bot plus a `platform` schema. See [04
 
 ### Caddy
 
-Terminates TLS, serves the dashboard static files, proxies `/api` and `/auth` to the control plane. Nothing else is exposed to the internet. Bot protocol ports and Postgres are only on the internal compose network.
+Terminates TLS, serves the dashboard static files, and proxies `/api`, `/auth` and `/healthz` to the control plane. `/internal/*` and `/v1/*` return 404, so the bot-facing and loopback-only endpoints are never public. Nothing else is exposed to the internet. Bot protocol ports and Postgres are only on the internal compose network.
 
 ## Process and isolation model
 
-| Concern            | Choice                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Unit of deployment | One container per bot, one image per bot.                                                                                            |
-| Discord identity   | One application and token per bot.                                                                                                   |
-| Restart            | Docker `restart: unless-stopped`. A dashboard stop is a deliberate stop and stays stopped.                                           |
-| Crash loop         | Control plane counts `die` events per container. More than 5 in 10 minutes marks the bot `crash-looping`, alerts, and stops it.      |
-| Resources          | Each bot container gets a memory limit in compose. Default 256 MB, overridable per bot.                                              |
-| Network            | One internal network. Only Caddy publishes ports.                                                                                    |
-| Data               | One schema and one role per bot. Cross-bot queries are impossible by construction.                                                   |
-| Secrets            | One env file per bot, mounted from the VM, holding only that bot's token and database URL. See [06-operations.md](06-operations.md). |
+| Concern            | Choice                                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Unit of deployment | One container per bot, one image per bot.                                                                                                                    |
+| Discord identity   | One application and token per bot.                                                                                                                           |
+| Restart            | Docker `restart: unless-stopped`. A dashboard stop is a deliberate stop and stays stopped until the next deploy or `docker compose up` starts the container. |
+| Crash loop         | Control plane counts `die` events per container. More than 5 in 10 minutes marks the bot `crash-looping`, alerts, and stops it.                              |
+| Resources          | Each bot container gets a memory limit in compose. Default 256 MB, overridable per bot.                                                                      |
+| Network            | One internal network. Only Caddy publishes ports.                                                                                                            |
+| Data               | One schema and one role per bot. Cross-bot queries are impossible by construction.                                                                           |
+| Secrets            | One env file per bot, mounted from the VM, holding only that bot's token and database URL. See [06-operations.md](06-operations.md).                         |
 
 ## How a bot gets into the platform
 
 1. `pnpm new-bot <id> --lang ts` copies the template to `bots/<id>`, writes the manifest with the id, and appends a service block to `compose.yaml` with the right label, env file and network.
 2. The pull request merges. The pipeline builds the bot's image, runs the contract tests against it, and deploys. The new service is listed in compose but has no env file yet, so it does not start.
-3. On the VM, `docker compose run --rm control-plane provision <id>` creates the schema, role and protocol token and writes them into `/opt/platform/env/<id>.env`. Hugo creates the Discord application, invites it to a server, and adds `DISCORD_TOKEN` and `DISCORD_APPLICATION_ID` to the same file.
+3. On the VM, `docker compose run --rm control-plane provision <id>` creates the schema, role and protocol token and writes them into `/opt/platform/env/<id>.env`. Hugo creates the Discord application, invites it to a server, and adds `DISCORD_TOKEN` and `DISCORD_APPLICATION_ID` to the same file. For a bot managed from GitHub (`hello` and `pago` today, and the platform bot), those two values come from GitHub settings instead, and each deploy writes them into the env file (see [13-deploy-pipeline.md](13-deploy-pipeline.md)).
 4. `docker compose up -d <id>` starts it. The control plane sees the label, fetches the manifest, and the bot appears in the dashboard with its config form. Every later deploy carries it along.
 
 No platform code changes, no dashboard changes, no database migrations in the platform schema.
 
 ## Request paths worth knowing
 
-**Config edit.** Dashboard `PUT /api/bots/:id/config` → control plane validates against schema → writes new revision in `platform.config_revisions` → computes effective config → `POST http://<id>:8080/v1/config` to the bot → bot applies, replies with the version it now runs → control plane records `applied_version`. If the push fails, the revision is saved, the bot is marked `config stale`, the control plane retries with backoff, and an alert fires after the retries are exhausted. On its next startup the bot pulls the current config, so stale never survives a restart.
+**Config edit.** Dashboard `PUT /api/v1/bots/:id/config/global` → control plane validates against schema → writes new revision in `platform.config_revisions` → computes effective config → `POST http://<id>:8080/v1/config` to the bot → bot applies, replies with the version it now runs → control plane records `applied_version`. If the push fails, the revision is saved, the control plane retries three times with backoff, and an alert fires after the retries are exhausted. The bot is then marked stale (the row reads "Config not applied"). A restart does not clear it: only an acknowledged push does. The operator presses "Send again" (D-44). See [03-config-model.md](03-config-model.md).
 
 **Bot startup.** Container starts → SDK reads `PLATFORM_URL`, `PLATFORM_BOT_TOKEN`, `DISCORD_TOKEN`, `DATABASE_URL` from env → runs the bot's own migrations against its schema → `GET $PLATFORM_URL/v1/bots/<id>/config` → connects to the Discord gateway → registers commands → reports ready on `/v1/health`.
 
-**Crash.** Container dies → Docker restarts it → control plane receives the `die` event, increments the restart counter, posts a webhook alert with the last 50 log lines → if the loop threshold is crossed, stops the container and marks it.
+**Crash.** Container dies → Docker restarts it → control plane receives the `die` event, increments the restart counter, posts a webhook alert with the last 50 log lines attached as a file → if more than 5 die events fall in 10 minutes, stops the container and marks it `crash-looping`. A die that follows a dashboard stop or restart, or a Docker kill (docker stop/kill, compose recreate or down) within 30 s, is deliberate and raises no alert.
 
 ## What is deliberately not here
 

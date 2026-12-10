@@ -4,11 +4,11 @@ Guidance for coding assistants (Claude Code, Codex, others) working in this repo
 
 ## What this repository is
 
-GitHub: `HugoPfeffer/control-center-discord-btq` (private). Internal short name used in package scopes, labels and schemas: `platform`. Dashboard title: Control Center.
+GitHub: `HugoPfeffer/control-center-discord-btq` (public, so the VM pulls GHCR images anonymously; D-34). Internal short name used in package scopes, labels and schemas: `platform`. Dashboard title: Control Center.
 
 A personal platform for developing, deploying and operating Discord bots on one GCP VM, for a single operator. It has a control plane, a web dashboard, per-language bot SDKs, and bots. Each bot is its own container, its own Discord application and its own Postgres schema.
 
-Status: **foundation design**. The documentation in `docs/` is written; no code exists yet. Read `docs/00-overview.md` first, then `docs/02-bot-contract.md`. The stage 1 plan is `docs/08-stage-1-plan.md`.
+Status: **stage 1 is done and deployed** to the GCP VM from `main` (release `ae6d8f1`, 2026-12-08). The platform bot, `hello` and `pago` run. Production acceptance is 9 of 14 checks verified; the five open ones are listed in `docs/08-stage-1-plan.md` with their status. Stage 2 (Python SDK, Secret Manager, backups) is not started; its candidates are in `docs/10-open-decisions.md`. Read `docs/00-overview.md` first, then `docs/02-bot-contract.md`. The stage 1 results are in `docs/08-stage-1-plan.md`.
 
 ## Where things are
 
@@ -16,7 +16,7 @@ Status: **foundation design**. The documentation in `docs/` is written; no code 
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `docs/`                            | Design documents. `09-decision-log.md` records why things are the way they are. `10-open-decisions.md` lists what is still undecided. |
 | `docs/playbooks/`                  | Step-by-step procedures. Skills under `.claude/skills/` point at these.                                                               |
-| `platform/protocol/`               | The bot contract as OpenAPI and JSON Schema. Both SDKs generate from it.                                                              |
+| `platform/protocol/`               | The bot contract as OpenAPI and JSON Schema. The TypeScript SDK generates its types from `bot.openapi.yaml` (D-47).                   |
 | `platform/control-plane/`          | TypeScript service that supervises bots and owns configuration. Dashboard API spec in its `openapi/`.                                 |
 | `platform/dashboard/`              | React + Vite SPA. Contains no bot-specific code, ever.                                                                                |
 | `platform/contract-tests/`         | Test suite run against any bot image. Gate for merging.                                                                               |
@@ -45,7 +45,7 @@ Status: **foundation design**. The documentation in `docs/` is written; no code 
 
 ## Conventions
 
-- TypeScript strict, ESM, Node 22, pnpm workspaces, ESLint + Prettier, Vitest.
+- TypeScript strict, ESM, Node 26 (engines `>=24`), pnpm workspaces, ESLint + Prettier, Vitest.
 - Conventional commits with the package as scope: `feat(sdk-ts): ...`, `fix(control-plane): ...`, `feat(bot/hello): ...`.
 - Third-party GitHub Actions pinned to full commit SHAs with a version comment.
 - Path-scoped rules live in `.claude/rules/`. Codex: read them too; the frontmatter lists the paths each applies to.
@@ -59,15 +59,15 @@ pnpm install                 # all workspace packages
 pnpm check                   # lint + format:check + build + typecheck + test, what CI runs
 pnpm lint                    # eslint, zero warnings allowed
 pnpm format                  # prettier --write
-pnpm typecheck               # tsc --noEmit in every package; run pnpm build first on a fresh clone, bots resolve the SDK's dist/ types
+pnpm typecheck               # tsc --noEmit in every package and in bots/tsconfig.tests.json; run pnpm build first on a fresh clone, bots resolve the SDK's dist/ types
 pnpm test                    # vitest run across all packages
 pnpm test:watch
 pnpm build                   # tsc per package into dist/
-pnpm contract-test bots/<id> # builds the image, runs the ten checks; add --local without Docker (the database check then skips)
+pnpm contract-test bots/<id> # builds the image, runs the ten checks; the database check needs --postgres-admin-url (or CONTRACT_TEST_POSTGRES_ADMIN_URL), else it skips; --local runs without Docker and skips the non-root check
 pnpm generate                # regenerate protocol types and every bot's config type
 pnpm generate:check          # same, then fail if anything changed (CI runs this)
 deploy/test/e2e.sh           # compose up from source, provision hello, drive the API and Caddy; needs Docker
-pnpm dev:stack               # control plane + hello + demo bot on :8080, no Docker; open /dev/login
+pnpm dev:stack               # control plane + hello + platform-bot + demo-tracker on :8080, no Docker; open /dev/login
 pnpm --filter @platform/dashboard dev   # Vite on :5173 proxying to the dev stack
 pnpm --filter @platform/dashboard e2e   # Playwright browser flow against the dev stack (CI runs it)
 pnpm new-bot <id>            # create a TypeScript bot and wire it into Compose
@@ -79,6 +79,6 @@ tflint --config "$PWD/.tflint.hcl" --chdir infra/main
 
 See the [bot development playbooks](docs/playbooks/README.md) for scaffolding, configuration fields, commands, migrations and protocol changes.
 
-Workspace packages: `platform/protocol` (files only), `platform/control-plane`, `platform/dashboard` (React + Vite; its README is the UI spec), `platform/contract-tests`, `sdks/typescript`, `tools/new-bot`, `bots/*`. Each code package has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.
+Workspace packages: `platform/protocol` (files only), `platform/control-plane`, `platform/dashboard` (React + Vite; its README is the UI spec), `platform/contract-tests`, `sdks/typescript`, `tools/new-bot`, `templates/bot-typescript`, `bots/*`. Each code package has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.
 
 TypeScript is pinned to the 6.0 line because typescript-eslint does not yet accept 7.x. Lift the pin when `pnpm peers check` is clean on 7.

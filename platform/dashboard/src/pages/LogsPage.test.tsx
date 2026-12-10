@@ -516,6 +516,83 @@ describe('LogsPage', () => {
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 
+  it('does not reopen the stream of a stopped bot after its tail ends, and keeps the lines', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(getBot)
+      .mockResolvedValueOnce(makeBot({}))
+      .mockResolvedValue(makeBot({ state: 'stopped' }));
+    renderPage();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => {
+      current().open();
+      current().emit('log', logEvent('stdout', HELLO));
+    });
+    act(() => {
+      current().fail();
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent('ended');
+    expect(within(logView()).getByText('hello')).toBeInTheDocument();
+    expect(screen.getByText(/The bot is not running/)).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(screen.getByRole('status')).toHaveTextContent('ended');
+    vi.useRealTimers();
+  });
+
+  it('reopens the stream when a stopped bot starts running', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(getBot)
+      .mockResolvedValueOnce(makeBot({ state: 'stopped' }))
+      .mockResolvedValue(makeBot({}));
+    renderPage();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const stoppedStream = current();
+    act(() => {
+      stoppedStream.fail();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('ended');
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(FakeEventSource.instances.length).toBeGreaterThanOrEqual(2);
+    expect(current()).not.toBe(stoppedStream);
+    expect(current().closed).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('backs off between reconnects of a running bot: 2 s, then 4 s', () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderPage();
+    act(() => {
+      current().fail();
+    });
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => {
+      current().fail();
+    });
+    act(() => {
+      vi.advanceTimersByTime(3999);
+    });
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(FakeEventSource.instances).toHaveLength(3);
+    vi.useRealTimers();
+  });
+
   describe('polling', () => {
     afterEach(() => {
       vi.useRealTimers();

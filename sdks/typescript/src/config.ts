@@ -55,18 +55,6 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function stripDefaults(schema: ConfigPropertySchema): ConfigPropertySchema {
-  const { default: _default, ...rest } = schema;
-  const out: ConfigPropertySchema = { ...rest };
-  if (rest.properties) {
-    out.properties = Object.fromEntries(
-      Object.entries(rest.properties).map(([k, v]) => [k, stripDefaults(v)]),
-    );
-  }
-  if (rest.items) out.items = stripDefaults(rest.items);
-  return out;
-}
-
 export class ConfigStore<C extends object = ConfigDocument> implements ConfigAccessor<C> {
   private readonly validateGlobal: ValidateFunction;
   private readonly validateGuild: ValidateFunction;
@@ -77,7 +65,7 @@ export class ConfigStore<C extends object = ConfigDocument> implements ConfigAcc
   constructor(readonly schema: ConfigSchema) {
     const guildProps: Record<string, ConfigPropertySchema> = {};
     for (const [name, prop] of Object.entries(schema.properties)) {
-      if (prop['x-scope'] === 'guild') guildProps[name] = stripDefaults(prop);
+      if (prop['x-scope'] === 'guild') guildProps[name] = prop;
     }
     this.guildScoped = new Set(Object.keys(guildProps));
     this.validateGlobal = newAjv(true).compile(schema);

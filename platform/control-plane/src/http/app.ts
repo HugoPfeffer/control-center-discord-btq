@@ -218,7 +218,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     // eslint-disable-next-line @typescript-eslint/require-await -- fastify plugins are async by convention
     async (api) => {
       api.addHook('onRequest', async (request, reply) => {
-        request.session = await sessions.resolve(request.cookies[SESSION_COOKIE]);
+        const session = await sessions.resolve(request.cookies[SESSION_COOKIE]);
+        // The allowlist is checked on every request, not only at login. Removing an id from
+        // PLATFORM_ADMIN_DISCORD_IDS and restarting therefore ends that user's sessions.
+        const allowed = session !== null && env.adminDiscordIds.has(session.discordUserId);
+        request.session = allowed ? session : null;
+        if (session && !allowed) await sessions.destroy(session.id);
         if (!request.session) await reply.code(401).send({ error: 'unauthorized' });
       });
       const actor = (request: FastifyRequest): string =>

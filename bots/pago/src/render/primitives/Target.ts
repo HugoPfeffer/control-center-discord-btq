@@ -8,6 +8,9 @@ import type { ColorTokens } from '../tokens.js';
 
 export interface TargetProps {
   style?: Style;
+  /** Drawn size; the artwork is 400 × 224 and scales with the viewBox. The banner's is 312 × 175. */
+  width?: number;
+  height?: number;
 }
 
 export function Target(props: TargetProps, t: ColorTokens): Node {
@@ -15,8 +18,8 @@ export function Target(props: TargetProps, t: ColorTokens): Node {
   return h(
     'svg',
     {
-      width: 400,
-      height: 224,
+      width: props.width ?? 400,
+      height: props.height ?? 224,
       viewBox: '0 0 400 224',
       xmlns: 'http://www.w3.org/2000/svg',
       style: { ...props.style },

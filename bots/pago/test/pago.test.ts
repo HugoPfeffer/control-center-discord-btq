@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { buildCommands } from '../src/commands.js';
 import type { BotConfig } from '../src/config.generated.js';
@@ -393,5 +394,20 @@ describe('buildCommands', () => {
     for (const command of commands) {
       expect(command.description.length, command.name).toBeLessThanOrEqual(100);
     }
+  });
+});
+
+describe('showFigure (D-50)', () => {
+  it('is on by default, guild-scoped, and sits in the Images group after the others', async () => {
+    const manifest = JSON.parse(
+      await readFile(new URL('../bot.manifest.json', import.meta.url), 'utf8'),
+    ) as { configSchema: { properties: Record<string, unknown> } };
+    expect(manifest.configSchema.properties['showFigure']).toMatchObject({
+      'x-scope': 'guild',
+      type: 'boolean',
+      default: true,
+      'x-ui': { group: 'Images', order: 5 },
+    });
+    expect(DEFAULTS.showFigure).toBe(true);
   });
 });

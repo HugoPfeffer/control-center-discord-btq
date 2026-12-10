@@ -7,7 +7,6 @@
 import { h, type Node } from '../h.js';
 import { SPACE, TYPE, type ColorTokens } from '../tokens.js';
 import { Flaps, flapsWidth } from './Flaps.js';
-import { labelWidth } from './labelMetrics.js';
 
 export interface StatSecondary {
   /** Already formatted, like the main value. */
@@ -20,67 +19,26 @@ export interface StatProps {
   /** Already formatted by formatNumber. */
   value: string;
   label: string;
-  /** Flap height in px: 128 or 112 on the banner, down to 80 when the name needs room. */
+  /** Flap height in px: 112 on the banner. */
   size: number;
   /** 'end' on the banner: everything hugs the right edge and the rows reverse. */
   align?: 'start' | 'end';
   secondary?: StatSecondary;
 }
 
-/** The banner's width for the stat and the name column: 960 − 2 × 48 − 176 − 2 × 32. */
-export const BANNER_STAT_SPACE = 624;
-/** Below this the name column is too narrow, and the stat steps down. */
-export const NAME_COLUMN_MIN = 240;
-/** The widest the stat may be while the name column keeps its floor. */
-const STAT_MAX = BANNER_STAT_SPACE - NAME_COLUMN_MIN;
+/** The banner's stat flaps: 112 px with the treinos and points rows (bundle.js, ProfileBanner). */
+export const BANNER_STAT_SIZE = 112;
+
 /** Gap between the cap's bar and its label, and between the secondary flaps and its label. */
 const CAP_GAP = SPACE[2];
 const CAP_BAR = SPACE[6];
 const SUB_GAP = SPACE[3];
+/** Labels stop at this width so a long label cannot push the name column away. */
+const STAT_MAX = 384;
 
 /** Flap height of the secondary row: 0.4 × size, at least 44 so its numeral stays above 28 px. */
 export function secondarySize(size: number): number {
   return Math.max(44, Math.round(0.4 * size));
-}
-
-/**
- * Rendered width of a stat, labels included. A label is capped so the stat
- * never takes the name column below its floor: it is ellipsised in Stat, and
- * the cap is the same width the layout computes here.
- */
-export function statWidth(
-  value: string,
-  label: string,
-  size: number,
-  secondary?: StatSecondary,
-): number {
-  const main = flapsWidth(value, size);
-  const capRow =
-    CAP_BAR +
-    CAP_GAP +
-    Math.min(labelWidth(label, TYPE.label.fontSize), STAT_MAX - CAP_BAR - CAP_GAP);
-  if (secondary === undefined) return Math.max(main, capRow);
-  const subFlaps = flapsWidth(secondary.value, secondarySize(size));
-  const subRoom = Math.max(0, STAT_MAX - subFlaps - SUB_GAP);
-  const subRow =
-    subFlaps + SUB_GAP + Math.min(labelWidth(secondary.label, TYPE.label.fontSize), subRoom);
-  return Math.max(main, capRow, subRow);
-}
-
-/**
- * The banner's flap size: 128 without a secondary row (112 with one), stepping
- * down 128 → 112 → 96 (112 → 96 → 80) while the name column would be under 240 px.
- */
-export function pickStatSize(main: StatSecondary, secondary: StatSecondary | null): number {
-  const steps = secondary === null ? [128, 112, 96] : [112, 96, 80];
-  for (const step of steps) {
-    if (
-      BANNER_STAT_SPACE - statWidth(main.value, main.label, step, secondary ?? undefined) >=
-      NAME_COLUMN_MIN
-    )
-      return step;
-  }
-  return secondary === null ? 96 : 80;
 }
 
 /** Labels are one line and ellipsise inside the stat's room instead of pushing the name column. */

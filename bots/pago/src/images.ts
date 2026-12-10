@@ -40,10 +40,12 @@ import {
   type Standing,
 } from './profile.js';
 import { buildRankingEmbed, dayKey, type RankingEmbed, type RankingRow } from './ranking.js';
+import type { FigureArt } from './render/figure-pick.js';
+import { figureArt, loadFigureIndex } from './render/figures.js';
 import { RenderQueue } from './render/queue.js';
 import { renderPng, type RenderResult, type Size } from './render/render.js';
 import type { Node } from './render/h.js';
-import { BANNER_SIZE, ProfileBanner } from './render/components/ProfileBanner.js';
+import { bannerSize, ProfileBanner } from './render/components/ProfileBanner.js';
 import { RANKING_WIDTH, RankingTable, rankingHeight } from './render/components/RankingTable.js';
 import { THEMES } from './render/tokens.js';
 import { createProfileStore, type ProfileStore, type SeasonTotal } from './store.js';
@@ -134,6 +136,10 @@ export interface ImageDeps {
   memberLookups: Map<string, Promise<Identity>>;
   /** Renders in flight, keyed `${guildId}:${digest}`. Emptied as they settle. */
   rankingRenders: Map<string, Promise<RenderResult>>;
+  /** The figure files in index order (D-50). Empty means no figure is drawn. */
+  figures: () => readonly string[];
+  /** The PNG and shadows of one listed figure. Throws when it cannot be read. */
+  figureArt: (file: string) => FigureArt;
 }
 
 /** Production dependencies. `index.ts` creates one at module level. */
@@ -147,7 +153,28 @@ export function createImageDeps(): ImageDeps {
     render: renderPng,
     memberLookups: new Map(),
     rankingRenders: new Map(),
+    figures: () => loadFigureIndex(),
+    figureArt,
   };
+}
+
+/**
+ * The art of a figure the model picked. A figure that cannot be read is logged
+ * by name and left out: the image is drawn without it (D-50).
+ */
+function artFor(
+  file: string | null,
+  deps: ImageDeps,
+  logger: Logger,
+  kind: ImageKind,
+): FigureArt | null {
+  if (file === null) return null;
+  try {
+    return deps.figureArt(file);
+  } catch (err) {
+    logger.warn('figure failed to load', { kind, file, err });
+    return null;
+  }
 }
 
 /** One command run after the defer: what it reads from the store and where it replies. */
@@ -424,10 +451,13 @@ export async function runStats(input: RunInput): Promise<void> {
       userId,
       identity,
       settings,
+      figures: deps.figures(),
     });
-    const tree = ProfileBanner(model, THEMES[settings.imageTheme]);
+    const art = artFor(model.figure, deps, logger, kind);
+    const tree = ProfileBanner(model, THEMES[settings.imageTheme], art);
+    const size = bannerSize(art !== null);
     stage = 'render';
-    rendered = await renderQueued(deps, () => deps.render(tree, BANNER_SIZE));
+    rendered = await renderQueued(deps, () => deps.render(tree, size));
   } catch (err) {
     logger.error('image failed', { kind, stage, err });
     await withFallback(kind, 'render-error', interaction, logger, settings, all, statsLine);
@@ -488,13 +518,16 @@ function identitySource(
   return { kind: 'client', guildId, users: interaction.client.users };
 }
 
-/** A digest of what the image would show, so equal images share one render (D-49 (13)). */
-function renderDigest(model: RankingModel, theme: string): string {
+/**
+ * A digest of what the image would show, so equal images share one render (D-49 (13)).
+ * `figure` is the figure actually drawn (null when it failed to load), not the picked one.
+ */
+function renderDigest(model: RankingModel, theme: string, figure: string | null): string {
   // The avatar bytes are not part of the key: avatarKey names them and is already in each row.
   const rows = model.rows.map((row) => ({ ...row, avatar: null }));
   // callerPosition only feeds the content line, not the picture, so callers below the
   // drawn rows at different positions share one render (plan 6.3).
-  const image = { ...model, rows };
+  const image = { ...model, rows, figure };
   delete image.callerPosition;
   return createHash('sha256')
     .update(JSON.stringify({ theme, model: image }))
@@ -554,12 +587,24 @@ export async function runRanking(input: RunInput): Promise<void> {
     resolveMs = performance.now() - resolveStart;
     logIdentityFallbacks(logger, kind, identities);
 
-    model = buildRankingModel({ all, drawn, identities, userId, settings });
-    const size = { width: RANKING_WIDTH, height: rankingHeight(model.rows.length, model.more) };
-    const tree = RankingTable(model, THEMES[settings.imageTheme]);
+    model = buildRankingModel({
+      all,
+      drawn,
+      identities,
+      userId,
+      settings,
+      figures: deps.figures(),
+    });
+    const art = artFor(model.figure, deps, logger, kind);
+    const size = {
+      width: RANKING_WIDTH,
+      height: rankingHeight(model.rows.length, model.more, model.emptyText),
+    };
+    const tree = RankingTable(model, THEMES[settings.imageTheme], art);
     stage = 'render';
     // Two calls whose images would be identical share one render; nothing outlives the call.
-    const key = `${guildId}:${renderDigest(model, settings.imageTheme)}`;
+    const figure = art === null ? null : model.figure;
+    const key = `${guildId}:${renderDigest(model, settings.imageTheme, figure)}`;
     const running = deps.rankingRenders.get(key);
     renderJoined = running !== undefined;
     const pending = running ?? deps.queue.run(() => deps.render(tree, size));

@@ -1,16 +1,16 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@platform/sdk';
 
 import type { RankingModel, RankingModelRow, StatsModel } from '../src/profile.js';
-import { BANNER_SIZE, ProfileBanner } from '../src/render/components/ProfileBanner.js';
-import {
-  BANNER_STAT_SPACE,
-  NAME_COLUMN_MIN,
-  pickStatSize,
-  statWidth,
-} from '../src/render/primitives/Stat.js';
+import { placeholderArt } from './helpers.js';
+import type { FigureArt } from '../src/render/figure-pick.js';
+import { BANNER_SIZE, bannerSize, ProfileBanner } from '../src/render/components/ProfileBanner.js';
+import { BANNER_STAT_SIZE, secondarySize } from '../src/render/primitives/Stat.js';
 import { RankingTable, rankingHeight } from '../src/render/components/RankingTable.js';
 import { getFonts } from '../src/render/fonts.js';
 import { Label } from '../src/render/primitives/Label.js';
@@ -182,13 +182,42 @@ describe('warmRenderer', () => {
       },
     } satisfies Logger;
     await warmRenderer(logger);
-    expect(info).toHaveBeenCalledTimes(1);
-    const [message, fields] = info.mock.calls[0] ?? [];
+    const ready = info.mock.calls.filter(([message]) => message === 'renderer ready');
+    expect(ready).toHaveLength(1);
+    const [message, fields] = ready[0] ?? [];
     expect(message).toBe('renderer ready');
     expect(typeof fields?.['satoriMs']).toBe('number');
     expect(typeof fields?.['resvgMs']).toBe('number');
     expect(typeof fields?.['pngBytes']).toBe('number');
     expect(fields?.['pngBytes']).toBeGreaterThan(0);
+  });
+
+  it('stops the start when the figure index is broken (D-50)', async () => {
+    const logger = {
+      debug: vi.fn<Logger['debug']>(),
+      info: vi.fn<Logger['info']>(),
+      warn: vi.fn<Logger['warn']>(),
+      error: vi.fn<Logger['error']>(),
+      child: (): Logger => {
+        throw new Error('not used');
+      },
+    } satisfies Logger;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pago-warm-'));
+    try {
+      // An entry whose file is not there: the start must reject, not carry on.
+      fs.writeFileSync(
+        path.join(dir, 'index.json'),
+        JSON.stringify({ figures: [{ file: 'gone.png', sha256: '0'.repeat(64) }] }),
+      );
+      await expect(warmRenderer(logger, pathToFileURL(`${dir}/`))).rejects.toThrow(
+        /gone\.png is listed but missing/,
+      );
+      // An index that is not JSON at all.
+      fs.writeFileSync(path.join(dir, 'index.json'), '{ nope');
+      await expect(warmRenderer(logger, pathToFileURL(`${dir}/`))).rejects.toThrow(/cannot read/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -204,7 +233,6 @@ function bannerModel(): StatsModel {
     position: 2,
     total: 1305,
     checkins: 128,
-    showCheckins: true,
     checkinWord: 'TREINOS',
     pointWord: 'PONTOS',
     season: 4,
@@ -216,6 +244,7 @@ function bannerModel(): StatsModel {
       { kind: 'checkins', tier: 'gold', value: 100 },
       { kind: 'streak', tier: 'silver', value: 14 },
     ],
+    figure: null,
   };
 }
 
@@ -238,10 +267,10 @@ function rankingModel(rows: number, more: number): RankingModel {
   return {
     rows: rankingRows(rows),
     more,
-    showCheckins: true,
     pointWord: 'PONTOS',
     season: 4,
     emptyText: EMPTY_TEXT,
+    figure: null,
   };
 }
 
@@ -300,7 +329,7 @@ function expectCommonSvg(svg: string): void {
 }
 
 describe('label width', () => {
-  // The Stat's step-down trusts labelWidth; check it against what Satori lays out.
+  // The stat's label cap is measured with labelWidth; check it against what Satori lays out.
   for (const text of ['PONTOS', 'TREINOS', 'PONTOS DE PRESENÇA', 'SEMANA · 5 DIAS SEGUIDOS']) {
     it(`matches the drawn width of ${text}`, async () => {
       const t = THEMES.night;
@@ -319,33 +348,12 @@ describe('label width', () => {
   }
 });
 
-describe('stat width', () => {
-  // Plan 2.9: the name column keeps its 240 px floor, labels included, down to the step-down floor.
-  const cases: [string, string, string | null, string | null][] = [
-    ['1.305', 'PONTOS', null, null],
-    ['128', 'TREINOS', '1.305', 'PONTOS'],
-    ['128', 'TREINOS', '1.305', 'PONTOS DE PRESENÇA'],
-    ['128', 'TREINOS', '1.305', 'PONTOS ACUMULADOS NA TEMPORADA'],
-    ['1.234.567', 'PONTOS', null, null],
-    ['1.234.567', 'TREINOS', '1.234.567', 'PONTOS DE PRESENÇA'],
-  ];
-  for (const [value, label, secondary, secondaryLabel] of cases) {
-    it(`keeps the name column at 240 px or more for ${value} ${label} ${secondary ?? '-'}`, () => {
-      const main = { value, label };
-      const sub =
-        secondary === null || secondaryLabel === null
-          ? null
-          : { value: secondary, label: secondaryLabel };
-      const size = pickStatSize(main, sub);
-      const width = statWidth(value, label, size, sub ?? undefined);
-      if (size > (sub === null ? 96 : 80))
-        expect(BANNER_STAT_SPACE - width).toBeGreaterThanOrEqual(NAME_COLUMN_MIN);
-      else expect(BANNER_STAT_SPACE - width).toBeGreaterThan(0);
-    });
-  }
-
-  it('keeps the 128 px stat for the default points-only banner', () => {
-    expect(pickStatSize({ value: '1.305', label: 'PONTOS' }, null)).toBe(128);
+describe('stat size', () => {
+  // The bundle draws the banner stat at 112 px whatever the number is (bundle.js, ProfileBanner),
+  // and the secondary row at 0.4 of that, at least 44 px.
+  it('keeps the 112 px stat and the 45 px points row', () => {
+    expect(BANNER_STAT_SIZE).toBe(112);
+    expect(secondarySize(BANNER_STAT_SIZE)).toBe(45);
   });
 });
 
@@ -453,5 +461,94 @@ describe('ranking table', () => {
       height: rankingHeight(10, 5),
     });
     expect(svgOutline(svg).join('\n')).toMatchSnapshot();
+  });
+});
+
+// Figure variants (D-50): the banner at 960 × 528 and the ranking with the figure behind the panel.
+// The placeholder's head is at (290, 34) in figure space; its torso is opaque from x 180 to 400.
+describe('figure variants', () => {
+  let art: FigureArt;
+  beforeAll(async () => {
+    art = await placeholderArt();
+  });
+  // Satori emits each data URI once; a slice from its middle identifies it in the SVG.
+  const marker = (uri: string): string => uri.slice(200, 260);
+
+  it('sizes the banner 960 × 528 with a figure and 960 × 416 without', () => {
+    expect(bannerSize(true)).toEqual({ width: 960, height: 528 });
+    expect(bannerSize(false)).toEqual({ width: 960, height: 416 });
+  });
+
+  for (const theme of ['night', 'day'] as ThemeId[]) {
+    it(`draws the banner with the headroom, the head, the plate and its strip (${theme})`, async () => {
+      const t: ColorTokens = THEMES[theme];
+      const onError = vi.fn();
+      setStyleErrorHandler(onError);
+      const drawn = await draw(ProfileBanner(bannerModel(), t, art), bannerSize(true));
+      expect(drawn.width).toBe(960);
+      expect(drawn.height).toBe(528);
+      // The headroom above the card is transparent, left and right of the figure.
+      expect(at(drawn, 0, 0)[3]).toBe(0);
+      expect(at(drawn, 300, 60)[3]).toBe(0);
+      // The placeholder's head is opaque where it is drawn: figure (290, 34) at 352 px wide.
+      expect(at(drawn, 783, 23)[3]).toBe(255);
+      // The plate's top edge is pago, then its surface under the padding.
+      expect(at(drawn, 800, 201)).toEqual([...hexRgb(t.pago), 255]);
+      expect(at(drawn, 800, 212)).toEqual([...hexRgb(t.surface), 255]);
+      // The ground of the card is still there on the left.
+      expect(at(drawn, 20, 300)).toEqual([...hexRgb(t.ground), 255]);
+      expectCommonSvg(drawn.svg);
+      expect(drawn.svg).not.toContain('<text');
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it(`draws the ranking with the figure behind the panel (${theme})`, async () => {
+      const t: ColorTokens = THEMES[theme];
+      const onError = vi.fn();
+      setStyleErrorHandler(onError);
+      const height = rankingHeight(3, 0);
+      const drawn = await draw(RankingTable(rankingModel(3, 0), t, art), { width: 960, height });
+      expect(drawn.height).toBe(height);
+      expect(at(drawn, 100, 50)[3]).toBe(0);
+      // The head at figure (290, 34) plus the figure's left at 440.
+      expect(at(drawn, 730, 34)[3]).toBe(255);
+      // The panel covers the cropped waist: its padding under the top edge is surface.
+      expect(at(drawn, 730, 340)).toEqual([...hexRgb(t.surface), 255]);
+      expectCommonSvg(drawn.svg);
+      expect(drawn.svg).not.toContain('<text');
+      expect(onError).not.toHaveBeenCalled();
+    });
+  }
+
+  it('paints the shadow, then the figure, then the plate, in that order', async () => {
+    const t = THEMES.night;
+    const svg = await renderSvg(ProfileBanner(bannerModel(), t, art), bannerSize(true));
+    const shadow = svg.indexOf(marker(art.shadow352));
+    const figure = svg.indexOf(marker(art.figure));
+    const plate = svg.indexOf(`fill="${t.surface}"`);
+    expect(shadow).toBeGreaterThan(-1);
+    expect(figure).toBeGreaterThan(shadow);
+    expect(plate).toBeGreaterThan(figure);
+  });
+
+  it('paints the ranking figure before the panel', async () => {
+    const t = THEMES.night;
+    const svg = await renderSvg(RankingTable(rankingModel(3, 0), t, art), {
+      width: 960,
+      height: rankingHeight(3, 0),
+    });
+    const shadow = svg.indexOf(marker(art.shadow512));
+    const figure = svg.indexOf(marker(art.figure));
+    const panel = svg.indexOf(`fill="${t.surface}"`);
+    expect(shadow).toBeGreaterThan(-1);
+    expect(figure).toBeGreaterThan(shadow);
+    expect(panel).toBeGreaterThan(figure);
+  });
+
+  it('draws the same banner as before when the art is null', async () => {
+    const t = THEMES.night;
+    const plain = await renderSvg(ProfileBanner(bannerModel(), t), BANNER_SIZE);
+    const explicit = await renderSvg(ProfileBanner(bannerModel(), t, null), BANNER_SIZE);
+    expect(explicit).toBe(plain);
   });
 });

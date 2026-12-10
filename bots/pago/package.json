@@ -16,7 +16,8 @@
     "test": "vitest run",
     "generate": "platform-sdk generate-config bot.manifest.json src/config.generated.ts && prettier --write src/config.generated.ts",
     "start": "node --expose-gc dist/index.js",
-    "glyphs": "node scripts/glyph-coverage.mjs && prettier --write src/render/glyphs.generated.ts"
+    "glyphs": "node scripts/glyph-coverage.mjs && prettier --write src/render/glyphs.generated.ts",
+    "figures:import": "node scripts/import-figures.mjs"
   },
   "dependencies": {
     "@platform/sdk": "workspace:*",

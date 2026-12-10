@@ -1,7 +1,68 @@
+import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { Resvg } from '@resvg/resvg-js';
 import { ConfigStore, loadManifest } from '@platform/sdk';
 import type { BotConfig } from '../src/config.generated.js';
+import type { FigureArt } from '../src/render/figure-pick.js';
 import type { CheckinStore, ProfileStore, SeasonTotal } from '../src/store.js';
+
+export interface PlaceholderColours {
+  head?: string;
+  torso?: string;
+  band?: string;
+}
+
+/**
+ * An original placeholder figure as a 512 × 384 transparent PNG: a circle head
+ * and a rounded torso in flat greys with a coloured band, cropped at the bottom
+ * edge. Not any real or fictional character, and not operator artwork (D-50).
+ */
+export function placeholderFigurePng({
+  head = '#9a9a9a',
+  torso = '#5c5c62',
+  band = '#2b59c3',
+}: PlaceholderColours = {}): Buffer {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="384" viewBox="0 0 512 384"><circle cx="290" cy="34" r="26" fill="${head}"/><path d="M180 384 L180 150 Q180 92 240 86 L340 86 Q400 92 400 150 L400 384 Z" fill="${torso}"/><rect x="180" y="200" width="220" height="24" fill="${band}"/></svg>`;
+  return new Resvg(svg, { fitTo: { mode: 'original' }, font: { loadSystemFonts: false } })
+    .render()
+    .asPng();
+}
+
+const IMPORT_SCRIPT = fileURLToPath(new URL('../scripts/import-figures.mjs', import.meta.url));
+const runFile = promisify(execFile);
+
+/**
+ * The art of a placeholder: the PNG plus the two shadows the operator's import
+ * script bakes. The shadows come from running that script on a temp folder, so
+ * the tests draw what the real import produces.
+ */
+export async function placeholderArt(colours?: PlaceholderColours): Promise<FigureArt> {
+  const dir = mkdtempSync(join(tmpdir(), 'pago-art-'));
+  try {
+    const figures = join(dir, 'figures');
+    const inputs = join(dir, 'inputs');
+    const figure = join(inputs, 'placeholder.png');
+    mkdirSync(figures, { recursive: true });
+    mkdirSync(inputs, { recursive: true });
+    writeFileSync(join(figures, 'index.json'), '{ "figures": [] }\n');
+    writeFileSync(figure, placeholderFigurePng(colours));
+    await runFile(process.execPath, [IMPORT_SCRIPT, '--figures-dir', figures, figure]);
+    const uri = (path: string): string =>
+      `data:image/png;base64,${readFileSync(path).toString('base64')}`;
+    return {
+      figure: uri(join(figures, 'placeholder.png')),
+      shadow512: uri(join(figures, 'shadow-512', 'placeholder.png')),
+      shadow352: uri(join(figures, 'shadow-352', 'placeholder.png')),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 /** The SDK's config store over this bot's real manifest, starting on its defaults. */
 export async function manifestConfig(): Promise<ConfigStore<BotConfig>> {

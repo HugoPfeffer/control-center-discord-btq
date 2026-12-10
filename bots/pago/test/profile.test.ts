@@ -16,6 +16,7 @@ import {
   type Standing,
 } from '../src/profile.js';
 import type { SeasonTotal } from '../src/store.js';
+import { figurePick } from '../src/render/figure-pick.js';
 import { manifestConfig } from './helpers.js';
 
 const config = await manifestConfig();
@@ -214,6 +215,7 @@ describe('buildStatsModel', () => {
 
   it('models a ranked caller', () => {
     const model = buildStatsModel({
+      figures: [],
       standings: all,
       days: ['2026-12-09', '2026-12-10'],
       today: '2026-12-10',
@@ -228,20 +230,21 @@ describe('buildStatsModel', () => {
       position: 1,
       total: 5,
       checkins: 2,
-      showCheckins: true,
       checkinWord: 'TREINOS',
-      pointWord: 'TREINOS',
+      pointWord: 'PONTOS',
       season: 1,
       streak: 2,
       bestStreak: 2,
       week: ['missed', 'missed', 'missed', 'missed', 'missed', 'paid', 'paid'],
       weekStart: 4,
       achievements: [],
+      figure: null,
     });
   });
 
   it('models an unranked caller with no position', () => {
     const model = buildStatsModel({
+      figures: [],
       standings: all,
       days: [],
       today: '2026-12-10',
@@ -259,6 +262,7 @@ describe('buildStatsModel', () => {
 
   it('models an adjustments-only caller at 0 check-ins', () => {
     const model = buildStatsModel({
+      figures: [],
       standings: all,
       days: [],
       today: '2026-12-10',
@@ -275,6 +279,7 @@ describe('buildStatsModel', () => {
   it('uses the singular point word for a total of exactly one', () => {
     const single = standings([totalOf('s', 1, 1)], [], 1);
     const model = buildStatsModel({
+      figures: [],
       standings: single,
       days: ['2026-12-10'],
       today: '2026-12-10',
@@ -282,7 +287,8 @@ describe('buildStatsModel', () => {
       identity: ANA,
       settings: BASE,
     });
-    expect(model.pointWord).toBe('TREINO');
+    // The points word repeats the check-in word under the defaults, so the image says PONTO.
+    expect(model.pointWord).toBe('PONTO');
     expect(model.checkinWord).toBe('TREINO');
   });
 });
@@ -316,6 +322,7 @@ describe('buildRankingModel', () => {
 
   it('draws ten rows of thirteen with three more, and marks the caller', () => {
     const model = buildRankingModel({
+      figures: [],
       all,
       drawn: drawnRows(all, 25),
       identities,
@@ -333,6 +340,7 @@ describe('buildRankingModel', () => {
 
   it('draws three rows and counts ten more with rankingSize 3', () => {
     const model = buildRankingModel({
+      figures: [],
       all,
       drawn: drawnRows(all, 3),
       identities,
@@ -345,6 +353,7 @@ describe('buildRankingModel', () => {
 
   it('leaves out you and sets callerPosition when the caller is below the cut', () => {
     const model = buildRankingModel({
+      figures: [],
       all,
       drawn: drawnRows(all, 3),
       identities,
@@ -357,6 +366,7 @@ describe('buildRankingModel', () => {
 
   it('has an empty text and no rows for an empty season', () => {
     const model = buildRankingModel({
+      figures: [],
       all: [],
       drawn: [],
       identities,
@@ -366,33 +376,81 @@ describe('buildRankingModel', () => {
     expect(model.rows).toEqual([]);
     expect(model.more).toBe(0);
     expect(model.emptyText).toBe('NINGUÉM PAGOU O TREINO AINDA');
-    expect(model.showCheckins).toBe(false);
-    expect(model.pointWord).toBe('TREINOS');
+    expect(model.pointWord).toBe('PONTOS');
+  });
+});
+
+describe('figures in the models (D-50)', () => {
+  const FILES = ['one.png', 'two.png', 'three.png'];
+  const all = thirteen();
+  const identities = new Map<string, Identity>();
+
+  it('gives the caller the figure of their id, and none when showFigure is off', () => {
+    const on = buildStatsModel({
+      standings: all,
+      days: ['2026-12-10'],
+      today: '2026-12-10',
+      userId: 'm02',
+      identity: ANA,
+      settings: BASE,
+      figures: FILES,
+    });
+    expect(on.figure).toBe(figurePick('m02', FILES));
+    const off = buildStatsModel({
+      standings: all,
+      days: ['2026-12-10'],
+      today: '2026-12-10',
+      userId: 'm02',
+      identity: ANA,
+      settings: { ...BASE, showFigure: false },
+      figures: FILES,
+    });
+    expect(off.figure).toBeNull();
   });
 
-  it('decides showCheckins over the whole season, not the drawn rows', () => {
-    const equal = thirteen().map((row) => ({ ...row, checkins: row.total }));
-    const hidden = equal.slice(0, 3);
-    expect(
-      buildRankingModel({
-        all: equal,
-        drawn: hidden,
-        identities,
-        userId: 'm01',
-        settings: BASE,
-      }).showCheckins,
-    ).toBe(false);
-    const last = equal.at(-1);
-    if (last === undefined) throw new Error('fixture is empty');
-    const differs = [...equal.slice(0, -1), { ...last, checkins: last.total - 1 }];
-    expect(
-      buildRankingModel({
-        all: differs,
-        drawn: hidden,
-        identities,
-        userId: 'm01',
-        settings: BASE,
-      }).showCheckins,
-    ).toBe(true);
+  it('gives no stats figure while the index is empty', () => {
+    const model = buildStatsModel({
+      standings: all,
+      days: [],
+      today: '2026-12-10',
+      userId: 'm02',
+      identity: ANA,
+      settings: BASE,
+      figures: [],
+    });
+    expect(model.figure).toBeNull();
+  });
+
+  it('gives the ranking the figure of the season leader, the first drawn row', () => {
+    const model = buildRankingModel({
+      all,
+      drawn: drawnRows(all, 3),
+      identities,
+      userId: 'm99',
+      settings: BASE,
+      figures: FILES,
+    });
+    expect(model.figure).toBe(figurePick(all[0]?.userId ?? '', FILES));
+    const off = buildRankingModel({
+      all,
+      drawn: drawnRows(all, 3),
+      identities,
+      userId: 'm99',
+      settings: { ...BASE, showFigure: false },
+      figures: FILES,
+    });
+    expect(off.figure).toBeNull();
+  });
+
+  it('gives no ranking figure without rows', () => {
+    const model = buildRankingModel({
+      all: [],
+      drawn: [],
+      identities,
+      userId: 'm99',
+      settings: BASE,
+      figures: FILES,
+    });
+    expect(model.figure).toBeNull();
   });
 });

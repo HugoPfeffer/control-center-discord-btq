@@ -4,7 +4,7 @@ import {
   type Logger,
   type Sql,
 } from '@platform/sdk';
-import { describe, expect, it, vi, type Mock } from 'vitest';
+import { beforeAll, describe, expect, it, vi, type Mock } from 'vitest';
 import { Cooldowns } from '../src/cooldown.js';
 import { createAvatars, type Avatars } from '../src/avatars.js';
 import type { BotConfig } from '../src/config.generated.js';
@@ -22,6 +22,7 @@ import {
 import { runPago } from '../src/pago.js';
 import type { Settings } from '../src/profile.js';
 import { RenderQueue } from '../src/render/queue.js';
+import { rankingHeight } from '../src/render/components/RankingTable.js';
 import type { Node } from '../src/render/h.js';
 import type { RenderResult, Size } from '../src/render/render.js';
 import {
@@ -33,7 +34,8 @@ import {
   UNAVAILABLE_TEXT,
 } from '../src/replies.js';
 import type { ProfileStore } from '../src/store.js';
-import { manifestConfig, memoryStore, type MemoryStore } from './helpers.js';
+import { figurePick, type FigureArt } from '../src/render/figure-pick.js';
+import { manifestConfig, memoryStore, placeholderArt, type MemoryStore } from './helpers.js';
 
 const GUILD = '100000000000000001';
 const OTHER_GUILD = '100000000000000002';
@@ -164,6 +166,10 @@ function fakeDeps(store: ProfileStore) {
     render,
     memberLookups: new Map(),
     rankingRenders: new Map(),
+    figures: () => [],
+    figureArt: () => {
+      throw new Error('no figures in this test');
+    },
   };
   return { deps, render };
 }
@@ -927,3 +933,101 @@ describe('clipAlt', () => {
 async function settingsOf(): Promise<Settings> {
   return (await configured()).forGuild(GUILD);
 }
+
+describe('figures in the images', () => {
+  const FILES = ['one.png', 'two.png'];
+  let art: FigureArt;
+  beforeAll(async () => {
+    art = await placeholderArt();
+  });
+  const marker = (): string => art.figure.slice(200, 260);
+
+  /** Gives the fake deps a figure index and a loader that returns the placeholder. */
+  function withFigures(
+    deps: ImageDeps,
+    files: readonly string[],
+    load: (file: string) => FigureArt = () => art,
+  ) {
+    deps.figures = () => files;
+    deps.figureArt = vi.fn(load);
+  }
+
+  it('draws the banner without a figure when showFigure is off, and reads no art', async () => {
+    const store = memoryStore();
+    await seed(store, [['u1', DAY]]);
+    const { deps, render } = fakeDeps(store);
+    withFigures(deps, FILES);
+    const { logger } = fakeLogger();
+    const fake = fakeInteraction();
+    const config = await configured({ [GUILD]: { showFigure: false } });
+    await runStats(runInput(store, deps, config.forGuild(GUILD), fake.interaction, logger));
+    expect(render.mock.calls[0]?.[1]).toEqual({ width: 960, height: 416 });
+    expect(deps.figureArt).not.toHaveBeenCalled();
+  });
+
+  it("draws the caller's figure on /stats at 960 × 528", async () => {
+    const store = memoryStore();
+    await seed(store, [['u1', DAY]]);
+    const { deps, render } = fakeDeps(store);
+    withFigures(deps, FILES);
+    const { logger } = fakeLogger();
+    const fake = fakeInteraction();
+    await runStats(runInput(store, deps, await settingsOf(), fake.interaction, logger));
+    expect(deps.figureArt).toHaveBeenCalledWith(figurePick('u1', FILES));
+    expect(render.mock.calls[0]?.[1]).toEqual({ width: 960, height: 528 });
+    expect(JSON.stringify(render.mock.calls[0]?.[0])).toContain(marker());
+  });
+
+  it("draws the season leader's figure on /ranking", async () => {
+    const store = memoryStore();
+    await seed(store, [
+      ['u1', DAY],
+      ['u2', DAY],
+      ['u2', YESTERDAY],
+      ['u3', DAY, 3],
+    ]);
+    const { deps, render } = fakeDeps(store);
+    // Three files: with two, the caller and the leader happen to pick the same one.
+    const three = ['one.png', 'two.png', 'three.png'];
+    expect(figurePick('u1', three)).not.toBe(figurePick('u3', three));
+    withFigures(deps, three);
+    const { logger } = fakeLogger();
+    const fake = fakeInteraction();
+    await runRanking(runInput(store, deps, await settingsOf(), fake.interaction, logger));
+    // u3 has three points and leads the season; the caller (u1) must not decide the figure.
+    expect(deps.figureArt).toHaveBeenCalledWith(figurePick('u3', three));
+    expect(deps.figureArt).not.toHaveBeenCalledWith(figurePick('u1', three));
+    expect(render.mock.calls[0]?.[1]).toEqual({ width: 960, height: rankingHeight(3, 0) });
+    expect(JSON.stringify(render.mock.calls[0]?.[0])).toContain(marker());
+  });
+
+  it('draws no figure while the index is empty', async () => {
+    const store = memoryStore();
+    await seed(store, [['u1', DAY]]);
+    const { deps, render } = fakeDeps(store);
+    withFigures(deps, []);
+    const { logger } = fakeLogger();
+    const fake = fakeInteraction();
+    await runStats(runInput(store, deps, await settingsOf(), fake.interaction, logger));
+    expect(deps.figureArt).not.toHaveBeenCalled();
+    expect(render.mock.calls[0]?.[1]).toEqual({ width: 960, height: 416 });
+  });
+
+  it('draws without the figure and warns with its file name when it cannot be read', async () => {
+    const store = memoryStore();
+    await seed(store, [['u1', DAY]]);
+    const { deps, render } = fakeDeps(store);
+    withFigures(deps, FILES, () => {
+      throw new Error('ENOENT');
+    });
+    const { logger, spies } = fakeLogger();
+    const fake = fakeInteraction();
+    await runStats(runInput(store, deps, await settingsOf(), fake.interaction, logger));
+    expect(render.mock.calls[0]?.[1]).toEqual({ width: 960, height: 416 });
+    expect(spies.warn).toHaveBeenCalledWith(
+      'figure failed to load',
+      expect.objectContaining({ kind: 'stats', file: figurePick('u1', FILES) }),
+    );
+    expect(JSON.stringify(spies.warn.mock.calls)).not.toContain('Ana');
+  });
+});

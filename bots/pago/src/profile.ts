@@ -9,6 +9,7 @@ import { buildRanking, MAX_RANKING_LINES, rank } from './ranking.js';
 import type { Adjustment, RankedRow } from './ranking.js';
 import type { SeasonTotal } from './store.js';
 import { canvasText, checkinWord, upper } from './render/format.js';
+import { figurePick } from './render/figure-pick.js';
 import type { Tier } from './render/tokens.js';
 
 /** The guild's configuration as the commands read it. */
@@ -176,7 +177,22 @@ export function standings(
 
 /** The point word of a total: exactly one takes the singular, anything else the plural. Uppercased. */
 function pointWordFor(total: number, settings: Settings): string {
-  return upper(Math.abs(total) === 1 ? settings.pointLabelSingular : settings.pointLabelPlural);
+  return imagePointWord(
+    upper(Math.abs(total) === 1 ? settings.pointLabelSingular : settings.pointLabelPlural),
+  );
+}
+
+/**
+ * The points word as the images print it. The check-in columns are always
+ * TREINO/TREINOS, so a points word that repeats them (the defaults do) reads as
+ * PONTO/PONTOS instead, the bundle's own fallback (`pointLabel || 'pontos'` when
+ * counts are shown). Canvas only: the alt text and the replies keep the
+ * configured words.
+ */
+export function imagePointWord(word: string): string {
+  if (word === 'TREINO') return 'PONTO';
+  if (word === 'TREINOS') return 'PONTOS';
+  return word;
 }
 
 export interface StatsInput {
@@ -188,6 +204,8 @@ export interface StatsInput {
   userId: string;
   identity: Identity;
   settings: Settings;
+  /** The index's figure files, in order (`loadFigureIndex`). Empty means no figure. */
+  figures: readonly string[];
 }
 
 export interface StatsModel {
@@ -199,8 +217,6 @@ export interface StatsModel {
   /** 0 when the caller is not ranked. */
   total: number;
   checkins: number;
-  /** True when some member of the season has a total other than their check-ins. */
-  showCheckins: boolean;
   checkinWord: string;
   pointWord: string;
   season: number;
@@ -210,11 +226,13 @@ export interface StatsModel {
   /** Weekday of `week[0]`, 0 for segunda. */
   weekStart: number;
   achievements: Achievement[];
+  /** The figure file the caller gets (`figurePick`), or null when figures are off or none are installed. */
+  figure: string | null;
 }
 
 /** The `/stats` banner's data for one caller. */
 export function buildStatsModel(input: StatsInput): StatsModel {
-  const { days, today, userId, identity, settings } = input;
+  const { days, today, userId, identity, settings, figures } = input;
   const caller = input.standings.find((standing) => standing.userId === userId);
   const total = caller?.total ?? 0;
   const checkins = caller?.checkins ?? 0;
@@ -227,7 +245,6 @@ export function buildStatsModel(input: StatsInput): StatsModel {
     ...(caller === undefined ? {} : { position: caller.position }),
     total,
     checkins,
-    showCheckins: input.standings.some((standing) => standing.checkins !== standing.total),
     checkinWord: checkinWord(checkins),
     pointWord: pointWordFor(total, settings),
     season: settings.season,
@@ -236,6 +253,7 @@ export function buildStatsModel(input: StatsInput): StatsModel {
     week: week.days,
     weekStart: week.start,
     achievements: achievements(checkins, best),
+    figure: settings.showFigure ? figurePick(userId, figures) : null,
   };
 }
 
@@ -256,6 +274,8 @@ export interface RankingInput {
   identities: ReadonlyMap<string, Identity>;
   userId: string;
   settings: Settings;
+  /** The index's figure files, in order. Empty means no figure. */
+  figures: readonly string[];
 }
 
 export interface RankingModelRow {
@@ -274,13 +294,13 @@ export interface RankingModel {
   rows: RankingModelRow[];
   /** Members of the season that are not drawn. */
   more: number;
-  /** Decided over the whole season, not only the drawn rows. */
-  showCheckins: boolean;
   pointWord: string;
   season: number;
   emptyText: string;
   /** The caller's position when ranked but not drawn. Absent otherwise. */
   callerPosition?: number;
+  /** The season leader's figure: the first drawn row's (`figurePick`), or null. */
+  figure: string | null;
 }
 
 /** Shown for a member whose identity could not be resolved. */
@@ -288,7 +308,7 @@ const UNKNOWN_MEMBER: Identity = { name: 'MEMBRO', avatar: null, avatarKey: 'ini
 
 /** The `/ranking` image's data. The renderer never sorts: `all` is already in order. */
 export function buildRankingModel(input: RankingInput): RankingModel {
-  const { all, drawn, identities, userId, settings } = input;
+  const { all, drawn, identities, userId, settings, figures } = input;
   const rows = drawn.map((standing): RankingModelRow => {
     const identity = identities.get(standing.userId) ?? UNKNOWN_MEMBER;
     return {
@@ -304,13 +324,15 @@ export function buildRankingModel(input: RankingInput): RankingModel {
   });
   const caller = all.find((standing) => standing.userId === userId);
   const callerDrawn = drawn.some((standing) => standing.userId === userId);
+  // The season leader is the first drawn row: `drawn` is a prefix of `all`.
+  const leader = drawn[0];
   return {
     rows,
     more: all.length - drawn.length,
-    showCheckins: all.some((standing) => standing.checkins !== standing.total),
-    pointWord: upper(settings.pointLabelPlural),
+    pointWord: imagePointWord(upper(settings.pointLabelPlural)),
     season: settings.season,
     emptyText: canvasText(settings.emptyRankingText),
     ...(caller !== undefined && !callerDrawn ? { callerPosition: caller.position } : {}),
+    figure: settings.showFigure && leader !== undefined ? figurePick(leader.userId, figures) : null,
   };
 }

@@ -4,6 +4,7 @@
  * of failing every /stats later (docs/14-pago-images-plan.md, section 2.8).
  */
 import type { Logger } from '@platform/sdk';
+import { FIGURES_DIR, figureArt, loadFigureIndex } from './figures.js';
 import { h, type Node } from './h.js';
 import { renderPng, setStyleErrorHandler } from './render.js';
 import { THEMES } from './tokens.js';
@@ -40,7 +41,8 @@ export function warmElement(): Node {
 
 const ms = (value: number): number => Math.round(value * 10) / 10;
 
-export async function warmRenderer(logger: Logger): Promise<void> {
+/** `figuresDir` is the index to check; the bot passes nothing, the tests a temporary folder. */
+export async function warmRenderer(logger: Logger, figuresDir: URL = FIGURES_DIR): Promise<void> {
   // Runs once from onReady, before the first real render. Satori drops an
   // invalid style and carries on, so this warning is the only trace it leaves.
   setStyleErrorHandler((error) => {
@@ -55,4 +57,35 @@ export async function warmRenderer(logger: Logger): Promise<void> {
     resvgMs: ms(resvgMs),
     pngBytes: png.length,
   });
+
+  // A broken figure index stops the start like a missing font (D-50). The
+  // index is empty until the operator imports figures, and then nothing draws.
+  const figures = loadFigureIndex(figuresDir);
+  logger.info('figures indexed', { count: figures.length });
+  const [first] = figures;
+  if (first !== undefined) {
+    const art = figureArt(first, figuresDir);
+    const figure = await renderPng(figureWarmElement(art.figure), { width: 96, height: 96 });
+    if (!figure.png.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
+      throw new Error('startup figure render did not produce a PNG');
+    }
+  }
+}
+
+/** A 96 × 96 tile with the first figure in it, so its decoding is paid at start. */
+function figureWarmElement(src: string): Node {
+  return h(
+    'div',
+    {
+      style: {
+        display: 'flex',
+        width: 96,
+        height: 96,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: THEMES.night.ground,
+      },
+    },
+    h('img', { src, width: 96, height: 72 }),
+  );
 }

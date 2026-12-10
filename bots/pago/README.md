@@ -37,6 +37,7 @@ All fields are editable live on pago's page in the Control Center. Each has a gl
 | Images   | `imageCooldownSeconds` | `10`                                                                                      | Seconds, 0 to 300, a member waits between two `/stats` or two `/ranking`. 0 turns the wait off.                                         |
 | Images   | `statsEphemeral`       | off                                                                                       | Show `/stats` only to the member who sent it.                                                                                           |
 | Images   | `rankingEphemeral`     | off                                                                                       | Show `/ranking` only to the member who sent it.                                                                                         |
+| Images   | `showFigure`           | on                                                                                        | Draw a figure on `/stats` (the member's own) and `/ranking` (the season leader's) when figures are installed. See below.                |
 
 `embed` holds the embed under every reply: `color`, `title`, `url`, `description`, `author` (`name`, `url`, `iconUrl`), `thumbnailUrl`, `imageUrl`, `fields` (up to 5 of `name`, `value`, `inline`), `footer` (`text`, `iconUrl`) and `timestamp`. `{ranking}` in `description` becomes the ranking and must appear once; `{season}` works in every text. Empty keys are left out of the embed. Every key of `embed`, `author` and `footer` is required, so a guild override carries them all. A link that `new URL()` rejects, or one that is not http or https, is left out and the rest of the embed is sent. The four images (`author.iconUrl`, `thumbnailUrl`, `imageUrl`, `footer.iconUrl`) can be pasted as a URL or uploaded from your computer with the embed builder's upload button. An upload is stored by the Control Center and the field gets its public URL, so pago sees an ordinary link (D-48). An uploaded image is deleted once no configuration uses it, so a revision restored after its image was replaced shows the embed without it; upload the file again. Discord limits are kept by the manifest's maximum lengths; the test suite builds the longest embed they allow, 5774 characters of Discord's 6000.
 
@@ -51,6 +52,8 @@ Changing `timezone` or `dayStartHour` moves the day boundary from then on. Check
 `/stats` and `/ranking` answer with a PNG drawn on the spot from the database and the server's configuration, in the Pago Profile design: the image is always current, and a posted image is never edited afterwards. Each reply carries one line of text and a description (alt text) in Portuguese, so nothing is only in the picture. The point words come from `pointLabelSingular` and `pointLabelPlural`, in capitals, and `emptyRankingText` is drawn without emoji or its final full stop. Medals are always drawn on images, whatever `showMedals` says. The ranking image shows at most 10 members and counts the rest in its footer; a caller below them sees their position in the text line.
 
 Names are each member's server display name, fetched from Discord when the image is drawn and never stored. Characters the image fonts cannot draw (emoji, most non-Latin scripts) are left out; a name with nothing left falls back to the username, then to `MEMBRO`. A member who left the server stays listed under their user name, or `EX-MEMBRO`, with Discord's default avatar.
+
+Figures are optional art behind the images (D-50). The operator imports them with `pnpm --filter @platform/bot-pago figures:import <dir-or-png>...`: each PNG must be 512 × 384, 8-bit RGBA, with the figure cropped at the waist and its head in the top 60 px. The import copies it into `assets/figures/`, bakes its two drop shadows and appends it to `assets/figures/index.json`. The list is append-only, so commit the result and never reorder it: each member keeps the figure their id picks. Until a figure is imported the images draw none. The figure files are the operator's; the repository and its image publish them only with the operator's right to do so.
 
 If an image cannot be drawn or sent (for example when the bot may not attach files in that channel), the reply is the same ranking embed `/pago` shows, with a line saying so.
 
@@ -101,6 +104,7 @@ On the VM the bot's Discord identity comes from two GitHub Actions settings, des
 ```sh
 pnpm --filter @platform/bot-pago... build
 pnpm --filter @platform/bot-pago test
+pnpm --filter @platform/bot-pago figures:import <dir-or-png>...   # operator only; see Images
 CONTRACT_TEST_POSTGRES_ADMIN_URL=postgres://postgres:<pw>@127.0.0.1:5432/platform pnpm contract-test bots/pago
 ```
 

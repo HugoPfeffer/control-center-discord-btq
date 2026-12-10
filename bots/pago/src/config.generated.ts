@@ -198,4 +198,10 @@ export interface BotConfig {
    * @default false
    */
   rankingEphemeral: boolean;
+  /**
+   * Draw a figure on the /stats and /ranking images when figures are installed: the member's own on /stats, the season leader's on /ranking.
+   * @scope guild
+   * @default true
+   */
+  showFigure: boolean;
 }

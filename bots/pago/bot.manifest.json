@@ -408,6 +408,13 @@
         "default": false,
         "description": "Show /ranking only to the member who sent it.",
         "x-ui": { "group": "Images", "order": 4 }
+      },
+      "showFigure": {
+        "x-scope": "guild",
+        "type": "boolean",
+        "default": true,
+        "description": "Draw a figure on the /stats and /ranking images when figures are installed: the member's own on /stats, the season leader's on /ranking.",
+        "x-ui": { "group": "Images", "order": 5 }
       }
     }
   },

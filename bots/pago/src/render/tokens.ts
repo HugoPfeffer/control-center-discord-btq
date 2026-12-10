@@ -38,6 +38,13 @@ export interface ColorTokens {
   onMedal: string;
   /** The colour of `shadow-panel`; only the gradient strip uses it. */
   shadowPanel: string;
+  /**
+   * Opacity of a figure's baked shadow (`shadow-figure`, D-50). The shadow is
+   * black; night's #000000cc is black at 0.8. Day's #13141766 is #131417 at 0.4:
+   * black at 0.4 is the accepted approximation (the colour difference is
+   * below what the shadow shows).
+   */
+  figureShadowOpacity: number;
 }
 
 export const THEMES: Record<ThemeId, ColorTokens> = {
@@ -62,6 +69,7 @@ export const THEMES: Record<ThemeId, ColorTokens> = {
     bronzeDeep: '#9a5a2a',
     onMedal: '#1a1306',
     shadowPanel: '#000000b3',
+    figureShadowOpacity: 0.8,
   },
   day: {
     ground: '#f5f5f6',
@@ -84,6 +92,7 @@ export const THEMES: Record<ThemeId, ColorTokens> = {
     bronzeDeep: '#7a4219',
     onMedal: '#1a1306',
     shadowPanel: '#1314173d',
+    figureShadowOpacity: 0.4,
   },
 };
 
@@ -106,6 +115,12 @@ export const SIZE = {
   medalRow: 56,
   rankColumn: 136,
   ringWidth: 8,
+  /** The figure drawn on the ranking, 512 wide (height 384). */
+  figureWidth: 512,
+  /** The figure drawn on the banner, 352 wide (height 264). */
+  figureBanner: 352,
+  /** The front plate on the banner, 344 wide. */
+  plateWidth: 344,
 } as const;
 
 /**

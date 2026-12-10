@@ -118,17 +118,15 @@ export function rankingContent(season: number, callerPosition?: number): string 
 }
 
 /**
- * The `/ranking` alt text (plan 5.5): one entry per drawn row, with check-ins
- * only when the image shows them, then the count of members not drawn.
+ * The `/ranking` alt text (plan 5.5): one entry per drawn row, with its points
+ * and its check-ins, then the count of members not drawn.
  */
 export function rankingAlt(model: RankingModel, labels: AltSettings): string {
   const head = `Ranking da temporada ${String(model.season)}.`;
   if (model.rows.length === 0) return clipAlt(`${head} ${labels.emptyRankingText}`);
   const entries = model.rows.map((row) => {
     const points = pointsLabel(row.total, labels);
-    const checkins = model.showCheckins
-      ? `, ${String(row.checkins)} ${pluralWord(row.checkins, 'treino', 'treinos')}`
-      : '';
+    const checkins = `, ${String(row.checkins)} ${pluralWord(row.checkins, 'treino', 'treinos')}`;
     return `${String(row.position)}º ${row.name}, ${points}${checkins}.`;
   });
   if (model.more > 0) {

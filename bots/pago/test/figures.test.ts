@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { crc32, deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { figurePick, fnv1a32 } from '../src/render/figure-pick.js';
 import { FIGURES_DIR, figureArt, loadFigureIndex } from '../src/render/figures.js';
@@ -53,6 +54,44 @@ function writePlaceholder(dir: string, name: string, colours?: { band: string })
   const path = join(dir, name);
   writeFileSync(path, placeholderFigurePng(colours));
   return path;
+}
+
+/**
+ * An original abstract placeholder as an 8-bit palette PNG (colour type 3): a disc
+ * over a block, index 0 transparent through tRNS unless `transparent` is false.
+ */
+function palettePng(transparent = true): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([head, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(512, 0);
+  ihdr.writeUInt32BE(384, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 3;
+  const rows: Buffer[] = [];
+  for (let y = 0; y < 384; y += 1) {
+    const row = Buffer.alloc(513);
+    for (let x = 0; x < 512; x += 1) {
+      const head = (x - 290) ** 2 + (y - 34) ** 2 < 26 ** 2;
+      const body = y > 70 && x > 180 && x < 400;
+      row[1 + x] = head ? 1 : body ? 2 : 0;
+    }
+    rows.push(row);
+  }
+  return Buffer.concat([
+    Buffer.from(SIGNATURE),
+    chunk('IHDR', ihdr),
+    chunk('PLTE', Buffer.from([0, 0, 0, 0x99, 0x99, 0x99, 0x55, 0x5f, 0x6b])),
+    ...(transparent ? [chunk('tRNS', Buffer.from([0]))] : []),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 
 function readIndex(dir: string): { figures: { file: string; sha256: string }[] } {
@@ -261,6 +300,36 @@ describe('import-figures', () => {
     expect(coloured.code).toBe(1);
     expect(coloured.stderr).toContain('colour type 6');
     expect(readIndex(dir).figures).toEqual([]);
+  });
+
+  it('imports a palette PNG with transparency and refuses one without', async () => {
+    const dir = emptyFiguresDir();
+    const inputs = tempDir();
+    const opaque = join(inputs, 'opaque.png');
+    writeFileSync(opaque, palettePng(false));
+    const refused = await importFigures(dir, [opaque]);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('needs a PLTE and a tRNS chunk');
+    expect(readIndex(dir).figures).toEqual([]);
+
+    const indexed = join(inputs, 'indexed.png');
+    writeFileSync(indexed, palettePng());
+    const result = await importFigures(dir, [indexed]);
+    expect(result.code).toBe(0);
+    expect(readIndex(dir).figures.map((entry) => entry.file)).toEqual(['indexed.png']);
+    expect(size(join(dir, 'shadow-512', 'indexed.png'))).toMatchObject({ width: 656, height: 528 });
+
+    // The shadow follows the transparency: clear in a corner, dark under the block.
+    const { Resvg } = await import('@resvg/resvg-js');
+    const shadow = readFileSync(join(dir, 'shadow-512', 'indexed.png')).toString('base64');
+    const pixels = new Resvg(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="656" height="528"><image width="656" height="528" href="data:image/png;base64,${shadow}"/></svg>`,
+      { fitTo: { mode: 'original' } },
+    ).render().pixels;
+    const alpha = (x: number, y: number): number => pixels[(y * 656 + x) * 4 + 3] ?? 0;
+    expect(alpha(2, 2)).toBe(0);
+    expect(alpha(72 + 290, 72 + 300)).toBeGreaterThan(200);
+    expect(loadFigureIndex(new URL(`file://${dir}/`))).toEqual(['indexed.png']);
   });
 
   it('imports every PNG in a folder and ignores other files', async () => {

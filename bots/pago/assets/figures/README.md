@@ -8,7 +8,7 @@ Every figure is supplied by the operator, who is responsible for holding the rig
 
 ## Format
 
-- Transparent PNG, 512 × 384 pixels, 8-bit RGBA (colour type 6).
+- Transparent PNG, 512 × 384 pixels, 8-bit: RGBA (colour type 6), grey with alpha (4), or a palette (3) with a `tRNS` chunk.
 - Cropped at the waist: the bottom edge of the image is the body's cut.
 - Head within the top 60 px; body centred about 290 px from the left.
 

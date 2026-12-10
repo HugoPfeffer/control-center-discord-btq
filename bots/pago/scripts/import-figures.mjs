@@ -6,7 +6,8 @@
  *
  *   pnpm --filter @platform/bot-pago figures:import <dir-or-png>...
  *
- * Each PNG must be 512 × 384, 8-bit RGBA (colour type 6). New files are copied
+ * Each PNG must be 512 × 384, 8-bit, with transparency: RGBA (colour type 6),
+ * grey with alpha (4), or a palette (3) with a tRNS chunk. New files are copied
  * to assets/figures/<name>.png and appended to index.json, sorted by name within
  * one import. A file already listed is skipped when its hash matches and is an
  * error when it does not. Two shadows are baked here with resvg, not at render
@@ -33,8 +34,16 @@ const STD_DEVIATION = 24;
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const NAME = /^[A-Za-z0-9_-]+\.png$/;
 
+/** 8-bit colour types that carry transparency, with their bytes per pixel. */
+const TRANSPARENT_TYPES = new Map([
+  [6, 4], // RGBA
+  [4, 2], // grey with alpha
+  [3, 1], // palette, transparent through tRNS
+]);
+
 /**
- * Throws unless `bytes` is a complete PNG of 512 × 384, 8-bit RGBA. Every chunk's
+ * Throws unless `bytes` is a complete, transparent 8-bit PNG of 512 × 384 (see
+ * TRANSPARENT_TYPES). Every chunk's
  * CRC is checked, IEND must come last, and the IDAT stream must inflate to exactly
  * the scanlines the header promises, each with a valid filter byte. A truncated
  * or damaged file fails here, so it never reaches the append-only index.
@@ -53,12 +62,18 @@ export function validatePng(bytes, name) {
       `${name}: ${String(width)} x ${String(height)}, expected ${String(WIDTH)} x ${String(HEIGHT)}`,
     );
   }
-  if (bytes[24] !== 8 || bytes[25] !== 6) {
-    throw new Error(`${name}: must be 8-bit RGBA (colour type 6)`);
+  const colourType = bytes[25];
+  const bytesPerPixel = TRANSPARENT_TYPES.get(colourType);
+  if (bytes[24] !== 8 || bytesPerPixel === undefined) {
+    throw new Error(
+      `${name}: must be an 8-bit PNG with transparency: RGBA (colour type 6), grey with alpha (4) or a palette with tRNS (3); got bit depth ${String(bytes[24])}, colour type ${String(colourType)}`,
+    );
   }
 
   const idat = [];
   let sawEnd = false;
+  let sawPalette = false;
+  let sawTransparency = false;
   let offset = 8;
   while (offset < bytes.length) {
     if (sawEnd) throw new Error(`${name}: data after IEND`);
@@ -73,11 +88,18 @@ export function validatePng(bytes, name) {
     }
     const type = typeAndData.toString('latin1', 0, 4);
     if (type === 'IDAT') idat.push(bytes.subarray(offset + 8, offset + 8 + length));
+    if (type === 'PLTE') sawPalette = true;
+    if (type === 'tRNS') sawTransparency = true;
     if (type === 'IEND') sawEnd = true;
     offset = end;
   }
   if (!sawEnd) throw new Error(`${name}: truncated (no IEND chunk)`);
   if (idat.length === 0) throw new Error(`${name}: no IDAT data`);
+  // A palette image is transparent only through its tRNS chunk; without it the
+  // figure would be drawn on an opaque rectangle.
+  if (colourType === 3 && (!sawPalette || !sawTransparency)) {
+    throw new Error(`${name}: a palette PNG needs a PLTE and a tRNS chunk (transparency)`);
+  }
 
   let raw;
   try {
@@ -85,7 +107,7 @@ export function validatePng(bytes, name) {
   } catch (err) {
     throw new Error(`${name}: image data does not inflate`, { cause: err });
   }
-  const stride = 1 + WIDTH * 4;
+  const stride = 1 + WIDTH * bytesPerPixel;
   if (raw.length !== stride * HEIGHT) {
     throw new Error(
       `${name}: image data holds ${String(raw.length)} bytes, expected ${String(stride * HEIGHT)}`,

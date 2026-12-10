@@ -16,4 +16,5 @@ WORKDIR /app
 COPY --from=build /out /app
 USER node
 EXPOSE 8080
-CMD ["node", "dist/index.js"]
+# --expose-gc: the renderer calls gc() after each image so resvg's native pixmaps are freed (D-49).
+CMD ["node", "--expose-gc", "dist/index.js"]

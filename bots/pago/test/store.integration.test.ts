@@ -6,7 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { createLogger, Database } from '@platform/sdk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildRanking } from '../src/ranking.js';
-import { createCheckinStore, type CheckinStore } from '../src/store.js';
+import {
+  createCheckinStore,
+  createProfileStore,
+  READ_ONLY,
+  type CheckinStore,
+  type ProfileStore,
+} from '../src/store.js';
 
 /**
  * Runs only when TEST_DATABASE_URL is set (CI provides Postgres). The URL is
@@ -33,6 +39,7 @@ describe.skipIf(!ADMIN_URL)('checkin store against Postgres', () => {
   let firstReleaseDir: string | undefined;
   let appliedLater: string[] = [];
   let store: CheckinStore;
+  let profiles: ProfileStore;
 
   /** Totals as the bot ranks them, without adjustments. */
   const ranking = async (guildId: string, season = 1) =>
@@ -58,6 +65,7 @@ describe.skipIf(!ADMIN_URL)('checkin store against Postgres', () => {
       values ('g-legacy', 'veteran', '2026-12-01'), ('g-legacy', 'veteran', '2026-12-02')`;
     appliedLater = await db.migrate(MIGRATIONS);
     store = createCheckinStore(db.sql);
+    profiles = createProfileStore(db.sql);
   });
 
   afterAll(async () => {
@@ -135,5 +143,68 @@ describe.skipIf(!ADMIN_URL)('checkin store against Postgres', () => {
     expect(await store.recordCheckin('g-season', 2, 'u1', '2026-12-01', 1)).toBe(false);
     expect(await ranking('g-season', 2)).toEqual([{ userId: 'u1', total: 1 }]);
     expect((await ranking('g-season', 1)).map((row) => row.userId)).toEqual(['u1', 'u2']);
+  });
+  it('counts check-ins and sums points separately when a check-in is worth more than one', async () => {
+    await store.recordCheckin('g-counts', 1, 'u1', '2026-12-01', 3);
+    await store.recordCheckin('g-counts', 1, 'u1', '2026-12-02', 1);
+    await store.recordCheckin('g-counts', 1, 'u2', '2026-12-01', 2);
+    const totals = await profiles.loadSeasonTotals('g-counts', 1);
+    // No order is promised (buildRanking sorts), so compare sorted.
+    const plain = totals
+      .map(({ userId, total, checkins }) => ({ userId, total, checkins }))
+      .sort((a, b) => a.userId.localeCompare(b.userId));
+    expect(plain).toEqual([
+      { userId: 'u1', total: 4, checkins: 2 },
+      { userId: 'u2', total: 2, checkins: 1 },
+    ]);
+    expect(totals.every((row) => row.lastAt instanceof Date)).toBe(true);
+  });
+
+  it('isolates guilds and seasons in the season totals', async () => {
+    await store.recordCheckin('g-iso-a', 1, 'u1', '2026-12-01', 2);
+    await store.recordCheckin('g-iso-b', 1, 'u1', '2026-12-01', 5);
+    await store.recordCheckin('g-iso-a', 2, 'u1', '2026-12-01', 7);
+    const a1 = await profiles.loadSeasonTotals('g-iso-a', 1);
+    expect(a1.map(({ userId, total, checkins }) => ({ userId, total, checkins }))).toEqual([
+      { userId: 'u1', total: 2, checkins: 1 },
+    ]);
+    const b1 = await profiles.loadSeasonTotals('g-iso-b', 1);
+    expect(b1.map((row) => row.total)).toEqual([5]);
+    const a2 = await profiles.loadSeasonTotals('g-iso-a', 2);
+    expect(a2.map((row) => row.total)).toEqual([7]);
+    expect(await profiles.loadSeasonTotals('g-iso-a', 3)).toEqual([]);
+  });
+
+  it('returns the caller day strings in ascending order, and only the caller', async () => {
+    await store.recordCheckin('g-days', 1, 'u1', '2026-12-09', 1);
+    await store.recordCheckin('g-days', 1, 'u2', '2026-12-01', 4);
+    await store.recordCheckin('g-days', 1, 'u1', '2026-01-31', 1);
+    await store.recordCheckin('g-days', 1, 'u1', '2026-12-02', 1);
+    const snapshot = await profiles.loadStatsSnapshot('g-days', 1, 'u1');
+    expect(snapshot.days).toEqual(['2026-01-31', '2026-12-02', '2026-12-09']);
+    expect(snapshot.days.every((day) => /^\d{4}-\d{2}-\d{2}$/.test(day))).toBe(true);
+    expect(snapshot.totals.map((row) => row.userId).sort()).toEqual(['u1', 'u2']);
+    const stranger = await profiles.loadStatsSnapshot('g-days', 1, 'nobody');
+    expect(stranger.days).toEqual([]);
+  });
+
+  it('rejects any write inside the read-only transaction with SQLSTATE 25006', async () => {
+    await expect(
+      db?.sql.begin(
+        READ_ONLY,
+        (tx) => tx`
+        insert into checkins (guild_id, season, user_id, day, points)
+        values ('g-readonly', 1, 'u1', '2026-12-01', 1)`,
+      ),
+    ).rejects.toMatchObject({ code: '25006' });
+    expect(await profiles.loadSeasonTotals('g-readonly', 1)).toEqual([]);
+  });
+
+  it('shows the first release check-ins as season 1, with count equal to total', async () => {
+    const legacy = await profiles.loadSeasonTotals('g-legacy', 1);
+    expect(legacy.map(({ userId, total, checkins }) => ({ userId, total, checkins }))).toEqual([
+      { userId: 'veteran', total: 3, checkins: 3 },
+    ]);
+    expect(await profiles.loadSeasonTotals('g-legacy', 2)).toEqual([]);
   });
 });

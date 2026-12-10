@@ -1,11 +1,17 @@
 import { defineBot, MessageFlags } from '@platform/sdk';
 import { buildCommands } from './commands.js';
 import type { BotConfig } from './config.generated.js';
+import { handleRanking, handleStats, createImageDeps } from './images.js';
 import { runPago } from './pago.js';
 import { createCheckinStore } from './store.js';
+import { warmRenderer } from './render/warm.js';
+
+// Module level: the cooldowns, avatar cache and render queue outlive each interaction.
+const imageDeps = createImageDeps();
 
 const bot = defineBot<BotConfig>({
   rootDir: new URL('..', import.meta.url),
+  onReady: (ctx) => warmRenderer(ctx.logger),
   commands: () => buildCommands(),
   handlers: {
     pago: async (interaction, ctx) => {
@@ -61,6 +67,8 @@ const bot = defineBot<BotConfig>({
         allowedMentions: { parse: [] },
       });
     },
+    stats: (interaction, ctx) => handleStats(interaction, ctx, imageDeps),
+    ranking: (interaction, ctx) => handleRanking(interaction, ctx, imageDeps),
   },
 });
 

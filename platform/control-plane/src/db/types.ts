@@ -106,6 +106,17 @@ export interface SessionRow {
   expiresAt: Date;
 }
 
+/** An uploaded image (D-48). `id` is the SHA-256 of `bytes` in lowercase hex. */
+export interface MediaRow {
+  id: string;
+  contentType: string;
+  bytes: Buffer;
+  size: number;
+  createdAt: Date;
+  /** True once a current configuration has referenced the image. */
+  used: boolean;
+}
+
 export interface Store {
   migrate(): Promise<string[]>;
   ping(): Promise<boolean>;
@@ -159,6 +170,20 @@ export interface Store {
   getSession(id: string): Promise<SessionRow | null>;
   deleteSession(id: string): Promise<void>;
   pruneSessions(now: Date): Promise<number>;
+
+  /**
+   * Stores an uploaded image with `createdAt` = now and `used` false. Bytes already
+   * stored keep their row, and their 24 hours restart: `createdAt` becomes now and
+   * `used` false again.
+   */
+  insertMedia(row: Pick<MediaRow, 'id' | 'contentType' | 'bytes'>, now: Date): Promise<void>;
+  getMedia(id: string): Promise<MediaRow | null>;
+  /**
+   * In one transaction: marks the referenced images used, then deletes every image
+   * not referenced that is used or was created before `abandonedBefore`.
+   * Returns the number deleted.
+   */
+  sweepMedia(referencedIds: readonly string[], abandonedBefore: Date): Promise<number>;
 
   /** Postgres-only operations behind `provision`. The memory store records them. */
   createBotRole(role: string, schema: string, password: string): Promise<void>;

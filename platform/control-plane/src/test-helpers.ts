@@ -6,6 +6,7 @@ import { MemoryStore } from './db/memory.js';
 import { FakeDockerClient } from './docker/fake.js';
 import { memoryLogger } from './logger.js';
 import { ConfigService } from './config/service.js';
+import { MediaSweeper } from './media/sweeper.js';
 import { Supervisor } from './supervisor/supervisor.js';
 
 export const GUILD = '123456789012345678';
@@ -101,6 +102,7 @@ export interface Harness {
   alerter: Alerter;
   supervisor: Supervisor;
   config: ConfigService;
+  media: MediaSweeper;
   bot: FakeBot;
   row: BotRow;
   logs: ReturnType<typeof memoryLogger>['lines'];
@@ -150,6 +152,7 @@ export async function harness(
         })
       : null;
   };
+  const media = new MediaSweeper(store, logger);
   const config = new ConfigService({
     store,
     clientFor: (b) => supervisor.clientFor(b),
@@ -157,7 +160,10 @@ export async function harness(
     logger,
     sleep: () => Promise.resolve(),
     retryDelaysMs: [0, 0],
+    afterWrite: async () => {
+      await media.sweep();
+    },
   });
   await supervisor.refresh();
-  return { store, docker, alerter, supervisor, config, bot, row, logs: lines };
+  return { store, docker, alerter, supervisor, config, media, bot, row, logs: lines };
 }

@@ -18,6 +18,7 @@ import {
   HEALTH_WORST_FIRST,
   type HealthBucketRow,
   type HealthRow,
+  type MediaRow,
   type RevisionRow,
   type SessionRow,
   type Store,
@@ -320,6 +321,44 @@ export class PgStore implements Store {
   async pruneSessions(now: Date): Promise<number> {
     const r = await this.sql`delete from platform.sessions where expires_at <= ${now}`;
     return r.count;
+  }
+
+  async insertMedia(row: Pick<MediaRow, 'id' | 'contentType' | 'bytes'>, now: Date): Promise<void> {
+    // The id is the SHA-256 of the bytes, so a conflict means the same bytes: keep them
+    // and restart their 24 hours (D-48).
+    await this.sql`
+      insert into platform.media (id, content_type, bytes, size, created_at, used)
+      values (${row.id}, ${row.contentType}, ${row.bytes}, ${row.bytes.length}, ${now}, false)
+      on conflict (id) do update set created_at = excluded.created_at, used = false`;
+  }
+  async getMedia(id: string): Promise<MediaRow | null> {
+    const rows = await this.sql<Row[]>`select * from platform.media where id = ${id}`;
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      id: r['id'] as string,
+      contentType: r['content_type'] as string,
+      bytes: r['bytes'] as Buffer,
+      size: r['size'] as number,
+      createdAt: r['created_at'] as Date,
+      used: r['used'] as boolean,
+    };
+  }
+  async sweepMedia(referencedIds: readonly string[], abandonedBefore: Date): Promise<number> {
+    const ids = [...referencedIds];
+    return this.sql.begin(async (tx) => {
+      // No references is a separate statement, so no empty array is ever sent as a parameter.
+      if (ids.length === 0) {
+        const r = await tx`
+          delete from platform.media where used or created_at < ${abandonedBefore}::timestamptz`;
+        return r.count;
+      }
+      await tx`update platform.media set used = true where id = any(${ids}::text[]) and not used`;
+      const r = await tx`
+        delete from platform.media
+        where id <> all(${ids}::text[]) and (used or created_at < ${abandonedBefore}::timestamptz)`;
+      return r.count;
+    });
   }
 
   async botRoleExists(role: string): Promise<boolean> {

@@ -10,6 +10,7 @@ import {
   type EventRow,
   type HealthBucketRow,
   type HealthRow,
+  type MediaRow,
   type RevisionRow,
   type SessionRow,
   type Store,
@@ -24,6 +25,7 @@ export class MemoryStore implements Store {
   readonly events: EventRow[] = [];
   readonly sessions = new Map<string, SessionRow>();
   readonly roles = new Map<string, { schema: string; password: string }>();
+  readonly media = new Map<string, MediaRow>();
   private nextId = 1;
 
   migrate(): Promise<string[]> {
@@ -216,6 +218,40 @@ export class MemoryStore implements Store {
     for (const [id, s] of this.sessions) {
       if (s.expiresAt <= now) {
         this.sessions.delete(id);
+        n += 1;
+      }
+    }
+    return Promise.resolve(n);
+  }
+
+  insertMedia(row: Pick<MediaRow, 'id' | 'contentType' | 'bytes'>, now: Date): Promise<void> {
+    const stored = this.media.get(row.id);
+    if (stored) {
+      stored.createdAt = now;
+      stored.used = false;
+    } else {
+      this.media.set(row.id, {
+        id: row.id,
+        contentType: row.contentType,
+        bytes: Buffer.from(row.bytes),
+        size: row.bytes.length,
+        createdAt: now,
+        used: false,
+      });
+    }
+    return Promise.resolve();
+  }
+  getMedia(id: string): Promise<MediaRow | null> {
+    const row = this.media.get(id);
+    return Promise.resolve(row ? { ...row } : null);
+  }
+  sweepMedia(referencedIds: readonly string[], abandonedBefore: Date): Promise<number> {
+    const referenced = new Set(referencedIds);
+    let n = 0;
+    for (const [id, row] of this.media) {
+      if (referenced.has(id)) row.used = true;
+      else if (row.used || row.createdAt < abandonedBefore) {
+        this.media.delete(id);
         n += 1;
       }
     }

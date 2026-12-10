@@ -36,6 +36,35 @@ paths:
       summary: Destroy the session
       responses:
         '204': { description: Logged out. }
+  /media/{file}:
+    get:
+      summary: An uploaded image, public and without a session (D-48)
+      description: >-
+        Discord fetches embed images from here, so the route needs no cookie. `file` is the
+        SHA-256 of the bytes in lowercase hex and the extension of the stored type. The bytes
+        never change for a name, so the response is cacheable for a year; once the image is
+        deleted the name answers 404.
+      security: []
+      parameters:
+        - name: file
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9a-f]{64}\.(png|jpg|gif|webp)$' }
+      responses:
+        '200':
+          description: The image, with its stored Content-Type.
+          headers:
+            Cache-Control:
+              { schema: { type: string, const: 'public, max-age=31536000, immutable' } }
+            X-Content-Type-Options: { schema: { type: string, const: nosniff } }
+            Content-Security-Policy:
+              { schema: { type: string, const: "default-src 'none'; sandbox" } }
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '404': { $ref: '#/components/responses/Error' }
   /api/v1/me:
     get:
       responses:
@@ -254,6 +283,30 @@ paths:
               schema:
                 type: string
                 description: 'event: log / data: {"stream":"stdout"|"stderr","line":"..."}; event: error on failure.'
+  /api/v1/media:
+    post:
+      summary: Upload an image for an embed image field (D-48)
+      description: >-
+        The request body is the raw file, not multipart. The type is read from the file's own
+        bytes (PNG, JPEG, GIF or WebP); the Content-Type header only has to be one the server
+        accepts: image/png, image/jpeg, image/gif, image/webp or application/octet-stream. The
+        image is stored once per SHA-256 and served publicly at `url`. An upload that no saved
+        configuration references within 24 hours is deleted, and an image is deleted as soon as
+        a configuration write leaves it referenced by no bot's current configuration.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/gif: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        '201':
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/MediaUpload' } }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
   /api/v1/health/summary:
     get:
       summary: Every bot's health history, worst status per time bucket (D-44)
@@ -383,6 +436,16 @@ components:
                     path: { type: string, description: JSON pointer into the document. }
                     message: { type: string }
   schemas:
+    MediaUpload:
+      type: object
+      required: [id, url, contentType, size]
+      properties:
+        id: { type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 of the bytes. }
+        url:
+          type: string
+          description: The absolute public URL, PUBLIC_URL + /media/{id}.{ext}. Put it in the image field.
+        contentType: { type: string, enum: [image/png, image/jpeg, image/gif, image/webp] }
+        size: { type: integer, description: Bytes. }
     Version:
       type: object
       required: [version]

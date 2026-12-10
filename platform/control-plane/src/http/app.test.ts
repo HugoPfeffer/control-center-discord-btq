@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { Sessions, SESSION_COOKIE } from '../auth/sessions.js';
 import { readEnv } from '../env.js';
 import { memoryLogger } from '../logger.js';
 import { GUILD, harness, helloManifest, TOKEN, type Harness } from '../test-helpers.js';
+import { MEDIA_MAX_BYTES } from '../media/media.js';
 import { buildApp } from './app.js';
 
 const ENV = {
@@ -558,5 +560,272 @@ describe('control plane http', () => {
     });
     expect(max.statusCode).toBe(200);
     expect(max.json<{ bots: { buckets: unknown[] }[] }>().bots[0]?.buckets).toHaveLength(168);
+  });
+});
+
+describe('uploaded images (D-48)', () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46]);
+  const GIF = Buffer.from('GIF89a\x01\x00\x01\x00', 'latin1');
+  const WEBP = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.from([4, 0, 0, 0]),
+    Buffer.from('WEBPVP8 '),
+  ]);
+  const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
+  interface Upload {
+    id: string;
+    url: string;
+    contentType: string;
+    size: number;
+  }
+
+  async function upload(
+    cookie: string | null,
+    payload: Buffer | string,
+    contentType: string | null = 'application/octet-stream',
+  ): Promise<Awaited<ReturnType<FastifyInstance['inject']>>> {
+    if (!app) throw new Error('app not built');
+    const headers: Record<string, string> = {};
+    if (cookie) headers['cookie'] = cookie;
+    if (contentType) headers['content-type'] = contentType;
+    return app.inject({ method: 'POST', url: '/api/v1/media', headers, payload });
+  }
+
+  it('requires a session to upload', async () => {
+    const h = await harness();
+    ({ app } = await appFor(h));
+    const res = await upload(null, PNG, 'image/png');
+    expect(res.statusCode).toBe(401);
+    expect(h.store.media.size).toBe(0);
+  });
+
+  it('stores each accepted type by its bytes and answers its public url', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const cases: [Buffer, string, string, string][] = [
+      [PNG, 'image/png', 'image/png', 'png'],
+      [JPEG, 'image/jpeg', 'image/jpeg', 'jpg'],
+      [GIF, 'application/octet-stream', 'image/gif', 'gif'],
+      // The header only has to be accepted; the type comes from the bytes.
+      [WEBP, 'image/png', 'image/webp', 'webp'],
+    ];
+    for (const [bytes, header, type, ext] of cases) {
+      const res = await upload(built.cookie, bytes, header);
+      expect(res.statusCode, type).toBe(201);
+      const id = sha(bytes);
+      expect(res.json<Upload>()).toEqual({
+        id,
+        url: `http://localhost:8080/media/${id}.${ext}`,
+        contentType: type,
+        size: bytes.length,
+      });
+      expect((await h.store.getMedia(id))?.contentType).toBe(type);
+    }
+    const events = (await h.store.listEvents(null, 10)).filter((e) => e.kind === 'media.uploaded');
+    expect(events).toHaveLength(4);
+    expect(events[0]?.payload).toMatchObject({ actor: '42' });
+  });
+
+  it('accepts 5 MiB and answers 413 above it', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const atLimit = Buffer.concat([PNG, Buffer.alloc(MEDIA_MAX_BYTES - PNG.length)]);
+    expect((await upload(built.cookie, atLimit, 'image/png')).statusCode).toBe(201);
+    const over = Buffer.concat([atLimit, Buffer.alloc(1)]);
+    const res = await upload(built.cookie, over, 'image/png');
+    expect(res.statusCode).toBe(413);
+    expect(res.json<{ error: string }>().error).toBe(
+      'the image is larger than 5 MiB (5242880 bytes)',
+    );
+    expect(h.store.media.size).toBe(1);
+  });
+
+  it('answers 415 for SVG, an empty body and types it does not accept', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    const cases: [Buffer | string, string | null][] = [
+      [svg, 'application/octet-stream'],
+      [svg, 'image/svg+xml'],
+      [Buffer.alloc(0), 'image/png'],
+      [Buffer.alloc(0), null],
+      [PNG, null],
+      [PNG, 'text/plain'],
+      ['{"a":1}', 'application/json'],
+      [PNG, 'multipart/form-data; boundary=x'],
+    ];
+    for (const [payload, contentType] of cases) {
+      const res = await upload(built.cookie, payload, contentType);
+      expect(res.statusCode, String(contentType)).toBe(415);
+      expect(res.json<{ error: string }>().error).toBe(
+        'the body must be a PNG, JPEG, GIF or WebP image',
+      );
+    }
+    expect(h.store.media.size).toBe(0);
+  });
+
+  it('passes other upload failures to the app error handler', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    h.store.insertMedia = () => Promise.reject(new Error('db down'));
+    const res = await upload(built.cookie, PNG, 'image/png');
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error: 'internal error' });
+  });
+
+  it('serves an image publicly with the D-48 headers, for GET and HEAD', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const { url } = (await upload(built.cookie, GIF)).json<Upload>();
+    const path = new URL(url).pathname;
+    const headers = {
+      'content-type': 'image/gif',
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+    };
+    const get = await app.inject({ method: 'GET', url: path });
+    expect(get.statusCode).toBe(200);
+    expect(get.headers).toMatchObject(headers);
+    expect(get.rawPayload.equals(GIF)).toBe(true);
+    const head = await app.inject({ method: 'HEAD', url: path });
+    expect(head.statusCode).toBe(200);
+    expect(head.headers).toMatchObject(headers);
+    expect(head.headers['content-length']).toBe(String(GIF.length));
+    expect(head.rawPayload.length).toBe(0);
+  });
+
+  it('answers 404 for a malformed, unknown or mismatched name', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const { id } = (await upload(built.cookie, PNG)).json<Upload>();
+    for (const file of [
+      `${id}.jpg`,
+      `${id}.PNG`,
+      `${id.toUpperCase()}.png`,
+      `${id}.jpeg`,
+      id,
+      `${id.slice(1)}.png`,
+      `${'f'.repeat(64)}.png`,
+      '..%2Fpackage.json',
+    ]) {
+      const res = await app.inject({ method: 'GET', url: `/media/${file}` });
+      expect(res.statusCode, file).toBe(404);
+      expect(res.json()).toEqual({ error: 'not found' });
+      expect(res.headers['cache-control']).toBeUndefined();
+    }
+    expect((await app.inject({ method: 'GET', url: '/media/' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/media/${id}.png` })).statusCode).toBe(200);
+  });
+
+  it('deletes an image as soon as a saved configuration replaces it', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const headers = { cookie: built.cookie };
+    const first = (await upload(built.cookie, PNG)).json<Upload>();
+    const second = (await upload(built.cookie, JPEG)).json<Upload>();
+    const save = async (greeting: string): Promise<void> => {
+      const res = await app?.inject({
+        method: 'PUT',
+        url: '/api/v1/bots/hello/config/global',
+        headers,
+        payload: { greeting, mode: 'quiet' },
+      });
+      expect(res?.statusCode).toBe(200);
+    };
+    const status = async (url: string): Promise<number | undefined> =>
+      (await app?.inject({ method: 'GET', url: new URL(url).pathname }))?.statusCode;
+
+    await save(first.url);
+    // The second upload is not referenced yet, but it is less than 24 hours old.
+    expect(await status(first.url)).toBe(200);
+    expect(await status(second.url)).toBe(200);
+    expect((await h.store.getMedia(first.id))?.used).toBe(true);
+
+    await save(second.url);
+    expect(await status(first.url)).toBe(404);
+    expect(await status(second.url)).toBe(200);
+
+    // A guild override referencing the image keeps it; removing the override deletes it.
+    const third = (await upload(built.cookie, GIF)).json<Upload>();
+    const put = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/bots/hello/config/guilds/${GUILD}`,
+      headers,
+      payload: { greeting: third.url },
+    });
+    expect(put.statusCode).toBe(200);
+    expect((await h.store.getMedia(third.id))?.used).toBe(true);
+    const removed = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/bots/hello/config/guilds/${GUILD}`,
+      headers,
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(await status(third.url)).toBe(404);
+    expect(await status(second.url)).toBe(200);
+    await h.config.settled('hello');
+  });
+
+  it('sweeps after a restore, deleting the image the restored revision replaces', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    const headers = { cookie: built.cookie };
+    const save = async (greeting: string): Promise<number> => {
+      const res = await app?.inject({
+        method: 'PUT',
+        url: '/api/v1/bots/hello/config/global',
+        headers,
+        payload: { greeting, mode: 'quiet' },
+      });
+      expect(res?.statusCode).toBe(200);
+      return res?.json<{ version: number }>().version ?? 0;
+    };
+    const status = async (url: string): Promise<number | undefined> =>
+      (await app?.inject({ method: 'GET', url: new URL(url).pathname }))?.statusCode;
+
+    const first = (await upload(built.cookie, PNG)).json<Upload>();
+    const v1 = await save(first.url);
+    const second = (await upload(built.cookie, JPEG)).json<Upload>();
+    await save(second.url);
+    expect(await status(first.url)).toBe(404);
+
+    // Restoring v1 points at the first image again, so upload its bytes again first.
+    expect((await upload(built.cookie, PNG)).statusCode).toBe(201);
+    const restore = await app.inject({
+      method: 'POST',
+      url: `/api/v1/bots/hello/config/revisions/${String(v1)}/restore`,
+      headers,
+    });
+    expect(restore.statusCode).toBe(200);
+    expect(await status(second.url)).toBe(404);
+    expect(await status(first.url)).toBe(200);
+    expect((await h.store.getMedia(first.id))?.used).toBe(true);
+    await h.config.settled('hello');
+  });
+
+  it('never fails a configuration write when the sweep fails', async () => {
+    const h = await harness();
+    const built = await appFor(h);
+    app = built.app;
+    h.store.sweepMedia = () => Promise.reject(new Error('db down'));
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/bots/hello/config/global',
+      headers: { cookie: built.cookie },
+      payload: { greeting: 'Hi', mode: 'quiet' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(h.logs.some((l) => l['msg'] === 'media sweep failed')).toBe(true);
+    await h.config.settled('hello');
   });
 });

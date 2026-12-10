@@ -22,6 +22,7 @@ export { Sessions, SESSION_COOKIE } from './auth/sessions.js';
 export { Supervisor, SupervisorError } from './supervisor/supervisor.js';
 export { HealthPoller } from './supervisor/health-poller.js';
 export { Retention } from './supervisor/retention.js';
+export { MediaSweeper } from './media/sweeper.js';
 export { buildApp } from './http/app.js';
 export type { AppDeps } from './http/app.js';
 export { botView } from './http/views.js';

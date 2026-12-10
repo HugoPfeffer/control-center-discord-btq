@@ -46,6 +46,12 @@ export interface ConfigServiceOptions {
   logger: Logger;
   sleep?: (ms: number) => Promise<void>;
   retryDelaysMs?: number[];
+  /**
+   * Runs after every configuration write (global save, guild save, guild override
+   * removal, restore), before the write answers. The media sweep hangs here (D-48).
+   * A rejection is logged and never fails the write.
+   */
+  afterWrite?: () => Promise<void>;
 }
 
 const SNOWFLAKE = /^[0-9]{15,22}$/;
@@ -137,6 +143,7 @@ export class ConfigService {
       guildId: GLOBAL_GUILD,
       changedBy,
     });
+    await this.afterWrite(botId);
     void this.push(botId);
     return version;
   }
@@ -154,6 +161,7 @@ export class ConfigService {
     if (!result.ok) throw new ConfigError(400, 'guild override is invalid', result.errors);
     const version = await this.o.store.writeConfig(botId, guildId, result.document, changedBy);
     await this.o.store.insertEvent(botId, 'config.saved', { version, guildId, changedBy });
+    await this.afterWrite(botId);
     void this.push(botId);
     return version;
   }
@@ -164,6 +172,7 @@ export class ConfigService {
     await this.botAndValidator(botId);
     const version = await this.o.store.writeConfig(botId, guildId, {}, changedBy);
     await this.o.store.insertEvent(botId, 'config.guild_removed', { version, guildId, changedBy });
+    await this.afterWrite(botId);
     void this.push(botId);
     return version;
   }
@@ -192,8 +201,18 @@ export class ConfigService {
       from: version,
       changedBy,
     });
+    await this.afterWrite(botId);
     void this.push(botId);
     return next;
+  }
+
+  private async afterWrite(botId: string): Promise<void> {
+    if (!this.o.afterWrite) return;
+    try {
+      await this.o.afterWrite();
+    } catch (err) {
+      this.o.logger.warn('after-write hook failed', { botId, err });
+    }
   }
 
   /** Resolves once no push is in flight or queued for the bot. For tests and shutdown. */

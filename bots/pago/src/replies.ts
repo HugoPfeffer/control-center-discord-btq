@@ -91,8 +91,10 @@ export function statsAlt(model: StatsModel, labels: LabelSettings): string {
     );
   }
   if (model.streak > 0) {
+    // The run counts check-ins; the points are those of the run's latest check-in (pago invariant 5).
+    const treinos = `${String(model.streak)} ${pluralWord(model.streak, 'treino', 'treinos')}`;
     clauses.push(
-      `Sequência atual: ${String(model.streak)} ${pluralWord(model.streak, 'dia', 'dias')}.`,
+      `Sequência atual: ${treinos}, ${pointsLabel(model.streakPoints, labels)} por treino.`,
     );
   }
   const week = model.week

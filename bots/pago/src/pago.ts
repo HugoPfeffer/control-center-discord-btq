@@ -1,6 +1,8 @@
-/** What one /pago does, without Discord: record the attempt, then describe the ranking. */
+/** What one /pago does, without Discord: price and record the attempt, then describe the ranking. */
 import type { BotConfig } from './config.generated.js';
+import { foldSeason, memberTotals, priceCheckin, rulesFrom } from './points.js';
 import {
+  buildPrivateContent,
   buildRanking,
   buildRankingEmbed,
   buildReplyContent,
@@ -24,7 +26,10 @@ export interface PagoResult {
   counted: boolean;
   day: string;
   season: number;
+  /** The public reply's text, above the embed. */
   content: string;
+  /** The ephemeral follow-up; '' when there is nothing to say. */
+  privateContent: string;
   embed: RankingEmbed;
 }
 
@@ -32,20 +37,80 @@ export async function runPago(request: PagoRequest): Promise<PagoResult> {
   const { store, guildId, userId, settings } = request;
   const { season } = settings;
   const day = dayKey(request.now, settings.timezone, settings.dayStartHour);
-  const counted = await store.recordCheckin(
-    guildId,
-    season,
-    userId,
+  const pausedDays = new Set(settings.pausedDays);
+  // The member's own entries for this season, as the fold reads them.
+  const adjustments = settings.adjustments
+    .filter((entry) => entry.userId === userId && entry.season === season)
+    .map((entry) => ({
+      points: entry.points,
+      ...(entry.day === undefined ? {} : { day: entry.day }),
+    }));
+
+  // Priced from the member's rows before this attempt. Two racing calls read the
+  // same rows and price alike; the insert alone decides which one counts.
+  const pricing = priceCheckin(
+    await store.loadMemberRows(guildId, season, userId),
     day,
-    settings.pointsPerCheckin,
+    rulesFrom(settings),
+    pausedDays,
+    adjustments,
   );
-  const rows = buildRanking(await store.loadTotals(guildId, season), settings.adjustments, season);
-  const total = rows.find((row) => row.userId === userId)?.total ?? 0;
+  const counted = await store.recordCheckin(guildId, season, userId, day, pricing);
+
+  const seasonRows = await store.loadSeasonRows(guildId, season);
+  const members = memberTotals({
+    rows: seasonRows,
+    adjustments: settings.adjustments,
+    season,
+    today: day,
+    pausedDays,
+  });
+  const total = members.find((member) => member.userId === userId)?.total ?? 0;
+
+  // A repeat describes today's stored check-in, not the attempt that did not count.
+  let gained = pricing.points;
+  let multiplier = pricing.multiplier;
+  let streak = pricing.streak;
+  if (!counted) {
+    const memberRows = seasonRows.filter((row) => row.userId === userId);
+    const stored = memberRows.find((row) => row.day === day);
+    if (stored !== undefined) {
+      gained = stored.points;
+      multiplier = stored.multiplier;
+    }
+    streak = foldSeason({ rows: memberRows, adjustments: [], today: day, pausedDays }).streak;
+  }
+
   return {
     counted,
     day,
     season,
-    content: buildReplyContent({ userId, counted, total, season }, settings),
-    embed: buildRankingEmbed(rows, season, settings, request.now),
+    content: buildReplyContent(
+      {
+        userId,
+        counted,
+        total,
+        season,
+        gained,
+        streak,
+        multiplier,
+        week: pricing.week,
+        next: pricing.next,
+      },
+      settings,
+    ),
+    privateContent: buildPrivateContent(
+      {
+        userId,
+        counted,
+        total,
+        season,
+        lost: pricing.lost,
+        streakLost: pricing.streakLost,
+        folgasSinceLastCheckin: pricing.folgasSinceLastCheckin,
+      },
+      settings,
+    ),
+    embed: buildRankingEmbed(buildRanking(members), season, settings, request.now),
   };
 }

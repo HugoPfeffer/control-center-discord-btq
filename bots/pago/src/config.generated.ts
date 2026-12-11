@@ -4,7 +4,7 @@
 export interface BotConfig {
   /**
    * Timezone the /pago day is counted in. Each server can pick its own.
-   * A member's /pago counts once per day in this timezone.
+   * A member's /pago counts once per day in this timezone. Changing it can skip a day: add the skipped day to pausedDays, or it counts as a missed day and breaks streaks.
    * @scope guild
    * @default "America/Sao_Paulo"
    */
@@ -17,14 +17,14 @@ export interface BotConfig {
     | 'UTC';
   /**
    * Hour, in the timezone above, at which a new /pago day starts.
-   * 0 is midnight. With 4, a /pago at 01:30 still counts for the previous day and the daily limit resets at 04:00.
+   * 0 is midnight. With 4, a /pago at 01:30 still counts for the previous day and the daily limit resets at 04:00. Changing it can skip a day: add the skipped day to pausedDays, or it counts as a missed day and breaks streaks.
    * @scope guild
    * @default 0
    */
   dayStartHour: number;
   /**
    * Points one counted /pago is worth.
-   * Applies to check-ins made after the change. Earlier check-ins keep the points they were recorded with.
+   * The base the streak multiplier applies to. Applies to check-ins made after the change. Earlier check-ins keep the points they were recorded with.
    * @scope guild
    * @default 1
    */
@@ -36,15 +36,48 @@ export interface BotConfig {
    */
   rankingSize: number;
   /**
+   * Multiplier a check-in earns from a run of consecutive check-ins.
+   * From the Nth check-in in a row, each check-in earns the multiplier. When several steps apply the highest wins, so the multiplier never falls. An empty list gives flat scoring: every check-in is worth the base points. Applies to check-ins made after the change.
+   * @scope guild
+   * @default [{"fromStreak":3,"multiplier":2},{"fromStreak":5,"multiplier":3}]
+   */
+  streakSteps: Array<{
+    /** The check-in in a row from which the step applies. */
+    fromStreak: number;
+    /** Points multiplier of each check-in from that step on. */
+    multiplier: number;
+  }>;
+  /**
+   * What a break takes back from the member when their run had reached a multiplier above 1.
+   * none takes nothing. bonus takes the points above 1 of the last check-in (with x2, one point). lastCheckin takes the whole last check-in. A break never takes a member below the balance they had before that check-in. One break costs once, however many days it lasts. Applies to check-ins made after the change.
+   * @scope guild
+   * @default "bonus"
+   */
+  streakPenalty: 'none' | 'bonus' | 'lastCheckin';
+  /**
+   * Days that never break a streak.
+   * A missed rest day is a folga: it earns nothing and the run continues. A check-in on a rest day still counts and grows the run. Duplicates are ignored. Applies to gaps that open after a member's next check-in, so a change does not reach a gap that is already open.
+   * @scope guild
+   * @default ["sábado","domingo"]
+   */
+  restWeekdays: Array<'segunda' | 'terça' | 'quarta' | 'quinta' | 'sexta' | 'sábado' | 'domingo'>;
+  /**
+   * Dates (YYYY-MM-DD) of outages or holidays, for everyone.
+   * On a paused day no streak breaks and no penalty applies, including days already past. Points already earned are not re-priced: add an adjustment for those. Add the day before the next day's check-ins begin. Removing a day can shorten a career record, because the record counts the days stored now. A date that is not a real calendar date is ignored.
+   * @scope guild
+   * @default []
+   */
+  pausedDays: string[];
+  /**
    * Season the ranking counts. Raise it to restart the ranking from zero.
-   * Nothing is deleted: earlier seasons stay stored, and setting the number back shows that season again. On the day the season changes everyone can /pago again.
+   * Nothing is deleted: earlier seasons stay stored, and setting the number back shows that season again. On the day the season changes everyone can /pago again. Raising it restarts every streak. Setting it back to an earlier season judges that season's last gap against today, so a member can take one penalty there.
    * @scope guild
    * @default 1
    */
   season: number;
   /**
    * Points added to or taken from a member, on top of their check-ins.
-   * Set this per server, not globally. An entry counts only in the season it names. To cancel a check-in, add an entry with negative points.
+   * Set this per server, not globally. An entry counts only in the season it names. To cancel a check-in, add an entry with negative points. Dated (day filled in): applied on that day and never takes the balance below 0. Undated (day empty, and every entry made before 0.6.0): applied after the season's check-ins, so it acts as a debt: -5 on 3 points shows 0, and later points pay it off first.
    * @scope guild
    * @default []
    */
@@ -57,6 +90,8 @@ export interface BotConfig {
     season: number;
     /** Why, for whoever reads this list later. Not shown in Discord. */
     reason: string;
+    /** Day the entry applies on (YYYY-MM-DD), or empty for an undated entry. */
+    day?: string;
   }>;
   /**
    * The embed under every /pago reply.
@@ -150,25 +185,53 @@ export interface BotConfig {
   /**
    * Word after a total of exactly one, as in "1 treino". Also used, in capitals, on the /stats and /ranking images.
    * @scope guild
-   * @default "treino"
+   * @default "ponto"
    */
   pointLabelSingular: string;
   /**
    * Word after any other total, as in "12 treinos". Also used, in capitals, on the /stats and /ranking images.
    * @scope guild
-   * @default "treinos"
+   * @default "pontos"
    */
   pointLabelPlural: string;
   /**
    * Message above the ranking when a /pago counts.
-   * {user} mentions the member, {total} is their total with its label, {season} is the season number.
+   * {user} mentions the member, {total} is their total with its label, {season} is the season number, {gained} the points this check-in earned, {streak} the check-ins in a row including this one, {multiplier} this check-in's multiplier, {week} the check-in days in the last seven, as N/7.
    * @scope guild
-   * @default "✅ Treino pago, {user}! Você agora tem **{total}** no ranking."
+   * @default "✅ Treino pago, {user}! **+{gained}** · {streak} treinos seguidos · x{multiplier}. Você agora tem **{total}** no ranking."
    */
   countedMessage: string;
   /**
+   * Line under the counted message when a higher multiplier is next. Empty for none.
+   * Shown only after a counted /pago. {nextMultiplier} is the next multiplier, {nextAt} the streak it starts at, {streak} and {multiplier} as above.
+   * @scope guild
+   * @default "Próximo: x{nextMultiplier} no {nextAt}º treino seguido."
+   */
+  progressMessage: string;
+  /**
+   * Line under the counted message at the highest multiplier. Empty for none.
+   * Shown only after a counted /pago that earns a multiplier above 1 and no higher step is left. {multiplier} and {streak} as above.
+   * @scope guild
+   * @default "Multiplicador máximo (x{multiplier})."
+   */
+  capMessage: string;
+  /**
+   * Private follow-up after a counted /pago when the member's last run ended with a penalty. Empty for none.
+   * Sent only to the member who checked in. {streakLost} is the run that ended, {lost} the points it took back. Nothing is sent when the break took no points. {user}, {total} and {season} work here too.
+   * @scope guild
+   * @default "🔁 Nova sequência começando. A de {streakLost} treinos seguidos terminou (-{lost})."
+   */
+  penaltyMessage: string;
+  /**
+   * Private follow-up after a counted /pago when the member rested on rest days since their last check-in. Empty for none.
+   * Off by default: weekend rest is predictable. Sent only to the member who checked in, and only when a folga happened since their last check-in and no penalty was sent. Placeholders as in the message above.
+   * @scope guild
+   * @default ""
+   */
+  restMessage: string;
+  /**
    * Message above the ranking when the member already used /pago that day.
-   * Same placeholders as the message above: {user}, {total}, {season}.
+   * Same placeholders as the message above. {gained}, {streak}, {multiplier} and {week} show the values stored for today's check-in.
    * @scope guild
    * @default "⚠️ {user}, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking."
    */

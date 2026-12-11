@@ -5,9 +5,16 @@
  * Discord and no Postgres types, so it has unit tests without either.
  */
 import type { BotConfig } from './config.generated.js';
+import { addDays, dayNumber, weekdayMon0 } from './days.js';
+import {
+  foldSeason,
+  memberTotals,
+  type ConfigAdjustment,
+  type MemberRow,
+  type PointRow,
+} from './points.js';
 import { buildRanking, MAX_RANKING_LINES, rank } from './ranking.js';
-import type { Adjustment, RankedRow } from './ranking.js';
-import type { SeasonTotal } from './store.js';
+import type { RankedRow } from './ranking.js';
 import { canvasText, checkinWord, upper } from './render/format.js';
 import { figurePick } from './render/figure-pick.js';
 import type { Tier } from './render/tokens.js';
@@ -25,70 +32,7 @@ export interface Identity {
 
 export type DayState = 'paid' | 'missed' | 'pending';
 
-const DAY_MS = 86_400_000;
-const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/**
- * Days since the epoch of a `YYYY-MM-DD` key, counted on the UTC calendar so
- * no timezone or DST applies. Throws on anything that is not a real date.
- */
-export function dayNumber(day: string): number {
-  const match = DAY_PATTERN.exec(day);
-  if (match === null) throw new RangeError(`malformed day key: ${day}`);
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const date = Number(match[3]);
-  // Date.UTC maps years 0 to 99 onto 1900 to 1999, so set the fields instead
-  // and check that the calendar did not roll over (2026-02-30).
-  const moment = new Date(0);
-  moment.setUTCFullYear(year, month - 1, date);
-  if (
-    moment.getUTCFullYear() !== year ||
-    moment.getUTCMonth() !== month - 1 ||
-    moment.getUTCDate() !== date
-  ) {
-    throw new RangeError(`not a calendar day: ${day}`);
-  }
-  return moment.getTime() / DAY_MS;
-}
-
-/** The day `n` days after `day` (before it when `n` is negative), as `YYYY-MM-DD`. */
-export function addDays(day: string, n: number): string {
-  return new Date((dayNumber(day) + n) * DAY_MS).toISOString().slice(0, 10);
-}
-
-/** 0 for segunda through 6 for domingo. Thursday is 3. */
-export function weekdayMon0(day: string): number {
-  const sundayBased = new Date(dayNumber(day) * DAY_MS).getUTCDay();
-  return (sundayBased + 6) % 7;
-}
-
-/**
- * Current and best streak of check-in days. The current run is the one ending
- * at the member's latest day, if that day is yesterday or later: today without
- * a check-in yet does not break it. A latest day after `today` counts as alive,
- * because history is never rewritten when the operator moves the boundary
- * (pago invariant 4). Input may be unsorted and may repeat a day.
- */
-export function streaks(days: readonly string[], today: string): { current: number; best: number } {
-  const numbers = [...new Set(days.map(dayNumber))].sort((a, b) => a - b);
-  let best = 0;
-  let run = 0;
-  let previous: number | undefined;
-  for (const n of numbers) {
-    run = previous !== undefined && n === previous + 1 ? run + 1 : 1;
-    best = Math.max(best, run);
-    previous = n;
-  }
-  const latest = numbers.at(-1);
-  if (latest === undefined || latest < dayNumber(today) - 1) return { current: 0, best };
-  let current = 0;
-  for (const n of [...numbers].reverse()) {
-    if (n !== latest - current) break;
-    current += 1;
-  }
-  return { current, best };
-}
+export { addDays, dayNumber, weekdayMon0 };
 
 /**
  * The seven days `today - 6` to `today`, oldest first. A day with a check-in
@@ -156,18 +100,27 @@ export interface Standing extends RankedRow {
   checkins: number;
 }
 
+export interface StandingsInput {
+  /** Every stored check-in of the season (`loadSeasonRows`). */
+  rows: readonly MemberRow[];
+  /** The guild's adjustments; only those of `season` count. */
+  adjustments: readonly ConfigAdjustment[];
+  season: number;
+  /** The day of the interaction (pago invariant 35). */
+  today: string;
+  pausedDays: ReadonlySet<string>;
+}
+
 /**
- * The season's standings: `rank(buildRanking(...))`, so the order and the
- * positions are the ones the text ranking shows. Members who only have
- * adjustments have no check-ins and get 0.
+ * The season's standings: the totals of `memberTotals` (one fold per member)
+ * through `rank(buildRanking(...))`, so the order and the positions are the
+ * ones the text ranking shows. Members who only have adjustments have no
+ * check-ins and get 0.
  */
-export function standings(
-  totals: readonly SeasonTotal[],
-  adjustments: readonly Adjustment[],
-  season: number,
-): Standing[] {
-  const checkinsOf = new Map(totals.map((total) => [total.userId, total.checkins]));
-  return rank(buildRanking(totals, adjustments, season)).map((row) => ({
+export function standings(input: StandingsInput): Standing[] {
+  const members = memberTotals(input);
+  const checkinsOf = new Map(members.map((member) => [member.userId, member.checkins]));
+  return rank(buildRanking(members)).map((row) => ({
     userId: row.userId,
     total: row.total,
     position: row.position,
@@ -198,9 +151,10 @@ export function imagePointWord(word: string): string {
 export interface StatsInput {
   /** The whole season, as `standings` returns it. */
   standings: readonly Standing[];
-  /** The caller's check-in days, in any order. */
-  days: readonly string[];
+  /** The caller's stored check-ins in the season, in any order. Streaks are folded from these. */
+  callerRows: readonly PointRow[];
   today: string;
+  pausedDays: ReadonlySet<string>;
   userId: string;
   identity: Identity;
   settings: Settings;
@@ -220,7 +174,10 @@ export interface StatsModel {
   checkinWord: string;
   pointWord: string;
   season: number;
+  /** The run's length: the fold's streak for the season (folga keeps it, pago invariants 32 and 33). */
   streak: number;
+  /** The points of the caller's latest check-in, which is the run's current value; 0 when no run is open. */
+  streakPoints: number;
   bestStreak: number;
   week: DayState[];
   /** Weekday of `week[0]`, 0 for segunda. */
@@ -232,12 +189,16 @@ export interface StatsModel {
 
 /** The `/stats` banner's data for one caller. */
 export function buildStatsModel(input: StatsInput): StatsModel {
-  const { days, today, userId, identity, settings, figures } = input;
+  const { callerRows, today, pausedDays, userId, identity, settings, figures } = input;
   const caller = input.standings.find((standing) => standing.userId === userId);
   const total = caller?.total ?? 0;
   const checkins = caller?.checkins ?? 0;
-  const { current, best } = streaks(days, today);
-  const week = rollingWeek(days, today);
+  // The streak is the fold's, so /stats, /ranking and /pago agree (pago invariant 32).
+  const fold = foldSeason({ rows: callerRows, adjustments: [], today, pausedDays });
+  const week = rollingWeek(
+    callerRows.map((row) => row.day),
+    today,
+  );
   return {
     name: identity.name,
     avatar: identity.avatar,
@@ -248,11 +209,12 @@ export function buildStatsModel(input: StatsInput): StatsModel {
     checkinWord: checkinWord(checkins),
     pointWord: pointWordFor(total, settings),
     season: settings.season,
-    streak: current,
-    bestStreak: best,
+    streak: fold.streak,
+    streakPoints: fold.streak > 0 && fold.lastRow !== null ? fold.lastRow.points : 0,
+    bestStreak: fold.best,
     week: week.days,
     weekStart: week.start,
-    achievements: achievements(checkins, best),
+    achievements: achievements(checkins, fold.best),
     figure: settings.showFigure ? figurePick(userId, figures) : null,
   };
 }

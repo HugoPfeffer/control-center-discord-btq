@@ -19,6 +19,7 @@ import {
 } from '@platform/sdk';
 import type { BotConfig } from './config.generated.js';
 import { Cooldowns, cooldownKey } from './cooldown.js';
+import type { MemberRow } from './points.js';
 import { createAvatars, type AvatarTally, type Avatars } from './avatars.js';
 import {
   callerIdentity,
@@ -48,7 +49,7 @@ import type { Node } from './render/h.js';
 import { bannerSize, ProfileBanner } from './render/components/ProfileBanner.js';
 import { RANKING_WIDTH, RankingTable, rankingHeight } from './render/components/RankingTable.js';
 import { THEMES } from './render/tokens.js';
-import { createProfileStore, type ProfileStore, type SeasonTotal } from './store.js';
+import { createProfileStore, type ProfileStore } from './store.js';
 import {
   FALLBACK_RENDER,
   FALLBACK_SEND,
@@ -409,12 +410,16 @@ export async function runStats(input: RunInput): Promise<void> {
   const userId = interaction.user.id;
   const season = settings.season;
 
+  // The day is fixed from the command's instant before anything is folded (pago invariant 35).
+  const today = dayKey(interaction.createdAt, settings.timezone, settings.dayStartHour);
+  const pausedDays = new Set(settings.pausedDays);
+
   const readStart = performance.now();
-  let snapshot: { totals: SeasonTotal[]; days: string[] };
+  let rows: MemberRow[];
   let all: Standing[];
   try {
-    snapshot = await store.loadStatsSnapshot(guildId, season, userId);
-    all = standings(snapshot.totals, settings.adjustments, season);
+    ({ rows } = await store.loadStatsSnapshot(guildId, season, userId));
+    all = standings({ rows, adjustments: settings.adjustments, season, today, pausedDays });
   } catch (err) {
     logger.error('image failed', { kind, stage: 'data', err });
     await editPlain(interaction, logger, kind, UNAVAILABLE_TEXT);
@@ -435,7 +440,6 @@ export async function runStats(input: RunInput): Promise<void> {
       await withFallback(kind, 'no-attach-files', interaction, logger, settings, all, statsLine);
       return;
     }
-    const today = dayKey(interaction.createdAt, settings.timezone, settings.dayStartHour);
     if (!interaction.inCachedGuild()) logger.warn('guild not cached', { kind });
     const identityStart = performance.now();
     const identity = await callerIdentity(interaction, tallied(deps.avatars, tally), 256);
@@ -446,8 +450,9 @@ export async function runStats(input: RunInput): Promise<void> {
     }
     model = buildStatsModel({
       standings: all,
-      days: snapshot.days,
+      callerRows: rows.filter((row) => row.userId === userId),
       today,
+      pausedDays,
       userId,
       identity,
       settings,
@@ -541,11 +546,15 @@ export async function runRanking(input: RunInput): Promise<void> {
   const userId = interaction.user.id;
   const season = settings.season;
 
+  // The day is fixed from the command's instant before anything is folded (pago invariant 35).
+  const today = dayKey(interaction.createdAt, settings.timezone, settings.dayStartHour);
+  const pausedDays = new Set(settings.pausedDays);
+
   const readStart = performance.now();
   let all: Standing[];
   try {
-    const totals = await store.loadSeasonTotals(guildId, season);
-    all = standings(totals, settings.adjustments, season);
+    const rows = await store.loadSeasonRows(guildId, season);
+    all = standings({ rows, adjustments: settings.adjustments, season, today, pausedDays });
   } catch (err) {
     logger.error('image failed', { kind, stage: 'data', err });
     await editPlain(interaction, logger, kind, UNAVAILABLE_TEXT);

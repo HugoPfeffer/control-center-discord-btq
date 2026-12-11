@@ -314,7 +314,7 @@ Trade-off accepted with the weekend rule:
 - `restWeekdays` can name other days.
 - OD-23 revisits the balance after the first season, using real data.
 
-Simulators: `bots/pago/scripts/points-sim/` (copied in with P1).
+Simulators: `bots/pago/scripts/points-sim.mjs`, with its recorded output in `points-sim.results.md`.
 
 ### 9.3 Sources
 

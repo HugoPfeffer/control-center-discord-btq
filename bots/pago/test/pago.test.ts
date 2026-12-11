@@ -4,6 +4,7 @@ import { buildCommands } from '../src/commands.js';
 import type { BotConfig } from '../src/config.generated.js';
 import { runPago } from '../src/pago.js';
 import type { CheckinStore } from '../src/store.js';
+import type { MemoryStore } from './helpers.js';
 import { manifestConfig, memoryStore } from './helpers.js';
 
 const DEFAULTS = (await manifestConfig()).defaults();
@@ -35,8 +36,8 @@ describe('runPago on the manifest defaults', () => {
     expect(result.counted).toBe(true);
     expect(result.day).toBe('2026-12-08');
     expect(result.season).toBe(1);
-    expect(result.content).toContain('**1 treino**');
-    expect(result.embed.description).toBe('🥇 <@u1> — **1 treino**');
+    expect(result.content).toContain('**1 ponto**');
+    expect(result.embed.description).toBe('🥇 <@u1> — **1 ponto**');
   });
 
   it('does not count a second /pago on the same local day, but still shows the ranking', async () => {
@@ -45,7 +46,7 @@ describe('runPago on the manifest defaults', () => {
     const again = await pago(store, 'u1', SAME_EVENING);
     expect(again.counted).toBe(false);
     expect(again.content).toContain('não conta pontos');
-    expect(again.embed.description).toBe('🥇 <@u1> — **1 treino**');
+    expect(again.embed.description).toBe('🥇 <@u1> — **1 ponto**');
   });
 
   it('counts again on the next local day', async () => {
@@ -53,7 +54,7 @@ describe('runPago on the manifest defaults', () => {
     await pago(store, 'u1', MORNING);
     const next = await pago(store, 'u1', NEXT_DAY);
     expect(next.counted).toBe(true);
-    expect(next.embed.description).toBe('🥇 <@u1> — **2 treinos**');
+    expect(next.embed.description).toBe('🥇 <@u1> — **2 pontos**');
   });
 
   it('ranks every member of the guild and keeps guilds apart', async () => {
@@ -63,8 +64,8 @@ describe('runPago on the manifest defaults', () => {
     await pago(store, 'u9', NEXT_DAY, {}, 'other');
     const result = await pago(store, 'u2', NEXT_DAY);
     expect(result.embed.description.split('\n')).toEqual([
-      '🥇 <@u1> — **2 treinos**',
-      '🥈 <@u2> — **1 treino**',
+      '🥇 <@u1> — **2 pontos**',
+      '🥈 <@u2> — **1 ponto**',
     ]);
   });
 });
@@ -84,7 +85,7 @@ describe('runPago with settings changed', () => {
     const store = memoryStore();
     await pago(store, 'u1', MORNING, { pointsPerCheckin: 3 });
     const next = await pago(store, 'u1', NEXT_DAY, { pointsPerCheckin: 1 });
-    expect(next.embed.description).toBe('🥇 <@u1> — **4 treinos**');
+    expect(next.embed.description).toBe('🥇 <@u1> — **4 pontos**');
   });
 
   it('adds the configured adjustments to the totals it reports', async () => {
@@ -93,11 +94,11 @@ describe('runPago with settings changed', () => {
     const result = await pago(store, 'u2', MORNING, {
       adjustments: [adjustment('u1', 5), adjustment('u2', -1), adjustment('u3', 2)],
     });
-    expect(result.content).toContain('**0 treinos**');
+    expect(result.content).toContain('**0 pontos**');
     expect(result.embed.description.split('\n')).toEqual([
-      '🥇 <@u1> — **6 treinos**',
-      '🥈 <@u3> — **2 treinos**',
-      '🥉 <@u2> — **0 treinos**',
+      '🥇 <@u1> — **6 pontos**',
+      '🥈 <@u3> — **2 pontos**',
+      '🥉 <@u2> — **0 pontos**',
     ]);
   });
 
@@ -114,7 +115,7 @@ describe('runPago with settings changed', () => {
     expect(result.counted).toBe(true);
     expect(result.season).toBe(2);
     expect(result.embed.title).toBe('Temporada 2');
-    expect(result.embed.description).toBe('🥇 <@u1> — **1 treino**');
+    expect(result.embed.description).toBe('🥇 <@u1> — **1 ponto**');
     expect((await pago(store, 'u1', SAME_EVENING, settings)).counted).toBe(false);
   });
 
@@ -124,7 +125,7 @@ describe('runPago with settings changed', () => {
     await pago(store, 'u2', MORNING, { season: 2 });
     const back = await pago(store, 'u1', SAME_EVENING, { adjustments: [adjustment('u1', 10, 1)] });
     expect(back.counted).toBe(false);
-    expect(back.embed.description).toBe('🥇 <@u1> — **11 treinos**');
+    expect(back.embed.description).toBe('🥇 <@u1> — **11 pontos**');
   });
 });
 
@@ -222,7 +223,7 @@ describe('configuration as the SDK delivers it', () => {
       settings: config.forGuild(GUILD),
     });
     expect(result.embed.title).toBe('Global');
-    expect(result.embed.description).toBe(`🥇 <@${MEMBER}> — **1 treino**`);
+    expect(result.embed.description).toBe(`🥇 <@${MEMBER}> — **1 ponto**`);
   });
 
   it('accepts a guild embed that carries every key, and shows its own description', async () => {
@@ -240,7 +241,7 @@ describe('configuration as the SDK delivers it', () => {
       settings: config.forGuild(GUILD),
     });
     expect(result.embed.title).toBe('Aqui');
-    expect(result.embed.description).toBe(`Hoje: 🥇 <@${MEMBER}> — **1 treino**`);
+    expect(result.embed.description).toBe(`Hoje: 🥇 <@${MEMBER}> — **1 ponto**`);
   });
 
   it('rejects values the manifest does not allow', async () => {
@@ -409,5 +410,93 @@ describe('showFigure (D-50)', () => {
       'x-ui': { group: 'Images', order: 5 },
     });
     expect(DEFAULTS.showFigure).toBe(true);
+  });
+});
+
+describe('runPago scoring (P1)', () => {
+  // 2026-12-07 is a Monday; the weekend is folga under the defaults.
+  const MON = new Date('2026-12-07T15:00:00Z');
+  const TUE = new Date('2026-12-08T15:00:00Z');
+  const WED = new Date('2026-12-09T15:00:00Z');
+  const FRI = new Date('2026-12-11T15:00:00Z');
+  const NEXT_MON = new Date('2026-12-14T15:00:00Z');
+
+  it('shows the streak and the multiplier of a check-in in the public reply', async () => {
+    const store = memoryStore();
+    await pago(store, 'u1', MON);
+    await pago(store, 'u1', TUE);
+    const wed = await pago(store, 'u1', WED);
+    expect(wed.content).toContain('**+2** · 3 treinos seguidos · x2');
+    expect(wed.content.split('\n')[1]).toBe('Próximo: x3 no 5º treino seguido.');
+  });
+
+  it('gives a private penalty line after a weekday break, with the points it cost', async () => {
+    const store = memoryStore();
+    await pago(store, 'u1', MON);
+    await pago(store, 'u1', TUE);
+    await pago(store, 'u1', WED);
+    // Thursday is missed: the run of 3 breaks and costs the bonus of Wednesday (1).
+    const friday = await pago(store, 'u1', FRI);
+    expect(friday.counted).toBe(true);
+    expect(friday.privateContent).toBe(
+      '🔁 Nova sequência começando. A de 3 treinos seguidos terminou (-1).',
+    );
+    // Mon, Tue and Wed earned 4; the penalty costs 1; Friday adds 1.
+    expect(friday.embed.description).toBe('🥇 <@u1> — **4 pontos**');
+  });
+
+  it('gives no private line when the gap had no break that cost points', async () => {
+    const store = memoryStore();
+    await pago(store, 'u1', MON);
+    const tue = await pago(store, 'u1', TUE);
+    expect(tue.privateContent).toBe('');
+  });
+
+  it('gives the rest line for a weekend folga only when the operator wrote one', async () => {
+    const store = memoryStore();
+    await pago(store, 'u1', FRI);
+    const mon = await pago(store, 'u1', NEXT_MON, { restMessage: 'Fim de semana de folga.' });
+    expect(mon.privateContent).toBe('Fim de semana de folga.');
+    const quiet = await pago(memoryStore(), 'u2', MON);
+    expect(quiet.privateContent).toBe('');
+  });
+
+  it('describes today stored check-in on a repeat, with no private line', async () => {
+    const store = memoryStore();
+    await pago(store, 'u1', MON);
+    await pago(store, 'u1', TUE);
+    await pago(store, 'u1', WED);
+    await pago(store, 'u1', FRI);
+    const settings = { repeatMessage: 'R {gained} x{multiplier} {streak} {week}' };
+    const again = await pago(store, 'u1', FRI, settings);
+    expect(again.counted).toBe(false);
+    expect(again.privateContent).toBe('');
+    // Friday was worth 1 at x1, the run is 1 after the break, and four days are in the week.
+    expect(again.content).toBe('R 1 x1 1 4/7');
+    expect(again.embed.description).toBe('🥇 <@u1> — **4 pontos**');
+  });
+
+  it('counts one check-in when the same member races, and prices it as a lone call would', async () => {
+    const seeded = async (): Promise<MemoryStore> => {
+      const store = memoryStore();
+      // Friday, then Monday after a weekend folga: the run is 2 when Tuesday is priced.
+      await pago(store, 'u1', new Date('2026-12-04T15:00:00Z'));
+      await pago(store, 'u1', MON);
+      return store;
+    };
+    const TUESDAY = new Date('2026-12-08T15:00:00Z');
+
+    const raced = await seeded();
+    const results = await Promise.all([1, 2, 3].map(() => pago(raced, 'u1', TUESDAY)));
+    expect(results.filter((result) => result.counted)).toHaveLength(1);
+
+    const alone = await seeded();
+    await pago(alone, 'u1', TUESDAY);
+    const stored = (store: MemoryStore) =>
+      store.loadSeasonRows('g', 1).then((rows) => rows.filter((row) => row.day === '2026-12-08'));
+    const [racedRow] = await stored(raced);
+    const [aloneRow] = await stored(alone);
+    expect(racedRow).toMatchObject({ points: 2, multiplier: 2, atRisk: 1, restMask: 96 });
+    expect(racedRow).toEqual(aloneRow);
   });
 });

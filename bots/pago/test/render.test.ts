@@ -237,6 +237,7 @@ function bannerModel(): StatsModel {
     pointWord: 'PONTOS',
     season: 4,
     streak: 5,
+    streakPoints: 3,
     bestStreak: 5,
     week: ['missed', 'paid', 'paid', 'paid', 'paid', 'paid', 'pending'],
     weekStart: 0,

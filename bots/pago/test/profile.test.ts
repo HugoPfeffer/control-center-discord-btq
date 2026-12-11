@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { MemberRow } from '../src/points.js';
 import { dayKey } from '../src/ranking.js';
-import { buildRanking, rank } from '../src/ranking.js';
 import {
   achievements,
   addDays,
@@ -10,12 +10,10 @@ import {
   drawnRows,
   rollingWeek,
   standings,
-  streaks,
   weekdayMon0,
   type Identity,
   type Standing,
 } from '../src/profile.js';
-import type { SeasonTotal } from '../src/store.js';
 import { figurePick } from '../src/render/figure-pick.js';
 import { manifestConfig } from './helpers.js';
 
@@ -24,12 +22,20 @@ const BASE = config.defaults();
 
 const at = (iso: string): Date => new Date(iso);
 
-const totalOf = (
-  userId: string,
-  total: number,
-  checkins: number,
-  lastAt = '2026-12-01T00:00:00Z',
-): SeasonTotal => ({ userId, total, checkins, lastAt: at(lastAt) });
+/** Stored rows of one member: [day, points] pairs, multiplier 1, no penalty, no folga unless `restMask` says so. */
+function rowsOf(userId: string, entries: [string, number][], restMask = 0): MemberRow[] {
+  return entries.map(([day, points]) => ({
+    userId,
+    day,
+    points,
+    multiplier: 1,
+    atRisk: 0,
+    restMask,
+    createdAt: at(`${day}T12:00:00Z`),
+  }));
+}
+
+const NO_PAUSE: ReadonlySet<string> = new Set();
 
 const ANA: Identity = { name: 'Ana', avatar: null, avatarKey: 'ana' };
 
@@ -62,51 +68,6 @@ describe('weekdayMon0', () => {
     expect(weekdayMon0('2026-12-07')).toBe(0);
     expect(weekdayMon0('2026-12-06')).toBe(6);
     expect(weekdayMon0('2026-12-10')).toBe(3);
-  });
-});
-
-describe('streaks', () => {
-  const today = '2026-12-10';
-
-  it('is zero for no days', () => {
-    expect(streaks([], today)).toEqual({ current: 0, best: 0 });
-  });
-
-  it('counts three in a row ending today', () => {
-    expect(streaks(['2026-12-08', '2026-12-09', '2026-12-10'], today)).toEqual({
-      current: 3,
-      best: 3,
-    });
-  });
-
-  it('keeps a run alive while today is still pending', () => {
-    expect(streaks(['2026-12-08', '2026-12-09'], today)).toEqual({ current: 2, best: 2 });
-  });
-
-  it('breaks when yesterday was missed', () => {
-    expect(streaks(['2026-12-07', '2026-12-08'], today)).toEqual({ current: 0, best: 2 });
-  });
-
-  it('keeps a best run that is earlier than the current one', () => {
-    const days = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-05', '2026-12-06'];
-    expect(streaks(days, '2026-12-07')).toEqual({ current: 2, best: 3 });
-  });
-
-  it('runs across the year end', () => {
-    expect(streaks(['2026-12-30', '2026-12-31', '2027-01-01'], '2027-01-01')).toEqual({
-      current: 3,
-      best: 3,
-    });
-  });
-
-  it('accepts unsorted input with duplicates', () => {
-    const days = ['2026-12-10', '2026-12-08', '2026-12-09', '2026-12-09', '2026-12-08'];
-    expect(streaks(days, today)).toEqual({ current: 3, best: 3 });
-  });
-
-  it('treats a latest day after today as alive', () => {
-    const days = ['2026-12-08', '2026-12-09', '2026-12-10'];
-    expect(streaks(days, '2026-12-08')).toEqual({ current: 3, best: 3 });
   });
 });
 
@@ -181,25 +142,29 @@ describe('achievements', () => {
 });
 
 describe('standings', () => {
-  const totals = [
-    totalOf('a', 5, 2, '2026-12-05T00:00:00Z'),
-    totalOf('b', 5, 3, '2026-12-02T00:00:00Z'),
-    totalOf('c', 2, 1),
+  const rows = [
+    ...rowsOf('a', [
+      ['2026-12-04', 3],
+      ['2026-12-05', 2],
+    ]),
+    ...rowsOf('b', [
+      ['2026-12-01', 2],
+      ['2026-12-02', 2],
+      ['2026-12-03', 1],
+    ]),
+    ...rowsOf('c', [['2026-12-06', 2]]),
   ];
   const adjustments = [
-    { userId: 'd', points: 4, season: 1, reason: 'bonus' },
-    { userId: 'a', points: 9, season: 2, reason: 'other season' },
+    { userId: 'd', points: 4, season: 1 },
+    { userId: 'a', points: 9, season: 2 },
   ];
 
-  it('equals rank(buildRanking(...)) in order and positions, with adjustments-only members at 0 check-ins', () => {
-    const result = standings(totals, adjustments, 1);
-    const expected = rank(buildRanking(totals, adjustments, 1));
-    expect(result.map(({ userId, total, position }) => ({ userId, total, position }))).toEqual(
-      expected,
-    );
-    expect(result).toEqual([
+  it('orders by total, then check-ins, shares positions only on equal total and check-ins, and counts adjustments-only members at 0 check-ins', () => {
+    expect(
+      standings({ rows, adjustments, season: 1, today: '2026-12-10', pausedDays: NO_PAUSE }),
+    ).toEqual([
       { userId: 'b', total: 5, position: 1, checkins: 3 },
-      { userId: 'a', total: 5, position: 1, checkins: 2 },
+      { userId: 'a', total: 5, position: 2, checkins: 2 },
       { userId: 'd', total: 4, position: 3, checkins: 0 },
       { userId: 'c', total: 2, position: 4, checkins: 1 },
     ]);
@@ -207,18 +172,36 @@ describe('standings', () => {
 });
 
 describe('buildStatsModel', () => {
-  const all = standings(
-    [totalOf('a', 5, 2, '2026-12-05T00:00:00Z'), totalOf('b', 5, 3, '2026-12-02T00:00:00Z')],
-    [{ userId: 'd', points: 4, season: 1, reason: 'bonus' }],
-    1,
-  );
+  const rows = [
+    ...rowsOf('a', [
+      ['2026-12-09', 2],
+      ['2026-12-10', 3],
+    ]),
+    ...rowsOf('b', [
+      ['2026-12-01', 2],
+      ['2026-12-02', 2],
+      ['2026-12-03', 1],
+    ]),
+  ];
+  const adjustments = [{ userId: 'd', points: 4, season: 1 }];
+  const all = standings({
+    rows,
+    adjustments,
+    season: 1,
+    today: '2026-12-10',
+    pausedDays: NO_PAUSE,
+  });
 
-  it('models a ranked caller', () => {
+  it('models a ranked caller, with the streak folded from the caller rows', () => {
     const model = buildStatsModel({
       figures: [],
       standings: all,
-      days: ['2026-12-09', '2026-12-10'],
+      callerRows: rowsOf('a', [
+        ['2026-12-09', 2],
+        ['2026-12-10', 3],
+      ]),
       today: '2026-12-10',
+      pausedDays: NO_PAUSE,
       userId: 'a',
       identity: ANA,
       settings: BASE,
@@ -227,13 +210,15 @@ describe('buildStatsModel', () => {
       name: 'Ana',
       avatar: null,
       avatarKey: 'ana',
-      position: 1,
+      // Tied on total with b, who has more check-ins: b ranks first, a second (pago invariant 11).
+      position: 2,
       total: 5,
       checkins: 2,
       checkinWord: 'TREINOS',
       pointWord: 'PONTOS',
       season: 1,
       streak: 2,
+      streakPoints: 3,
       bestStreak: 2,
       week: ['missed', 'missed', 'missed', 'missed', 'missed', 'paid', 'paid'],
       weekStart: 4,
@@ -246,8 +231,9 @@ describe('buildStatsModel', () => {
     const model = buildStatsModel({
       figures: [],
       standings: all,
-      days: [],
+      callerRows: [],
       today: '2026-12-10',
+      pausedDays: NO_PAUSE,
       userId: 'z',
       identity: ANA,
       settings: BASE,
@@ -256,6 +242,7 @@ describe('buildStatsModel', () => {
     expect(model.total).toBe(0);
     expect(model.checkins).toBe(0);
     expect(model.streak).toBe(0);
+    expect(model.streakPoints).toBe(0);
     expect(model.week.at(-1)).toBe('pending');
     expect(model.achievements).toEqual([]);
   });
@@ -264,8 +251,9 @@ describe('buildStatsModel', () => {
     const model = buildStatsModel({
       figures: [],
       standings: all,
-      days: [],
+      callerRows: [],
       today: '2026-12-10',
+      pausedDays: NO_PAUSE,
       userId: 'd',
       identity: ANA,
       settings: BASE,
@@ -277,12 +265,19 @@ describe('buildStatsModel', () => {
   });
 
   it('uses the singular point word for a total of exactly one', () => {
-    const single = standings([totalOf('s', 1, 1)], [], 1);
+    const single = standings({
+      rows: rowsOf('s', [['2026-12-10', 1]]),
+      adjustments: [],
+      season: 1,
+      today: '2026-12-10',
+      pausedDays: NO_PAUSE,
+    });
     const model = buildStatsModel({
       figures: [],
       standings: single,
-      days: ['2026-12-10'],
+      callerRows: rowsOf('s', [['2026-12-10', 1]]),
       today: '2026-12-10',
+      pausedDays: NO_PAUSE,
       userId: 's',
       identity: ANA,
       settings: BASE,
@@ -290,6 +285,51 @@ describe('buildStatsModel', () => {
     // The points word repeats the check-in word under the defaults, so the image says PONTO.
     expect(model.pointWord).toBe('PONTO');
     expect(model.checkinWord).toBe('TREINO');
+  });
+
+  it('keeps a run across a weekend folga, as the fold does', () => {
+    // Friday with the weekend as rest days; Saturday and Sunday are folga, Monday continues the run.
+    // Today is Tuesday, still pending, so the run is alive.
+    const callerRows = [
+      ...rowsOf('a', [['2026-12-04', 1]], 96),
+      ...rowsOf('a', [['2026-12-07', 1]], 96),
+    ];
+    const model = buildStatsModel({
+      figures: [],
+      standings: all,
+      callerRows,
+      today: '2026-12-08',
+      pausedDays: NO_PAUSE,
+      userId: 'a',
+      identity: ANA,
+      settings: BASE,
+    });
+    expect(model.streak).toBe(2);
+    expect(model.bestStreak).toBe(2);
+  });
+
+  it('ends the run at a missed weekday', () => {
+    // Thursday 3 is the last check-in; Friday 4 is a weekday with no check-in, so the run ended.
+    const callerRows = rowsOf(
+      'a',
+      [
+        ['2026-12-01', 1],
+        ['2026-12-03', 1],
+      ],
+      96,
+    );
+    const model = buildStatsModel({
+      figures: [],
+      standings: all,
+      callerRows,
+      today: '2026-12-10',
+      pausedDays: NO_PAUSE,
+      userId: 'a',
+      identity: ANA,
+      settings: BASE,
+    });
+    expect(model.streak).toBe(0);
+    expect(model.bestStreak).toBe(1);
   });
 });
 
@@ -388,8 +428,9 @@ describe('figures in the models (D-50)', () => {
   it('gives the caller the figure of their id, and none when showFigure is off', () => {
     const on = buildStatsModel({
       standings: all,
-      days: ['2026-12-10'],
+      callerRows: [],
       today: '2026-12-10',
+      pausedDays: NO_PAUSE,
       userId: 'm02',
       identity: ANA,
       settings: BASE,
@@ -398,8 +439,9 @@ describe('figures in the models (D-50)', () => {
     expect(on.figure).toBe(figurePick('m02', FILES));
     const off = buildStatsModel({
       standings: all,
-      days: ['2026-12-10'],
+      callerRows: [],
       today: '2026-12-10',
+      pausedDays: NO_PAUSE,
       userId: 'm02',
       identity: ANA,
       settings: { ...BASE, showFigure: false },
@@ -411,8 +453,9 @@ describe('figures in the models (D-50)', () => {
   it('gives no stats figure while the index is empty', () => {
     const model = buildStatsModel({
       standings: all,
-      days: [],
+      callerRows: [],
       today: '2026-12-10',
+      pausedDays: NO_PAUSE,
       userId: 'm02',
       identity: ANA,
       settings: BASE,

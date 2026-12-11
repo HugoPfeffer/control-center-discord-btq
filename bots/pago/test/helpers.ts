@@ -9,7 +9,8 @@ import { Resvg } from '@resvg/resvg-js';
 import { ConfigStore, loadManifest } from '@platform/sdk';
 import type { BotConfig } from '../src/config.generated.js';
 import type { FigureArt } from '../src/render/figure-pick.js';
-import type { CheckinStore, ProfileStore, SeasonTotal } from '../src/store.js';
+import type { MemberRow, PointRow } from '../src/points.js';
+import type { CheckinStore, PricedCheckin, ProfileStore } from '../src/store.js';
 
 export interface PlaceholderColours {
   head?: string;
@@ -83,6 +84,7 @@ export interface SchemaNode {
   maxLength?: number;
   maxItems?: number;
   maximum?: number;
+  required?: string[];
   default?: unknown;
   properties?: Record<string, SchemaNode>;
   items?: SchemaNode;
@@ -97,12 +99,12 @@ export async function manifestFile(): Promise<ManifestFile> {
   return JSON.parse(text) as ManifestFile;
 }
 
-interface Checkin {
+interface Checkin extends PricedCheckin {
   guildId: string;
   season: number;
   userId: string;
   day: string;
-  points: number;
+  /** Stands in for created_at. */
   at: Date;
 }
 
@@ -114,37 +116,20 @@ export function memoryStore(): MemoryStore {
   const checkins: Checkin[] = [];
   // Stands in for created_at: each check-in is a second after the one before.
   let clock = Date.parse('2026-12-01T00:00:00Z');
-  const seasonTotals = (guildId: string, season: number): SeasonTotal[] => {
-    const members = new Map<string, SeasonTotal>();
-    for (const row of checkins) {
-      if (row.guildId !== guildId || row.season !== season) continue;
-      const member = members.get(row.userId) ?? {
+  const seasonRows = (guildId: string, season: number): MemberRow[] =>
+    checkins
+      .filter((row) => row.guildId === guildId && row.season === season)
+      .map((row) => ({
         userId: row.userId,
-        total: 0,
-        checkins: 0,
-        lastAt: row.at,
-      };
-      member.total += row.points;
-      member.checkins += 1;
-      if (row.at > member.lastAt) member.lastAt = row.at;
-      members.set(row.userId, member);
-    }
-    return [...members.values()];
-  };
+        day: row.day,
+        points: row.points,
+        multiplier: row.multiplier,
+        atRisk: row.atRisk,
+        restMask: row.restMask,
+        createdAt: row.at,
+      }));
   return {
-    loadSeasonTotals(guildId, season) {
-      return Promise.resolve(seasonTotals(guildId, season));
-    },
-
-    loadStatsSnapshot(guildId, season, userId) {
-      const days = checkins
-        .filter((row) => row.guildId === guildId && row.season === season && row.userId === userId)
-        .map((row) => row.day)
-        .sort();
-      return Promise.resolve({ totals: seasonTotals(guildId, season), days });
-    },
-
-    recordCheckin(guildId, season, userId, day, points) {
+    recordCheckin(guildId, season, userId, day, priced) {
       const taken = checkins.some(
         (row) =>
           row.guildId === guildId &&
@@ -154,20 +139,27 @@ export function memoryStore(): MemoryStore {
       );
       if (taken) return Promise.resolve(false);
       clock += 1000;
-      checkins.push({ guildId, season, userId, day, points, at: new Date(clock) });
+      checkins.push({ ...priced, guildId, season, userId, day, at: new Date(clock) });
       return Promise.resolve(true);
     },
 
-    loadTotals(guildId, season) {
-      const members = new Map<string, { total: number; lastAt: Date }>();
-      for (const row of checkins) {
-        if (row.guildId !== guildId || row.season !== season) continue;
-        const member = members.get(row.userId) ?? { total: 0, lastAt: row.at };
-        member.total += row.points;
-        if (row.at > member.lastAt) member.lastAt = row.at;
-        members.set(row.userId, member);
-      }
-      return Promise.resolve([...members].map(([userId, member]) => ({ userId, ...member })));
+    loadMemberRows(guildId, season, userId) {
+      const rows: PointRow[] = seasonRows(guildId, season)
+        .filter((row) => row.userId === userId)
+        .map(({ userId: _userId, ...point }) => point);
+      return Promise.resolve(rows);
+    },
+
+    loadSeasonRows(guildId, season) {
+      return Promise.resolve(seasonRows(guildId, season));
+    },
+
+    loadStatsSnapshot(guildId, season, userId) {
+      const days = checkins
+        .filter((row) => row.guildId === guildId && row.season === season && row.userId === userId)
+        .map((row) => row.day)
+        .sort();
+      return Promise.resolve({ rows: seasonRows(guildId, season), days });
     },
   };
 }

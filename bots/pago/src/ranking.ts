@@ -10,14 +10,20 @@ import type { BotConfig } from './config.generated.js';
 export interface RankingRow {
   userId: string;
   total: number;
+  /** Check-ins in the season. Members tie only when this matches too; absent on both sides counts as equal. */
+  checkins?: number;
 }
 
-/** One member's check-ins in a season, as the store returns them. */
-export interface CheckinTotal {
+/**
+ * One member's season as `memberTotals` reports it: the fold's total, how many
+ * days they checked in, and when they last did. `lastAt` is null for a member
+ * with adjustments only.
+ */
+export interface MemberSeason {
   userId: string;
   total: number;
-  /** When the member last checked in. */
-  lastAt: Date;
+  checkins: number;
+  lastAt: Date | null;
 }
 
 /** One entry of the guild's `adjustments` list: points an operator added or took away. */
@@ -73,8 +79,6 @@ type LooseEmbed = Partial<Omit<EmbedValue, 'author' | 'footer'>> & {
 };
 const text = (value: string | undefined): string => value ?? '';
 
-export type ReplySettings = LabelSettings & Pick<BotConfig, 'countedMessage' | 'repeatMessage'>;
-
 /**
  * The most lines an embed lists, whatever `rankingSize` says. Keeps the
  * description far below Discord's 4096 characters. The manifest's maximum for
@@ -107,44 +111,36 @@ export function dayKey(now: Date, timeZone: string, dayStartHour = 0): string {
 }
 
 /**
- * The ranking of `season`: each member's check-in points plus the adjustments
- * configured for that season, best first. Ties go to whoever checked in
- * earlier; a member who only has adjustments comes after those who checked in.
- * A member with no check-in whose adjustments cancel out is not listed, so an
- * entry made for the wrong member and then corrected leaves no trace.
+ * The ranking order of section 1.6: total, then check-ins, then whoever checked
+ * in last earlier, then members with no check-ins, then `userId`. A member with
+ * no check-in whose total is 0 is not listed (pago invariant 10); a member who
+ * checked in stays listed at any total. Ties share a position in `rank`.
  */
-export function buildRanking(
-  totals: readonly CheckinTotal[],
-  adjustments: readonly Adjustment[],
-  season: number,
-): RankingRow[] {
-  const members = new Map<string, { total: number; lastAt: number | null }>();
-  for (const { userId, total, lastAt } of totals) {
-    members.set(userId, { total, lastAt: lastAt.getTime() });
-  }
-  for (const adjustment of adjustments) {
-    if (adjustment.season !== season) continue;
-    const member = members.get(adjustment.userId) ?? { total: 0, lastAt: null };
-    member.total += adjustment.points;
-    members.set(adjustment.userId, member);
-  }
-  return [...members]
-    .filter(([, member]) => member.lastAt !== null || member.total !== 0)
+export function buildRanking(members: readonly MemberSeason[]): RankingRow[] {
+  return members
+    .filter((member) => member.checkins > 0 || member.total !== 0)
     .sort(
-      ([idA, a], [idB, b]) =>
+      (a, b) =>
         b.total - a.total ||
-        (a.lastAt ?? Infinity) - (b.lastAt ?? Infinity) ||
-        (idA < idB ? -1 : 1),
+        b.checkins - a.checkins ||
+        (a.lastAt?.getTime() ?? Infinity) - (b.lastAt?.getTime() ?? Infinity) ||
+        (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0),
     )
-    .map(([userId, member]) => ({ userId, total: member.total }));
+    .map(({ userId, total, checkins }) => ({ userId, total, checkins }));
 }
 
-/** Assigns positions to rows that are already ordered by total, descending. */
+/**
+ * Assigns positions to rows that are already ordered by total, descending. Rows
+ * tied on total and check-ins share a position.
+ */
 export function rank(rows: readonly RankingRow[]): RankedRow[] {
   const ranked: RankedRow[] = [];
   for (const [index, row] of rows.entries()) {
     const previous = ranked[index - 1];
-    const position = previous?.total === row.total ? previous.position : index + 1;
+    const position =
+      previous?.total === row.total && previous.checkins === row.checkins
+        ? previous.position
+        : index + 1;
     ranked.push({ ...row, position });
   }
   return ranked;
@@ -274,6 +270,9 @@ export function buildRankingEmbed(
   return result;
 }
 
+export type ReplySettings = LabelSettings &
+  Pick<BotConfig, 'countedMessage' | 'repeatMessage' | 'progressMessage' | 'capMessage'>;
+
 export interface ReplyFacts {
   userId: string;
   /** False when the member had already checked in today. */
@@ -281,14 +280,104 @@ export interface ReplyFacts {
   /** The member's total after this attempt. */
   total: number;
   season: number;
+  /** Points this check-in earned; on a repeat, the points of today's stored check-in. */
+  gained: number;
+  /** The run after this check-in (or the fold's run, on a repeat). */
+  streak: number;
+  /** Multiplier of this check-in, or of today's stored check-in on a repeat. */
+  multiplier: number;
+  /** Distinct check-in days in the last seven, counting today. */
+  week: number;
+  /** The next step up, or null when there is none. */
+  next: { multiplier: number; atStreak: number } | null;
 }
 
-/** The message above the embed, from the guild's template for a counted or a repeated /pago. */
+/**
+ * The public reply's lines, joined by newlines (section 2): the counted or
+ * repeat message; then, for a counted check-in only, the progress line when a
+ * next step exists, otherwise the cap line when the multiplier is above 1. An
+ * empty template drops its line.
+ */
 export function buildReplyContent(facts: ReplyFacts, settings: ReplySettings): string {
-  const template = facts.counted ? settings.countedMessage : settings.repeatMessage;
-  return fillTemplate(template, {
+  const values = {
     user: `<@${facts.userId}>`,
     total: pointsLabel(facts.total, settings),
     season: String(facts.season),
-  });
+    gained: String(facts.gained),
+    streak: String(facts.streak),
+    multiplier: String(facts.multiplier),
+    week: `${String(facts.week)}/7`,
+  };
+  const lines: string[] = [
+    fillTemplate(facts.counted ? settings.countedMessage : settings.repeatMessage, values),
+  ];
+  if (facts.counted) {
+    if (facts.next !== null) {
+      lines.push(
+        fillTemplate(settings.progressMessage, {
+          ...values,
+          nextMultiplier: String(facts.next.multiplier),
+          nextAt: String(facts.next.atStreak),
+        }),
+      );
+    } else if (facts.multiplier > 1) {
+      lines.push(fillTemplate(settings.capMessage, values));
+    }
+  }
+  return clipToDiscordContent(lines.filter((line) => line.trim() !== '').join('\n'));
+}
+
+/** Discord's limit on a message's `content`, in UTF-16 code units. */
+export const MAX_CONTENT_LENGTH = 2000;
+
+/**
+ * Cuts `text` to at most `MAX_CONTENT_LENGTH` code units, ending in '…' when it
+ * had to cut. A surrogate pair is never split: if the last kept unit is a high
+ * surrogate, it is dropped with the rest.
+ */
+function clipToDiscordContent(text: string): string {
+  if (text.length <= MAX_CONTENT_LENGTH) return text;
+  let cut = MAX_CONTENT_LENGTH - 1;
+  const lastKept = text.charCodeAt(cut - 1);
+  if (lastKept >= 0xd800 && lastKept <= 0xdbff) cut -= 1;
+  return `${text.slice(0, cut)}…`;
+}
+
+export type PrivateSettings = LabelSettings & Pick<BotConfig, 'penaltyMessage' | 'restMessage'>;
+
+export interface PrivateFacts {
+  userId: string;
+  counted: boolean;
+  /** The member's total after this check-in. */
+  total: number;
+  season: number;
+  /** Points lost to a break in the gap before this check-in; 0 when there was none. */
+  lost: number;
+  streakLost: number;
+  /** Folga days in the gap, counted only when no break happened in it. */
+  folgasSinceLastCheckin: number;
+}
+
+/**
+ * The ephemeral follow-up (section 2), sent only after a counted check-in: the
+ * penalty line when the gap had a break that cost points; otherwise the rest
+ * line when the gap held folga days. Returns '' when there is nothing to say.
+ * `{user}`, `{total}` and `{season}` work in both lines, as in every message.
+ */
+export function buildPrivateContent(facts: PrivateFacts, settings: PrivateSettings): string {
+  if (!facts.counted) return '';
+  const values = {
+    user: `<@${facts.userId}>`,
+    total: pointsLabel(facts.total, settings),
+    season: String(facts.season),
+    lost: String(facts.lost),
+    streakLost: String(facts.streakLost),
+  };
+  if (facts.lost > 0) {
+    return fillTemplate(settings.penaltyMessage, values).trim();
+  }
+  if (facts.folgasSinceLastCheckin > 0) {
+    return fillTemplate(settings.restMessage, values).trim();
+  }
+  return '';
 }

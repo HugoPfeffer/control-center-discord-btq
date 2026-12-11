@@ -706,10 +706,10 @@ describe('EmbedField with the pago manifest', () => {
     setup({ schema: pago.configSchema, initial: {} });
     const preview = region();
     expect(within(preview).getByText('🏆 Ranking de treinos')).toBeInTheDocument();
-    // The defaults print the four sample members with medals: 12, 9, 7 and 1 treinos.
-    expect(within(preview).getByText('9 treinos', { selector: 'strong' })).toBeInTheDocument();
-    expect(preview.querySelector('.discord')).toHaveTextContent('🥉 @user — 7 treinos');
-    expect(preview.querySelector('.discord')).toHaveTextContent('4. @user — 1 treino');
+    // The defaults print the four sample members with medals: 12, 9, 7 and 1 pontos.
+    expect(within(preview).getByText('9 pontos', { selector: 'strong' })).toBeInTheDocument();
+    expect(preview.querySelector('.discord')).toHaveTextContent('🥉 @user — 7 pontos');
+    expect(preview.querySelector('.discord')).toHaveTextContent('4. @user — 1 ponto');
     const message = preview.querySelector('.discord');
     expect(message).not.toHaveTextContent('{ranking}');
     expect(message).not.toHaveTextContent('{season}');
@@ -719,7 +719,9 @@ describe('EmbedField with the pago manifest', () => {
     const { onDoc } = setup({ schema: pago.configSchema, initial: {} });
     const select = screen.getByLabelText('Message above the embed');
     expect(select).toHaveValue('countedMessage');
-    expect(region()).toHaveTextContent('Treino pago, @user! Você agora tem 12 treinos no ranking.');
+    expect(region()).toHaveTextContent(
+      'Treino pago, @user! +2 · 4 treinos seguidos · x2. Você agora tem 12 pontos no ranking.',
+    );
 
     fireEvent.change(select, { target: { value: 'repeatMessage' } });
     expect(region()).toHaveTextContent('você já usou /pago hoje');
@@ -732,7 +734,7 @@ describe('EmbedField with the pago manifest', () => {
     fireEvent.change(screen.getByLabelText('Counted message'), {
       target: { value: 'Novo {user}, {total}!' },
     });
-    expect(region()).toHaveTextContent('Novo @user, 12 treinos!');
+    expect(region()).toHaveTextContent('Novo @user, 12 pontos!');
     expect(onDoc).toHaveBeenCalledTimes(1);
     expect(onDoc.mock.lastCall?.[0]).toMatchObject({ countedMessage: 'Novo {user}, {total}!' });
   });
@@ -745,13 +747,13 @@ describe('EmbedField with the pago manifest', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: /medals/i }));
     expect(discord()).not.toHaveTextContent('🥇');
-    expect(discord()).toHaveTextContent('1. @user — 12 treinos');
-    expect(discord()).toHaveTextContent('3. @user — 7 treinos');
+    expect(discord()).toHaveTextContent('1. @user — 12 pontos');
+    expect(discord()).toHaveTextContent('3. @user — 7 pontos');
   });
 
   it('follows the point labels in the ranking and total previews', () => {
     setup({ schema: pago.configSchema, initial: {} });
-    expect(region().querySelector('.discord')).toHaveTextContent('1 treino');
+    expect(region().querySelector('.discord')).toHaveTextContent('1 ponto');
 
     fireEvent.change(screen.getByLabelText('Point label singular'), {
       target: { value: 'sessão' },
@@ -761,13 +763,13 @@ describe('EmbedField with the pago manifest', () => {
     });
     expect(region().querySelector('.discord')).toHaveTextContent('4. @user — 1 sessão');
     expect(region().querySelector('.discord')).toHaveTextContent('🥇 @user — 12 sessões');
-    expect(region().querySelector('.discord')).not.toHaveTextContent('12 treinos');
+    expect(region().querySelector('.discord')).not.toHaveTextContent('12 pontos');
   });
 
   it('lists the pago sample values under the preview', () => {
     setup({ schema: pago.configSchema, initial: {} });
     expect(region()).toHaveTextContent(
-      'Placeholders are filled with sample values: {season}, {user}, {total}, {ranking}.',
+      'Placeholders are filled with sample values: {season}, {user}, {total}, {gained}, {streak}, {multiplier}, {week}, {ranking}.',
     );
   });
 

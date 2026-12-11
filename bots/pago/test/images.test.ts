@@ -174,10 +174,18 @@ function fakeDeps(store: ProfileStore) {
   return { deps, render };
 }
 
-/** Each check-in is one row: user, day and points. */
+/**
+ * Each check-in is one row: user, day and points. Priced as a weekend-rest
+ * run at x1 with no penalty, which is what the defaults give a plain check-in.
+ */
 async function seed(store: MemoryStore, rows: [string, string, number?][], guildId = GUILD) {
   for (const [userId, day, points = 1] of rows) {
-    await store.recordCheckin(guildId, SEASON, userId, day, points);
+    await store.recordCheckin(guildId, SEASON, userId, day, {
+      points,
+      multiplier: 1,
+      atRisk: 0,
+      restMask: 96,
+    });
   }
 }
 
@@ -418,12 +426,12 @@ describe('runStats', () => {
       files: { attachment: Buffer; name: string; description: string }[];
       allowedMentions: unknown;
     };
-    expect(payload.content).toBe('<@u1> · 1º no ranking da temporada 1 · 2 treinos');
+    expect(payload.content).toBe('<@u1> · 1º no ranking da temporada 1 · 2 pontos');
     expect(payload.files[0]?.attachment).toBe(PNG);
     const alt = payload.files[0]?.description ?? '';
     expect(alt.length).toBeLessThanOrEqual(ALT_LIMIT);
-    expect(alt).toMatch(/^Cartão de Ana na temporada 1\. 1º no ranking, 2 treinos, 2 treinos\./);
-    expect(alt).toContain('Sequência atual: 2 dias.');
+    expect(alt).toMatch(/^Cartão de Ana na temporada 1\. 1º no ranking, 2 pontos, 2 treinos\./);
+    expect(alt).toContain('Sequência atual: 2 treinos, 1 ponto por treino.');
     expect(alt).toMatch(
       /Semana: [^,]+ (?:pago|sem treino|pendente)(?:, [^,]+ (?:pago|sem treino|pendente)){6}\./,
     );
@@ -466,12 +474,26 @@ describe('runStats', () => {
     const { logger } = fakeLogger();
     const fake = fakeInteraction();
     await runStats(runInput(store, deps, await settingsOf(), fake.interaction, logger));
-    const payload = fake.editReply.mock.calls[0]?.[0] as { files: { description: string }[] };
-    // Target at 10 check-ins (bronze), diamond at a streak of 7 (bronze): the thresholds reached, not the counts.
-    expect(payload.files[0]?.description).toContain(
-      'Conquistas: 10 treinos na temporada, bronze; 7 dias seguidos, bronze.',
+    const payload = fake.editReply.mock.calls[0]?.[0] as {
+      content: string;
+      files: { description: string }[];
+    };
+    // The content line names the badges too, with the same wording as the alt text.
+    // After a ranked head the badges follow the line's own ' · ' separator.
+    expect(payload.content).toMatch(
+      / · \d+ pontos · Conquistas: 10 treinos \(bronze\), sequência máxima de 7 \(bronze\)\.$/,
     );
-    expect(payload.files[0]?.description).toContain('Sequência atual: 10 dias.');
+    // Target at 10 treinos (bronze), diamond at a best run of 7 (bronze): the thresholds reached, not the counts.
+    expect(payload.files[0]?.description).toContain(
+      'Conquistas: 10 treinos (bronze), sequência máxima de 7 (bronze).',
+    );
+    // The record is the career's: the run of ten and the ten treinos, over every season.
+    expect(payload.files[0]?.description).toContain(
+      'Recorde: 10 treinos seguidos. 10 treinos em todas as temporadas.',
+    );
+    expect(payload.files[0]?.description).toContain(
+      'Sequência atual: 10 treinos, 1 ponto por treino.',
+    );
   });
 
   it('falls back to E2 with the statistics line when the render throws', async () => {
@@ -488,7 +510,7 @@ describe('runStats', () => {
       files?: unknown;
     };
     expect(payload.content).toBe(
-      `<@u1> · 1º no ranking da temporada 1 · 1 treino\n${FALLBACK_RENDER}`,
+      `<@u1> · 1º no ranking da temporada 1 · 1 ponto\n${FALLBACK_RENDER}`,
     );
     expect(payload.files).toBeUndefined();
     expect(payload.embeds[0]?.description).toContain('<@u1>');
@@ -602,7 +624,7 @@ describe('runRanking', () => {
     expect(payload.files[0]?.name).toBe('ranking.png');
     // Check-ins differ from points, so each entry carries both.
     expect(payload.files[0]?.description).toBe(
-      'Ranking da temporada 1. 1º Carla, 3 treinos, 1 treino. 2º Bruno, 2 treinos, 2 treinos. 3º Ana, 1 treino, 1 treino.',
+      'Ranking da temporada 1. 1º Carla, 3 pontos, 1 treino. 2º Bruno, 2 pontos, 2 treinos. 3º Ana, 1 ponto, 1 treino.',
     );
     expect(payload.allowedMentions).toEqual({ parse: [] });
     expect(spies.info).toHaveBeenCalledWith(
@@ -657,7 +679,7 @@ describe('runRanking', () => {
     await runRanking(runInput(store, deps, await settingsOf(), fake.interaction, logger));
     const payload = fake.editReply.mock.calls[0]?.[0] as { files: { description: string }[] };
     expect(payload.files[0]?.description).toBe(
-      'Ranking da temporada 1. 1º Ana, 4 treinos, 2 treinos.',
+      'Ranking da temporada 1. 1º Ana, 4 pontos, 2 treinos.',
     );
   });
 
@@ -678,7 +700,7 @@ describe('runRanking', () => {
       files?: unknown;
     };
     expect(payload.content).toBe(FALLBACK_RENDER);
-    expect(payload.embeds[0]?.description).toBe('🥇 <@u1> — **1 treino**\n🥇 <@u2> — **1 treino**');
+    expect(payload.embeds[0]?.description).toBe('🥇 <@u1> — **1 ponto**\n🥇 <@u2> — **1 ponto**');
     expect(payload.files).toBeUndefined();
     expect(spies.error).toHaveBeenCalledWith(
       'image failed',
@@ -700,7 +722,7 @@ describe('runRanking', () => {
 
   it('replies with plain text when the data read fails', async () => {
     const store = memoryStore();
-    vi.spyOn(store, 'loadSeasonTotals').mockRejectedValueOnce(new Error('boom'));
+    vi.spyOn(store, 'loadSeasonRows').mockRejectedValueOnce(new Error('boom'));
     const { deps, render } = fakeDeps(store);
     const { logger } = fakeLogger();
     const fake = fakeInteraction();
@@ -752,14 +774,14 @@ describe('runRanking', () => {
       ['u1', YESTERDAY],
       ['u2', DAY],
     ]);
-    const before = await store.loadSeasonTotals(GUILD, SEASON);
+    const before = await store.loadSeasonRows(GUILD, SEASON);
     const { deps } = fakeDeps(store);
     const { logger } = fakeLogger();
     const stats = fakeInteraction();
     await runStats(runInput(store, deps, await settingsOf(), stats.interaction, logger));
     const ranking = fakeInteraction();
     await runRanking(runInput(store, deps, await settingsOf(), ranking.interaction, logger));
-    expect(await store.loadSeasonTotals(GUILD, SEASON)).toEqual(before);
+    expect(await store.loadSeasonRows(GUILD, SEASON)).toEqual(before);
     // /pago still counts afterwards: the store is unchanged by the image commands.
     const settings = await settingsOf();
     const pago = await runPago({ store, guildId: GUILD, userId: 'u1', now: CREATED, settings });
@@ -800,7 +822,7 @@ describe('runRanking', () => {
     ]);
     const settings = await settingsOf();
     const { deps, render } = fakeDeps(store);
-    const readSpy = vi.spyOn(store, 'loadSeasonTotals');
+    const readSpy = vi.spyOn(store, 'loadSeasonRows');
     const { logger } = fakeLogger();
     const sharedFetch = vi.fn(async (query: { user: string; force: true }) => {
       await delay(10);

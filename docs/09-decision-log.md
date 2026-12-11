@@ -54,6 +54,8 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-48 | Embed images can be uploaded; the control plane stores and serves them.                                                                               |
 | D-49 | pago renders /stats and /ranking as images with Satori and resvg; embeds remain for three cases.                                                      |
 | D-50 | pago figures are operator-imported and on by default; the images always draw check-ins.                                                               |
+| D-51 | pago scores points from streaks: x2 from the 3rd check-in, x3 cap, weekend folga, bonus penalty, floor at 0.                                          |
+| D-52 | pago target and diamond badges count across all seasons and are never revoked.                                                                        |
 
 ---
 
@@ -330,3 +332,38 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 
 **Considered:** per-digit cells at the widest digit's advance (used until this revision; they spaced the 1s out where the reference's digits are proportional); a random pick per call; a hash over the figures' names; blurred shadows at render time (rejected by D-49 (21)); fetching figures at start; keeping the `showCheckins` switch, so rows whose points equal their check-ins drop the treinos column; stepping the flaps down for long numbers.
 **Why:** A fixed order keeps a member's figure stable as figures are added, and an append-only file makes that order reviewable in git. Baking shadows offline keeps the render path free of blur, which the memory measurements in D-49 require. Check-ins always drawn: the operator's review found the images one version behind the design system, and a column that appears only for some seasons makes the same command look different from week to week. The design system's preview, rendered in Chromium with `tokens.json` values for `--rank-column` and `--plate-width` (missing from `tokens.css`), is the reference for the pixel comparison in `docs/14-pago-images-plan.md` section 2.11. Black at 0.4 stands in for the day theme's `#131417` shadow; the difference is below what the shadow shows.
+
+### D-51. pago points from streaks
+
+**Decided 2026-12-11.** Hugo asked for a points system tied to the treino: +1 a day, more points on a streak, up to a cap, a penalty only when a live streak is missed, and a ranking that never goes below 0. He accepted every recommended default and changed the rest rule to weekends. The full specification is `docs/15-pago-points-plan.md`.
+
+**Decision:**
+
+- A check-in earns `pointsPerCheckin × multiplier`. The multiplier is the largest step reached in `streakSteps`, by default x2 from the 3rd check-in in a row and x3 from the 5th (the cap).
+- The days in `restWeekdays` (default sábado and domingo) are folga. A check-in on one of them counts and grows the streak; a missed one neither breaks the streak nor costs anything.
+- Missing any other day breaks the streak (`s = 0`). If the run's last check-in had a multiplier above 1, the member loses that check-in's bonus (`streakPenalty: bonus`, so 1 or 2 points), once per gap. The penalty never takes the running balance below 0.
+- `points`, `multiplier`, `at_risk` and `rest_mask` are stored on each row when it is made (migration 0003). Totals are one fold over stored rows, and a missed day is derived at read time, never written, so no scheduler is needed. No scoring setting re-prices history; `pausedDays` is the one retroactive setting, and it only restores streaks and cancels penalties.
+- Adjustments may carry a `day`: a dated entry is applied on its day under the running floor. Undated entries, which include every entry made before this decision, are applied after the fold and then floored, so they act as a debt.
+- Ties on points go to more check-ins, then to the earlier last check-in. The penalty and folga lines go to the member privately (an ephemeral follow-up); the public reply shows the gain, the streak and the multiplier.
+- The new defaults are on, which breaks pago's convention that new defaults reproduce the previous reply. The point labels become ponto and pontos. Flat scoring is `streakSteps: []`.
+
+**Considered:** the first sketch (1, 2, 5 at the 3rd and 5th check-ins, with every miss on a streak losing the last check-in's points); one folga in any rolling 7 days; two folgas a week; charging runs of 1 or 2 check-ins; writing penalty rows from a scheduler; a replay that re-prices history with the current settings.
+
+**Why:** In a seeded simulation of 9 archetypes, 1, 2, 5 cut the ranking's agreement with attendance to a Kendall tau of 0.56. Under it, a member resting one day a week scored 34% of a perfect member, and one miss cost about 5 days of the leader's income. A cap of 3 with a bonus-sized penalty kept the largest loss at 2 points. Penalties work when they take away something earned (STEP UP, _JAMA Internal Medicine_ 2019), and highlighting a broken streak in public lowers later engagement (Silverman & Barasch 2023), hence the private line. Hugo chose weekends as the folga so that weekday-only trainers keep their streaks (2.65 points per check-in, against 1.38 under one rolling folga). Members who rest on a weekday instead break every week; OD-23 revisits the balance after the first season. Storing the snapshot on each row keeps pago invariant 5 and keeps the insert a single statement (invariant 2).
+
+### D-52. pago career badges
+
+**Decided 2026-12-11.** Hugo asked for a max-streak badge and a badge for total treinos across all seasons.
+
+**Decision:**
+
+- The target (`checkins`) counts distinct check-in days across all seasons; the day a season changes counts once. Tiers: 10, 50, 150, 365.
+- The diamond (`streak`) is the best run ever, folded over those days with the same folga and pause rules as points. Tiers: 7, 30, 100, 250.
+- The shield stays per season (OD-22).
+- Badges count days, never points, and come from append-only rows, so they are never revoked. Removing a `pausedDays` entry can shorten a record.
+- A tier reached by a new `/pago` is announced publicly (`achievementMessage`). Tiers awarded retroactively at the release are not announced.
+- The Pago Profile design system changes only its tier table and its texts: "all seasons", `100 TREINOS NO TOTAL` and `N TREINOS SEGUIDOS`. There is no new shape and no new colour.
+
+**Considered:** separate career shapes (the design system forbids a fourth shape without a table change); keeping the badges per season, which makes 250 check-ins and a 60-day run unreachable in any season shorter than about a year; a "semanas cheias" kind; badges for career points, the maximum multiplier or a comeback.
+
+**Why:** These are the two badges Hugo asked for, and they reuse the existing shapes. Career scope makes the top tiers reachable. Counting days keeps the badges stable while the points rules are tuned.

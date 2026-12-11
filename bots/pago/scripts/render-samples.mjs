@@ -80,8 +80,8 @@ function banner(overrides) {
     week: LUCAS_WEEK,
     weekStart: 0,
     achievements: [
-      { kind: 'checkins', tier: 'gold', value: 100 },
-      { kind: 'streak', tier: 'silver', value: 14 },
+      { kind: 'checkins', tier: 'gold', value: 150 },
+      { kind: 'streak', tier: 'silver', value: 30 },
     ],
     ...overrides,
   };
@@ -131,8 +131,8 @@ const banners = [
       streak: 7,
       bestStreak: 7,
       achievements: [
-        { kind: 'checkins', tier: 'gold', value: 100 },
-        { kind: 'streak', tier: 'silver', value: 14 },
+        { kind: 'checkins', tier: 'gold', value: 150 },
+        { kind: 'streak', tier: 'silver', value: 30 },
         { kind: 'season', tier: 'pago', value: 4 },
       ],
     }),
@@ -161,7 +161,7 @@ const banners = [
       position: 4,
       total: 1234,
       checkins: 123,
-      achievements: [{ kind: 'checkins', tier: 'bronze', value: 25 }],
+      achievements: [{ kind: 'checkins', tier: 'bronze', value: 10 }],
     }),
   ],
   [
@@ -173,7 +173,7 @@ const banners = [
       position: 1,
       total: 1234567,
       checkins: 1234,
-      achievements: [{ kind: 'checkins', tier: 'pago', value: 300 }],
+      achievements: [{ kind: 'checkins', tier: 'pago', value: 365 }],
     }),
   ],
   [
@@ -337,9 +337,9 @@ function refRanking(model) {
 /** The locked badges, as a sample sheet on the ground (section 2.11: never on a canvas). */
 function lockedSheet(t) {
   const items = [
-    ['checkins', 25],
-    ['checkins', 100],
-    ['streak', 14],
+    ['checkins', 10],
+    ['checkins', 365],
+    ['streak', 30],
     ['season', 4],
   ].map(([kind, value]) => AchievementBadge({ t, kind, value, tier: 'gold', locked: true }));
   return h(

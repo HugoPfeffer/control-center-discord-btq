@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildPrivateContent,
   buildRanking,
   buildRankingEmbed,
   buildReplyContent,
@@ -10,6 +11,7 @@ import {
   pointsLabel,
   rank,
 } from '../src/ranking.js';
+import type { MemberSeason } from '../src/ranking.js';
 import type { BotConfig } from '../src/config.generated.js';
 import { manifestConfig, manifestFile, type SchemaNode } from './helpers.js';
 
@@ -77,47 +79,49 @@ describe('rank', () => {
     ]);
     expect(ranked.map((row) => row.position)).toEqual([1, 1, 3, 4]);
   });
+
+  it('shares a position only when check-ins are equal too', () => {
+    const ranked = rank([
+      { userId: 'a', total: 4, checkins: 3 },
+      { userId: 'c', total: 4, checkins: 3 },
+      { userId: 'b', total: 4, checkins: 2 },
+    ]);
+    expect(ranked.map((row) => row.position)).toEqual([1, 1, 3]);
+  });
 });
 
 describe('buildRanking', () => {
   const at = (second: number) => new Date(Date.UTC(2026, 11, 1, 0, 0, second));
-  const entry = (userId: string, points: number, season = 1) => ({
-    userId,
-    points,
-    season,
-    reason: '',
-  });
+  const member = (
+    userId: string,
+    total: number,
+    checkins: number,
+    lastAt: Date | null,
+  ): MemberSeason => ({ userId, total, checkins, lastAt });
 
-  it('orders by total and breaks a tie by who checked in last, earliest first', () => {
-    const totals = [
-      { userId: 'late', total: 2, lastAt: at(9) },
-      { userId: 'top', total: 3, lastAt: at(5) },
-      { userId: 'early', total: 2, lastAt: at(1) },
+  it('orders by total, then check-ins, then who checked in last earlier', () => {
+    const members = [
+      member('late', 2, 2, at(9)),
+      member('top', 3, 3, at(5)),
+      member('early', 2, 2, at(1)),
+      member('most-days', 2, 3, at(20)),
     ];
-    expect(buildRanking(totals, [], 1)).toEqual([
-      { userId: 'top', total: 3 },
-      { userId: 'early', total: 2 },
-      { userId: 'late', total: 2 },
+    expect(buildRanking(members)).toEqual([
+      { userId: 'top', total: 3, checkins: 3 },
+      { userId: 'most-days', total: 2, checkins: 3 },
+      { userId: 'early', total: 2, checkins: 2 },
+      { userId: 'late', total: 2, checkins: 2 },
     ]);
   });
 
-  it('adds every adjustment of the season to the member it names', () => {
-    const totals = [
-      { userId: 'a', total: 2, lastAt: at(1) },
-      { userId: 'b', total: 2, lastAt: at(2) },
+  it('puts members without check-ins after those with them, then by userId', () => {
+    const members = [
+      member('b-bonus', 2, 0, null),
+      member('z-checked-in', 2, 1, at(1)),
+      member('a-bonus', 2, 0, null),
+      member('ahead', 5, 0, null),
     ];
-    const adjustments = [entry('b', 3), entry('b', -1), entry('a', -2), entry('a', 50, 2)];
-    expect(buildRanking(totals, adjustments, 1)).toEqual([
-      { userId: 'b', total: 4 },
-      // Checked in, so still a participant at zero.
-      { userId: 'a', total: 0 },
-    ]);
-  });
-
-  it('lists a member who only has adjustments, after those who checked in on a tie', () => {
-    const totals = [{ userId: 'z-checked-in', total: 2, lastAt: at(1) }];
-    const adjustments = [entry('b-bonus', 2), entry('a-bonus', 2), entry('ahead', 5)];
-    expect(buildRanking(totals, adjustments, 1).map((row) => row.userId)).toEqual([
+    expect(buildRanking(members).map((row) => row.userId)).toEqual([
       'ahead',
       'z-checked-in',
       'a-bonus',
@@ -125,26 +129,24 @@ describe('buildRanking', () => {
     ]);
   });
 
-  it('leaves out a member with no check-in whose adjustments cancel out', () => {
-    expect(buildRanking([], [entry('mistake', 4), entry('mistake', -4)], 1)).toEqual([]);
+  it('hides a member with no check-in whose total is zero', () => {
+    expect(buildRanking([member('mistake', 0, 0, null)])).toEqual([]);
   });
 
-  it('ignores adjustments of other seasons', () => {
-    expect(buildRanking([], [entry('a', 4, 1), entry('b', 4, 3)], 2)).toEqual([]);
-  });
-
-  it('can go below zero', () => {
-    const totals = [{ userId: 'a', total: 1, lastAt: at(1) }];
-    expect(buildRanking(totals, [entry('a', -3)], 1)).toEqual([{ userId: 'a', total: -2 }]);
+  it('keeps a member who checked in at zero, and below zero', () => {
+    expect(buildRanking([member('a', 0, 2, at(1)), member('b', -2, 1, at(2))])).toEqual([
+      { userId: 'a', total: 0, checkins: 2 },
+      { userId: 'b', total: -2, checkins: 1 },
+    ]);
   });
 });
 
 describe('pointsLabel', () => {
   it('picks the singular for one, either sign, and the plural otherwise', () => {
-    expect(pointsLabel(1, DEFAULTS)).toBe('1 treino');
-    expect(pointsLabel(-1, DEFAULTS)).toBe('-1 treino');
-    expect(pointsLabel(0, DEFAULTS)).toBe('0 treinos');
-    expect(pointsLabel(12, DEFAULTS)).toBe('12 treinos');
+    expect(pointsLabel(1, DEFAULTS)).toBe('1 ponto');
+    expect(pointsLabel(-1, DEFAULTS)).toBe('-1 ponto');
+    expect(pointsLabel(0, DEFAULTS)).toBe('0 pontos');
+    expect(pointsLabel(12, DEFAULTS)).toBe('12 pontos');
   });
 });
 
@@ -193,10 +195,10 @@ describe('buildRankingEmbed', () => {
     expect(buildRankingEmbed(rows, 1, DEFAULTS, NOW)).toEqual({
       title: '🏆 Ranking de treinos',
       description: [
-        '🥇 <@111> — **12 treinos**',
-        '🥈 <@222> — **7 treinos**',
-        '🥉 <@333> — **2 treinos**',
-        '**4.** <@444> — **1 treino**',
+        '🥇 <@111> — **12 pontos**',
+        '🥈 <@222> — **7 pontos**',
+        '🥉 <@333> — **2 pontos**',
+        '**4.** <@444> — **1 ponto**',
       ].join('\n'),
       color: 0x2ecc71,
       footer: { text: 'Só um /pago por dia conta para o ranking.' },
@@ -228,7 +230,7 @@ describe('buildRankingEmbed', () => {
       NOW,
     );
     expect(embed.title).toBe('Temporada 3');
-    expect(embed.description).toBe('Temporada 3: 🥇 <@111> — **12 treinos**');
+    expect(embed.description).toBe('Temporada 3: 🥇 <@111> — **12 pontos**');
     expect(embed.author).toEqual({ name: 'T3' });
     expect(embed.fields).toEqual([{ name: 'S3', value: 'v3', inline: true }]);
     expect(embed.footer).toEqual({ text: 'F3' });
@@ -241,7 +243,7 @@ describe('buildRankingEmbed', () => {
       settingsWith({ description: 'Antes\n{ranking}\nDepois' }),
       NOW,
     );
-    expect(embed.description).toBe('Antes\n🥇 <@111> — **12 treinos**\nDepois');
+    expect(embed.description).toBe('Antes\n🥇 <@111> — **12 pontos**\nDepois');
   });
 
   it('fills {ranking} with the ranking text once, never re-templating it', () => {
@@ -344,7 +346,7 @@ describe('buildRankingEmbed', () => {
 
   it('numbers every position when medals are off', () => {
     const lines = buildRankingEmbed(rows, 1, { ...DEFAULTS, showMedals: false }, NOW).description;
-    expect(lines.split('\n')[0]).toBe('**1.** <@111> — **12 treinos**');
+    expect(lines.split('\n')[0]).toBe('**1.** <@111> — **12 pontos**');
   });
 
   it('lists as many members as rankingSize says, then counts the rest', () => {
@@ -378,14 +380,14 @@ describe('buildRankingEmbed', () => {
 
   it('pins the preview samples in the manifest to what the code prints for the four sample members, both ways', () => {
     const at = (second: number) => new Date(Date.UTC(2026, 11, 1, 0, 0, second));
-    // Four members, no ties: 12, 9, 7 and 1 treinos.
+    // Four members, no ties: 12, 9, 7 and 1 pontos.
     const totals = [
-      { userId: '111111111111111111', total: 12, lastAt: at(4) },
-      { userId: '222222222222222222', total: 9, lastAt: at(3) },
-      { userId: '333333333333333333', total: 7, lastAt: at(2) },
-      { userId: '444444444444444444', total: 1, lastAt: at(1) },
+      { userId: '111111111111111111', total: 12, checkins: 4, lastAt: at(4) },
+      { userId: '222222222222222222', total: 9, checkins: 3, lastAt: at(3) },
+      { userId: '333333333333333333', total: 7, checkins: 2, lastAt: at(2) },
+      { userId: '444444444444444444', total: 1, checkins: 1, lastAt: at(1) },
     ];
-    const ranked = buildRanking(totals, [], 1);
+    const ranked = buildRanking(totals);
     // The dashboard fills {field} from the current values; the defaults are the values pinned here.
     const labels = {
       pointLabelSingular: DEFAULTS.pointLabelSingular,
@@ -584,25 +586,71 @@ describe('buildRankingEmbed', () => {
 });
 
 describe('buildReplyContent', () => {
-  const facts = { userId: '111', total: 4, season: 2 };
+  const counted = {
+    userId: '111',
+    counted: true,
+    total: 4,
+    season: 2,
+    gained: 2,
+    streak: 4,
+    multiplier: 2,
+    week: 4,
+    next: { multiplier: 3, atStreak: 5 },
+  };
+  const repeat = { ...counted, counted: false };
 
-  it('on the defaults confirms a counted check-in with the new total', () => {
-    expect(buildReplyContent({ ...facts, counted: true }, DEFAULTS)).toBe(
-      '✅ Treino pago, <@111>! Você agora tem **4 treinos** no ranking.',
+  it('on the defaults confirms a counted check-in, then the next step', () => {
+    expect(buildReplyContent(counted, DEFAULTS)).toBe(
+      '✅ Treino pago, <@111>! **+2** · 4 treinos seguidos · x2. Você agora tem **4 pontos** no ranking.\nPróximo: x3 no 5º treino seguido.',
     );
   });
 
-  it('on the defaults tells a repeat caller the attempt does not count', () => {
-    expect(buildReplyContent({ ...facts, counted: false }, DEFAULTS)).toBe(
+  it('on the defaults shows the cap instead of a next step at the top multiplier', () => {
+    const content = buildReplyContent({ ...counted, multiplier: 3, next: null }, DEFAULTS);
+    expect(content.split('\n')).toEqual([
+      '✅ Treino pago, <@111>! **+2** · 4 treinos seguidos · x3. Você agora tem **4 pontos** no ranking.',
+      'Multiplicador máximo (x3).',
+    ]);
+  });
+
+  it('adds neither line on flat scoring', () => {
+    const content = buildReplyContent({ ...counted, multiplier: 1, next: null }, DEFAULTS);
+    expect(content.split('\n')).toHaveLength(1);
+  });
+
+  it('shows only the repeat line to a repeat caller, whatever the facts', () => {
+    expect(buildReplyContent(repeat, DEFAULTS)).toBe(
       '⚠️ <@111>, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.',
     );
+  });
+
+  it('fills week, gained and the progress placeholders in the configured templates', () => {
+    const settings = {
+      ...DEFAULTS,
+      countedMessage: '{user}: +{gained}, semana {week}, {total} na temporada {season}',
+      progressMessage: '{multiplier} agora, x{nextMultiplier} em {nextAt} ({streak})',
+      repeatMessage: 'De novo, {user}? Hoje {gained} na semana {week}.',
+    };
+    expect(buildReplyContent(counted, settings).split('\n')).toEqual([
+      '<@111>: +2, semana 4/7, 4 pontos na temporada 2',
+      '2 agora, x3 em 5 (4)',
+    ]);
+    expect(buildReplyContent(repeat, settings)).toBe('De novo, <@111>? Hoje 2 na semana 4/7.');
+  });
+
+  it('drops a line whose template is empty', () => {
+    const settings = { ...DEFAULTS, progressMessage: '', capMessage: '' };
+    expect(buildReplyContent(counted, settings)).toBe(
+      '✅ Treino pago, <@111>! **+2** · 4 treinos seguidos · x2. Você agora tem **4 pontos** no ranking.',
+    );
+    expect(buildReplyContent({ ...counted, next: null }, settings)).not.toContain('\n');
   });
 
   it('fits in a Discord message at the longest template the manifest allows', () => {
     const limit = Number(config.schema.properties['countedMessage']?.['maxLength'] ?? 0);
     const template = '{total}'.repeat(Math.floor(limit / '{total}'.length));
     const content = buildReplyContent(
-      { userId: '1234567890123456789', counted: true, total: -2_000_000_000, season: 1 },
+      { ...counted, userId: '1234567890123456789', total: -2_000_000_000, next: null },
       {
         ...DEFAULTS,
         countedMessage: template,
@@ -613,18 +661,170 @@ describe('buildReplyContent', () => {
     expect(content.length).toBeLessThanOrEqual(2000);
   });
 
-  it('fills the configured templates', () => {
+  it('stays within 2000 code units when progress and cap lines are long too', () => {
+    const huge = { ...counted, userId: '1234567890123456789', total: -2_000_000_000 };
+    const labels = { pointLabelSingular: 'x'.repeat(30), pointLabelPlural: 'x'.repeat(30) };
+    const progress = buildReplyContent(
+      { ...huge, next: { multiplier: 2, atStreak: 3 } },
+      {
+        ...DEFAULTS,
+        ...labels,
+        countedMessage: '{total}'.repeat(28),
+        progressMessage: '{total}'.repeat(28),
+      },
+    );
+    expect(progress.length).toBeLessThanOrEqual(2000);
+    expect(progress.endsWith('…')).toBe(true);
+    const cap = buildReplyContent(
+      { ...huge, multiplier: 3, next: null },
+      {
+        ...DEFAULTS,
+        ...labels,
+        countedMessage: '{total}'.repeat(28),
+        capMessage: '{total}'.repeat(28),
+      },
+    );
+    expect(cap.length).toBeLessThanOrEqual(2000);
+    expect(cap.endsWith('…')).toBe(true);
+  });
+
+  it('leaves content of exactly 2000 units as it is, and never splits a surrogate pair', () => {
+    const settings = { ...DEFAULTS, countedMessage: 'a'.repeat(1999) + '😀' };
+    const fits = buildReplyContent(
+      { ...counted, counted: true, next: null, multiplier: 1 },
+      settings,
+    );
+    expect(fits.length).toBeLessThanOrEqual(2000);
+    const exact = buildReplyContent(
+      { ...counted, next: null, multiplier: 1 },
+      { ...DEFAULTS, countedMessage: 'a'.repeat(2000), repeatMessage: '' },
+    );
+    expect(exact).toBe('a'.repeat(2000));
+    // The emoji's high surrogate lands on unit 1999: it is dropped with its low half.
+    const clipped = buildReplyContent(
+      { ...counted, next: null, multiplier: 1 },
+      { ...DEFAULTS, countedMessage: 'a'.repeat(1998) + '😀' + 'b'.repeat(10) },
+    );
+    expect(clipped).toBe('a'.repeat(1998) + '…');
+    expect(clipped.length).toBe(1999);
+  });
+
+  it('appends one achievement line per tier, after the cap line, on a counted check-in only', () => {
     const settings = {
       ...DEFAULTS,
-      countedMessage: '{user}: {total} na temporada {season}',
-      repeatMessage: 'De novo, {user}? Continua com {total}.',
+      achievementMessage: '🏅 Nova conquista: {achievement}!',
     };
-    expect(buildReplyContent({ ...facts, counted: true }, settings)).toBe(
-      '<@111>: 4 treinos na temporada 2',
+    const achieved = {
+      ...counted,
+      multiplier: 3,
+      next: null,
+      achievements: ['10 treinos (bronze)', 'sequência máxima de 7 (bronze)'],
+    };
+    expect(buildReplyContent(achieved, settings).split('\n')).toEqual([
+      '✅ Treino pago, <@111>! **+2** · 4 treinos seguidos · x3. Você agora tem **4 pontos** no ranking.',
+      'Multiplicador máximo (x3).',
+      '🏅 Nova conquista: 10 treinos (bronze)!',
+      '🏅 Nova conquista: sequência máxima de 7 (bronze)!',
+    ]);
+    expect(buildReplyContent({ ...achieved, counted: false }, settings)).toBe(
+      '⚠️ <@111>, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.',
     );
-    expect(buildReplyContent({ ...facts, counted: false }, settings)).toBe(
-      'De novo, <@111>? Continua com 4 treinos.',
+  });
+
+  it('fills user, total, season and achievement in the achievement template', () => {
+    const settings = {
+      ...DEFAULTS,
+      achievementMessage: '{user} chegou a {achievement}: {total}, temporada {season}.',
+    };
+    const line = buildReplyContent(
+      { ...counted, next: null, multiplier: 1, achievements: ['50 treinos (prata)'] },
+      settings,
+    ).split('\n')[1];
+    expect(line).toBe('<@111> chegou a 50 treinos (prata): 4 pontos, temporada 2.');
+  });
+
+  it('drops the achievement lines when their template is empty', () => {
+    const settings = { ...DEFAULTS, achievementMessage: '' };
+    expect(
+      buildReplyContent(
+        { ...counted, next: null, multiplier: 1, achievements: ['10 treinos (bronze)'] },
+        settings,
+      ),
+    ).not.toContain('\n');
+  });
+
+  it('stays within 2000 code units when achievement lines are maxed too', () => {
+    const huge = { ...counted, userId: '1234567890123456789', total: -2_000_000_000 };
+    const content = buildReplyContent(
+      {
+        ...huge,
+        counted: true,
+        next: null,
+        multiplier: 1,
+        achievements: Array.from({ length: 12 }, () => 'sequência máxima de 250 (pago)'),
+      },
+      {
+        ...DEFAULTS,
+        pointLabelSingular: 'x'.repeat(30),
+        pointLabelPlural: 'x'.repeat(30),
+        achievementMessage: '{user} {total} {season} {achievement} '.repeat(5),
+      },
     );
+    expect(content.length).toBeLessThanOrEqual(2000);
+    expect(content.endsWith('…')).toBe(true);
+  });
+});
+
+describe('buildPrivateContent', () => {
+  const broken = {
+    userId: '111',
+    counted: true,
+    total: 4,
+    season: 2,
+    lost: 2,
+    streakLost: 7,
+    folgasSinceLastCheckin: 0,
+  };
+
+  it('is empty unless the check-in counted', () => {
+    expect(buildPrivateContent({ ...broken, counted: false }, DEFAULTS)).toBe('');
+  });
+
+  it('gives the penalty line after a break that cost points', () => {
+    expect(buildPrivateContent(broken, DEFAULTS)).toBe(
+      '🔁 Nova sequência começando. A de 7 treinos seguidos terminou (-2).',
+    );
+  });
+
+  it('gives nothing for a break that cost no points', () => {
+    expect(buildPrivateContent({ ...broken, lost: 0 }, DEFAULTS)).toBe('');
+  });
+
+  it('gives the rest line for folga days, when the operator wrote one', () => {
+    const facts = { ...broken, lost: 0, streakLost: 0, folgasSinceLastCheckin: 2 };
+    expect(buildPrivateContent(facts, DEFAULTS)).toBe('');
+    expect(buildPrivateContent(facts, { ...DEFAULTS, restMessage: 'Descanso conta.' })).toBe(
+      'Descanso conta.',
+    );
+  });
+
+  it('fills {user}, {total} and {season} in the penalty line', () => {
+    const settings = {
+      ...DEFAULTS,
+      penaltyMessage: '{user} perdeu {lost} de {total} na temporada {season}; a de {streakLost}.',
+    };
+    expect(buildPrivateContent(broken, settings)).toBe(
+      '<@111> perdeu 2 de 4 pontos na temporada 2; a de 7.',
+    );
+  });
+
+  it('fills {user}, {total} and {season} in the rest line', () => {
+    const settings = {
+      ...DEFAULTS,
+      restMessage: '{user}: folga conta, {total} na {season}.',
+    };
+    const facts = { ...broken, lost: 0, streakLost: 0, folgasSinceLastCheckin: 1 };
+    expect(buildPrivateContent(facts, settings)).toBe('<@111>: folga conta, 4 pontos na 2.');
   });
 });
 

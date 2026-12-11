@@ -19,7 +19,7 @@ import {
 } from '@platform/sdk';
 import type { BotConfig } from './config.generated.js';
 import { Cooldowns, cooldownKey } from './cooldown.js';
-import type { MemberRow } from './points.js';
+import { careerStats, type CareerStats, type MemberRow } from './points.js';
 import { createAvatars, type AvatarTally, type Avatars } from './avatars.js';
 import {
   callerIdentity,
@@ -30,6 +30,7 @@ import {
   type UserSource,
 } from './identities.js';
 import {
+  achievements,
   buildRankingModel,
   buildStatsModel,
   drawnRows,
@@ -417,9 +418,12 @@ export async function runStats(input: RunInput): Promise<void> {
   const readStart = performance.now();
   let rows: MemberRow[];
   let all: Standing[];
+  let career: CareerStats;
   try {
-    ({ rows } = await store.loadStatsSnapshot(guildId, season, userId));
+    const snapshot = await store.loadStatsSnapshot(guildId, season, userId);
+    ({ rows } = snapshot);
     all = standings({ rows, adjustments: settings.adjustments, season, today, pausedDays });
+    career = careerStats(snapshot.career, today, pausedDays);
   } catch (err) {
     logger.error('image failed', { kind, stage: 'data', err });
     await editPlain(interaction, logger, kind, UNAVAILABLE_TEXT);
@@ -427,7 +431,13 @@ export async function runStats(input: RunInput): Promise<void> {
   }
   const readMs = performance.now() - readStart;
   const caller = all.find((standing) => standing.userId === userId);
-  const statsLine = statsContent(userId, season, caller, settings);
+  const statsLine = statsContent(
+    userId,
+    season,
+    caller,
+    settings,
+    achievements(career.treinos, career.bestRun),
+  );
 
   let stage: Stage = 'build';
   let model: StatsModel;
@@ -451,6 +461,7 @@ export async function runStats(input: RunInput): Promise<void> {
     model = buildStatsModel({
       standings: all,
       callerRows: rows.filter((row) => row.userId === userId),
+      career,
       today,
       pausedDays,
       userId,

@@ -1,6 +1,7 @@
 /** What one /pago does, without Discord: price and record the attempt, then describe the ranking. */
 import type { BotConfig } from './config.generated.js';
-import { foldSeason, memberTotals, priceCheckin, rulesFrom } from './points.js';
+import { careerStats, foldSeason, memberTotals, priceCheckin, rulesFrom } from './points.js';
+import { newAchievements } from './profile.js';
 import {
   buildPrivateContent,
   buildRanking,
@@ -9,6 +10,7 @@ import {
   dayKey,
   type RankingEmbed,
 } from './ranking.js';
+import { badgeName } from './replies.js';
 import type { CheckinStore } from './store.js';
 
 export interface PagoRequest {
@@ -48,14 +50,24 @@ export async function runPago(request: PagoRequest): Promise<PagoResult> {
 
   // Priced from the member's rows before this attempt. Two racing calls read the
   // same rows and price alike; the insert alone decides which one counts.
-  const pricing = priceCheckin(
-    await store.loadMemberRows(guildId, season, userId),
-    day,
-    rulesFrom(settings),
-    pausedDays,
-    adjustments,
-  );
+  // The career days (D-52) are read here too, before the insert, so the badges
+  // can be compared before and after this check-in. Every season counts.
+  const [priorRows, career] = await Promise.all([
+    store.loadMemberRows(guildId, season, userId),
+    store.loadCareerDays(guildId, userId),
+  ]);
+  const pricing = priceCheckin(priorRows, day, rulesFrom(settings), pausedDays, adjustments);
   const counted = await store.recordCheckin(guildId, season, userId, day, pricing);
+
+  // Only a counted check-in can reach a tier. Both sides are evaluated on today,
+  // so today's row is a check-in on both; the day is only added to `after`, and a
+  // day already in the career (from an earlier season) adds nothing.
+  const achievements = counted
+    ? newAchievements(
+        careerStats(career, day, pausedDays),
+        careerStats([...career, { day, restMask: pricing.restMask }], day, pausedDays),
+      ).map((achievement) => badgeName(achievement))
+    : [];
 
   const seasonRows = await store.loadSeasonRows(guildId, season);
   const members = memberTotals({
@@ -96,6 +108,7 @@ export async function runPago(request: PagoRequest): Promise<PagoResult> {
         multiplier,
         week: pricing.week,
         next: pricing.next,
+        achievements,
       },
       settings,
     ),

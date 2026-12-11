@@ -8,6 +8,7 @@ import {
   buildStatsModel,
   dayNumber,
   drawnRows,
+  newAchievements,
   rollingWeek,
   standings,
   weekdayMon0,
@@ -36,6 +37,8 @@ function rowsOf(userId: string, entries: [string, number][], restMask = 0): Memb
 }
 
 const NO_PAUSE: ReadonlySet<string> = new Set();
+/** A member with no career days: the badges are all unearned. */
+const NO_CAREER = { treinos: 0, bestRun: 0 };
 
 const ANA: Identity = { name: 'Ana', avatar: null, avatarKey: 'ana' };
 
@@ -109,35 +112,65 @@ describe('achievements', () => {
     expect(achievements(9, 6)).toEqual([]);
   });
 
-  it('earns each tier exactly at its threshold', () => {
+  it('earns each tier exactly at its threshold (D-52: 10, 50, 150, 365 and 7, 30, 100, 250)', () => {
     expect(achievements(10, 7)).toEqual([
       { kind: 'checkins', tier: 'bronze', value: 10 },
       { kind: 'streak', tier: 'bronze', value: 7 },
     ]);
-    expect(achievements(49, 13)).toEqual([
+    expect(achievements(49, 29)).toEqual([
       { kind: 'checkins', tier: 'bronze', value: 10 },
       { kind: 'streak', tier: 'bronze', value: 7 },
     ]);
-    expect(achievements(50, 14)).toEqual([
+    expect(achievements(50, 30)).toEqual([
       { kind: 'checkins', tier: 'silver', value: 50 },
-      { kind: 'streak', tier: 'silver', value: 14 },
+      { kind: 'streak', tier: 'silver', value: 30 },
     ]);
-    expect(achievements(99, 29)).toEqual([
+    expect(achievements(149, 99)).toEqual([
       { kind: 'checkins', tier: 'silver', value: 50 },
-      { kind: 'streak', tier: 'silver', value: 14 },
+      { kind: 'streak', tier: 'silver', value: 30 },
     ]);
-    expect(achievements(100, 30)).toEqual([
-      { kind: 'checkins', tier: 'gold', value: 100 },
-      { kind: 'streak', tier: 'gold', value: 30 },
+    expect(achievements(150, 100)).toEqual([
+      { kind: 'checkins', tier: 'gold', value: 150 },
+      { kind: 'streak', tier: 'gold', value: 100 },
     ]);
-    expect(achievements(249, 59)).toEqual([
-      { kind: 'checkins', tier: 'gold', value: 100 },
-      { kind: 'streak', tier: 'gold', value: 30 },
+    expect(achievements(364, 249)).toEqual([
+      { kind: 'checkins', tier: 'gold', value: 150 },
+      { kind: 'streak', tier: 'gold', value: 100 },
     ]);
-    expect(achievements(250, 60)).toEqual([
-      { kind: 'checkins', tier: 'pago', value: 250 },
-      { kind: 'streak', tier: 'pago', value: 60 },
+    expect(achievements(365, 250)).toEqual([
+      { kind: 'checkins', tier: 'pago', value: 365 },
+      { kind: 'streak', tier: 'pago', value: 250 },
     ]);
+  });
+
+  it('reads 100 treinos as silver and 250 as gold: gold starts at 150 under the career table', () => {
+    expect(achievements(100, 0)).toEqual([{ kind: 'checkins', tier: 'silver', value: 50 }]);
+    expect(achievements(250, 0)).toEqual([{ kind: 'checkins', tier: 'gold', value: 150 }]);
+  });
+});
+
+describe('newAchievements (P3)', () => {
+  it('lists the tier a check-in reaches, and nothing when no threshold is crossed', () => {
+    expect(newAchievements({ treinos: 9, bestRun: 6 }, { treinos: 10, bestRun: 6 })).toEqual([
+      { kind: 'checkins', tier: 'bronze', value: 10 },
+    ]);
+    expect(newAchievements({ treinos: 10, bestRun: 6 }, { treinos: 10, bestRun: 6 })).toEqual([]);
+  });
+
+  it('lists both kinds, each lowest tier first, when one check-in crosses both', () => {
+    expect(newAchievements({ treinos: 49, bestRun: 29 }, { treinos: 50, bestRun: 30 })).toEqual([
+      { kind: 'checkins', tier: 'silver', value: 50 },
+      { kind: 'streak', tier: 'silver', value: 30 },
+    ]);
+  });
+
+  it('lists every tier crossed in one jump, lowest first, and never a tier already held', () => {
+    expect(newAchievements({ treinos: 0, bestRun: 0 }, { treinos: 150, bestRun: 0 })).toEqual([
+      { kind: 'checkins', tier: 'bronze', value: 10 },
+      { kind: 'checkins', tier: 'silver', value: 50 },
+      { kind: 'checkins', tier: 'gold', value: 150 },
+    ]);
+    expect(newAchievements({ treinos: 50, bestRun: 0 }, { treinos: 51, bestRun: 0 })).toEqual([]);
   });
 });
 
@@ -196,6 +229,7 @@ describe('buildStatsModel', () => {
     const model = buildStatsModel({
       figures: [],
       standings: all,
+      career: NO_CAREER,
       callerRows: rowsOf('a', [
         ['2026-12-09', 2],
         ['2026-12-10', 3],
@@ -220,6 +254,7 @@ describe('buildStatsModel', () => {
       streak: 2,
       streakPoints: 3,
       bestStreak: 2,
+      career: NO_CAREER,
       week: ['missed', 'missed', 'missed', 'missed', 'missed', 'paid', 'paid'],
       weekStart: 4,
       achievements: [],
@@ -231,6 +266,7 @@ describe('buildStatsModel', () => {
     const model = buildStatsModel({
       figures: [],
       standings: all,
+      career: NO_CAREER,
       callerRows: [],
       today: '2026-12-10',
       pausedDays: NO_PAUSE,
@@ -251,6 +287,7 @@ describe('buildStatsModel', () => {
     const model = buildStatsModel({
       figures: [],
       standings: all,
+      career: NO_CAREER,
       callerRows: [],
       today: '2026-12-10',
       pausedDays: NO_PAUSE,
@@ -275,6 +312,7 @@ describe('buildStatsModel', () => {
     const model = buildStatsModel({
       figures: [],
       standings: single,
+      career: NO_CAREER,
       callerRows: rowsOf('s', [['2026-12-10', 1]]),
       today: '2026-12-10',
       pausedDays: NO_PAUSE,
@@ -297,6 +335,7 @@ describe('buildStatsModel', () => {
     const model = buildStatsModel({
       figures: [],
       standings: all,
+      career: NO_CAREER,
       callerRows,
       today: '2026-12-08',
       pausedDays: NO_PAUSE,
@@ -321,6 +360,7 @@ describe('buildStatsModel', () => {
     const model = buildStatsModel({
       figures: [],
       standings: all,
+      career: NO_CAREER,
       callerRows,
       today: '2026-12-10',
       pausedDays: NO_PAUSE,
@@ -342,6 +382,41 @@ function thirteen(): Standing[] {
     position: index + 1,
   }));
 }
+
+describe('career badges in the stats model (D-52)', () => {
+  it('earns the badges from the career numbers, not the season counts', () => {
+    // Two check-ins this season (the banner's count) and a career of 50 treinos and a best run of 30.
+    const model = buildStatsModel({
+      figures: [],
+      standings: standings({
+        rows: rowsOf('a', [
+          ['2026-12-09', 1],
+          ['2026-12-10', 1],
+        ]),
+        adjustments: [],
+        season: 1,
+        today: '2026-12-10',
+        pausedDays: NO_PAUSE,
+      }),
+      career: { treinos: 50, bestRun: 30 },
+      callerRows: rowsOf('a', [
+        ['2026-12-09', 1],
+        ['2026-12-10', 1],
+      ]),
+      today: '2026-12-10',
+      pausedDays: NO_PAUSE,
+      userId: 'a',
+      identity: ANA,
+      settings: BASE,
+    });
+    expect(model.checkins).toBe(2);
+    expect(model.career).toEqual({ treinos: 50, bestRun: 30 });
+    expect(model.achievements).toEqual([
+      { kind: 'checkins', tier: 'silver', value: 50 },
+      { kind: 'streak', tier: 'silver', value: 30 },
+    ]);
+  });
+});
 
 describe('drawnRows', () => {
   const all = thirteen();
@@ -428,6 +503,7 @@ describe('figures in the models (D-50)', () => {
   it('gives the caller the figure of their id, and none when showFigure is off', () => {
     const on = buildStatsModel({
       standings: all,
+      career: NO_CAREER,
       callerRows: [],
       today: '2026-12-10',
       pausedDays: NO_PAUSE,
@@ -439,6 +515,7 @@ describe('figures in the models (D-50)', () => {
     expect(on.figure).toBe(figurePick('m02', FILES));
     const off = buildStatsModel({
       standings: all,
+      career: NO_CAREER,
       callerRows: [],
       today: '2026-12-10',
       pausedDays: NO_PAUSE,
@@ -453,6 +530,7 @@ describe('figures in the models (D-50)', () => {
   it('gives no stats figure while the index is empty', () => {
     const model = buildStatsModel({
       standings: all,
+      career: NO_CAREER,
       callerRows: [],
       today: '2026-12-10',
       pausedDays: NO_PAUSE,

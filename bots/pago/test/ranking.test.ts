@@ -708,6 +708,71 @@ describe('buildReplyContent', () => {
     expect(clipped).toBe('a'.repeat(1998) + '…');
     expect(clipped.length).toBe(1999);
   });
+
+  it('appends one achievement line per tier, after the cap line, on a counted check-in only', () => {
+    const settings = {
+      ...DEFAULTS,
+      achievementMessage: '🏅 Nova conquista: {achievement}!',
+    };
+    const achieved = {
+      ...counted,
+      multiplier: 3,
+      next: null,
+      achievements: ['10 treinos (bronze)', 'sequência máxima de 7 (bronze)'],
+    };
+    expect(buildReplyContent(achieved, settings).split('\n')).toEqual([
+      '✅ Treino pago, <@111>! **+2** · 4 treinos seguidos · x3. Você agora tem **4 pontos** no ranking.',
+      'Multiplicador máximo (x3).',
+      '🏅 Nova conquista: 10 treinos (bronze)!',
+      '🏅 Nova conquista: sequência máxima de 7 (bronze)!',
+    ]);
+    expect(buildReplyContent({ ...achieved, counted: false }, settings)).toBe(
+      '⚠️ <@111>, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.',
+    );
+  });
+
+  it('fills user, total, season and achievement in the achievement template', () => {
+    const settings = {
+      ...DEFAULTS,
+      achievementMessage: '{user} chegou a {achievement}: {total}, temporada {season}.',
+    };
+    const line = buildReplyContent(
+      { ...counted, next: null, multiplier: 1, achievements: ['50 treinos (prata)'] },
+      settings,
+    ).split('\n')[1];
+    expect(line).toBe('<@111> chegou a 50 treinos (prata): 4 pontos, temporada 2.');
+  });
+
+  it('drops the achievement lines when their template is empty', () => {
+    const settings = { ...DEFAULTS, achievementMessage: '' };
+    expect(
+      buildReplyContent(
+        { ...counted, next: null, multiplier: 1, achievements: ['10 treinos (bronze)'] },
+        settings,
+      ),
+    ).not.toContain('\n');
+  });
+
+  it('stays within 2000 code units when achievement lines are maxed too', () => {
+    const huge = { ...counted, userId: '1234567890123456789', total: -2_000_000_000 };
+    const content = buildReplyContent(
+      {
+        ...huge,
+        counted: true,
+        next: null,
+        multiplier: 1,
+        achievements: Array.from({ length: 12 }, () => 'sequência máxima de 250 (pago)'),
+      },
+      {
+        ...DEFAULTS,
+        pointLabelSingular: 'x'.repeat(30),
+        pointLabelPlural: 'x'.repeat(30),
+        achievementMessage: '{user} {total} {season} {achievement} '.repeat(5),
+      },
+    );
+    expect(content.length).toBeLessThanOrEqual(2000);
+    expect(content.endsWith('…')).toBe(true);
+  });
 });
 
 describe('buildPrivateContent', () => {

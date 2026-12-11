@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays, weekdayMon0 } from '../src/days.js';
 import {
   atRiskFor,
+  careerStats,
   foldSeason,
   memberTotals,
   multiplierFor,
@@ -596,5 +597,58 @@ describe('priceCheckin with adjustments', () => {
     const priced = priceCheckin(rows, '2027-01-12', RULES, NONE);
     expect(priced.lost).toBe(2);
     expect(priced.streakLost).toBe(5);
+  });
+});
+
+describe('careerStats (D-52)', () => {
+  const NO_DAYS: ReadonlySet<string> = new Set();
+  const day = (value: string, restMask = 0) => ({ day: value, restMask });
+
+  it('counts distinct days, so a season-change day counts once', () => {
+    // Mon 04 to Thu 07 in season 1 and season 2 (the 6th twice, with different masks). One run of four.
+    const days = [...span(MON, 4).map((value) => day(value)), day('2027-01-06', 96)];
+    const stats = careerStats(days, '2027-01-08', NO_DAYS);
+    expect(stats).toEqual({ treinos: 4, bestRun: 4 });
+  });
+
+  it('keeps the run across a weekend folga of the career run', () => {
+    // Fri 08, Sat 09 and Sun 10 are folga under the stored mask; Mon 11 continues the run.
+    const days = [
+      day('2027-01-08', 96),
+      day('2027-01-09', 96),
+      day('2027-01-10', 96),
+      day('2027-01-11', 96),
+    ];
+    expect(careerStats(days, '2027-01-12', NO_DAYS)).toEqual({ treinos: 4, bestRun: 4 });
+  });
+
+  it('breaks a pre-0.6.0 run (mask 0) on the weekend', () => {
+    // The rows before 0.6.0 store no folga, so Sat 09 and Sun 10 are misses and break the run.
+    const days = [day('2027-01-08'), day('2027-01-11')];
+    expect(careerStats(days, '2027-01-12', NO_DAYS)).toEqual({ treinos: 2, bestRun: 1 });
+  });
+
+  it('keeps a run across a paused day', () => {
+    const days = [day('2027-01-04'), day('2027-01-05'), day('2027-01-07')];
+    expect(careerStats(days, '2027-01-08', new Set(['2027-01-06']))).toEqual({
+      treinos: 3,
+      bestRun: 3,
+    });
+    // Without the pause the Wednesday is a miss, and the best run is the first two days.
+    expect(careerStats(days, '2027-01-08', NO_DAYS)).toEqual({ treinos: 3, bestRun: 2 });
+  });
+
+  it('takes the strongest mask of a day listed twice', () => {
+    // Listed first with no folga, then with the weekend: the weekend mask must win, so Sat 09 is folga.
+    const days = [day('2027-01-08', 0), day('2027-01-08', 96), day('2027-01-11', 96)];
+    expect(careerStats(days, '2027-01-12', NO_DAYS)).toEqual({ treinos: 2, bestRun: 2 });
+  });
+
+  it('leaves today pending and counts no run for an empty career', () => {
+    expect(careerStats([], '2027-01-12', NO_DAYS)).toEqual({ treinos: 0, bestRun: 0 });
+    expect(careerStats([day('2027-01-12')], '2027-01-12', NO_DAYS)).toEqual({
+      treinos: 1,
+      bestRun: 1,
+    });
   });
 });

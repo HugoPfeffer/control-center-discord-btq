@@ -133,7 +133,7 @@ An empty template drops its line.
 | `{week}`                      | `N/7`: distinct check-in days in `[today − 6, today]`.                      | counted, repeat                |
 | `{nextMultiplier}` `{nextAt}` | The next step.                                                              | progress                       |
 | `{lost}` `{streakLost}`       | The break before this check-in.                                             | penalty                        |
-| `{achievement}`               | For example `50 treinos (prata)` or `sequência máxima de 30 (ouro)`.        | achievement                    |
+| `{achievement}`               | For example `50 treinos (prata)` or `sequência máxima de 100 (ouro)`.       | achievement                    |
 
 **Defaults (0.6.0):**
 
@@ -202,12 +202,12 @@ What this means for existing data and reads:
 | `season`, shield   | Final podium of a past season                                                                                                                          | Per season | 3rd, 2nd, 1st (OD-22, still deferred) |
 
 - **Counting:** badges count days, never points, and are derived from append-only rows, so they are never revoked. The one exception: removing a `pausedDays` entry can shorten a record, and the field help says so.
-- **Where they show:** the banner shows the highest earned tier of each kind (at most 3, as today). The `/stats` content line and alt text name them, for example `Conquistas: 50 treinos (prata), sequência máxima de 30 (ouro).`
+- **Where they show:** the banner shows the highest earned tier of each kind (at most 3, as today). The `/stats` content line and alt text name them, for example `Conquistas: 50 treinos (prata), sequência máxima de 100 (ouro).`
 - **Design-system change**, in the Pago Profile design system first, then mirrored in code (pago invariant 26):
   - the tier table becomes "all seasons" for the target and the diamond, with the thresholds above;
   - the `AchievementBadge` summary becomes "a milestone the member keeps for good; the shield is per season";
   - the default label becomes `100 treinos no total`;
-  - the banner streak label becomes `N TREINOS SEGUIDOS` (`1 TREINO SEGUIDO`).
+  - the banner streak label becomes `SEMANA · N TREINOS SEGUIDOS` (`SEMANA · 1 TREINO SEGUIDO`).
 - **Announcements (P3):** `/pago` compares the member's career badges before and after the insert. Every tier newly reached gets an `achievementMessage` line. Badges awarded retroactively on the first `/stats` after the deploy are not announced.
 
 ## 6. Images

@@ -243,11 +243,35 @@ describe.skipIf(!ADMIN_URL)('checkin store against Postgres', () => {
     await store.recordCheckin('g-days', 1, 'u1', '2026-01-31', flat(1));
     await store.recordCheckin('g-days', 1, 'u1', '2026-12-02', flat(1));
     const snapshot = await profiles.loadStatsSnapshot('g-days', 1, 'u1');
-    expect(snapshot.days).toEqual(['2026-01-31', '2026-12-02', '2026-12-09']);
-    expect(snapshot.days.every((day) => /^\d{4}-\d{2}-\d{2}$/.test(day))).toBe(true);
+    expect(snapshot.career.map((row) => row.day)).toEqual([
+      '2026-01-31',
+      '2026-12-02',
+      '2026-12-09',
+    ]);
+    expect(snapshot.career.every((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.day))).toBe(true);
     expect(new Set(snapshot.rows.map((row) => row.userId))).toEqual(new Set(['u1', 'u2']));
     const stranger = await profiles.loadStatsSnapshot('g-days', 1, 'nobody');
-    expect(stranger.days).toEqual([]);
+    expect(stranger.career).toEqual([]);
+  });
+
+  it('counts a day kept in two seasons once in the career, with the strongest mask', async () => {
+    // Season 1 and season 2 both have Tue 2026-12-01; season 2 stored the weekend folga (96), season 1 none.
+    await store.recordCheckin('g-career', 1, 'u1', '2026-12-01', { ...flat(1), restMask: 0 });
+    await store.recordCheckin('g-career', 2, 'u1', '2026-12-01', { ...flat(1), restMask: 96 });
+    await store.recordCheckin('g-career', 2, 'u1', '2026-12-02', { ...flat(1), restMask: 0 });
+    await store.recordCheckin('g-career', 1, 'u1', '2026-12-03', { ...flat(1), restMask: 127 });
+    await store.recordCheckin('g-career', 1, 'u1', '2026-12-04', { ...flat(1), restMask: 0 });
+    await store.recordCheckin('g-career', 1, 'u2', '2026-12-01', { ...flat(1), restMask: 127 });
+    const career = await store.loadCareerDays('g-career', 'u1');
+    expect(career).toEqual([
+      { day: '2026-12-01', restMask: 96 },
+      { day: '2026-12-02', restMask: 0 },
+      { day: '2026-12-03', restMask: 127 },
+      { day: '2026-12-04', restMask: 0 },
+    ]);
+    const snapshot = await profiles.loadStatsSnapshot('g-career', 2, 'u1');
+    expect(snapshot.career).toEqual(career);
+    expect(snapshot.rows.map((row) => row.day).sort()).toEqual(['2026-12-01', '2026-12-02']);
   });
 
   it('rejects any write inside the read-only transaction with SQLSTATE 25006', async () => {

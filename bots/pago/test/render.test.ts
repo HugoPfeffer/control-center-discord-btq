@@ -239,6 +239,7 @@ function bannerModel(): StatsModel {
     streak: 5,
     streakPoints: 3,
     bestStreak: 5,
+    career: { treinos: 128, bestRun: 5 },
     week: ['missed', 'paid', 'paid', 'paid', 'paid', 'paid', 'pending'],
     weekStart: 0,
     achievements: [
@@ -331,7 +332,7 @@ function expectCommonSvg(svg: string): void {
 
 describe('label width', () => {
   // The stat's label cap is measured with labelWidth; check it against what Satori lays out.
-  for (const text of ['PONTOS', 'TREINOS', 'PONTOS DE PRESENÇA', 'SEMANA · 5 DIAS SEGUIDOS']) {
+  for (const text of ['PONTOS', 'TREINOS', 'PONTOS DE PRESENÇA', 'SEMANA · 5 TREINOS SEGUIDOS']) {
     it(`matches the drawn width of ${text}`, async () => {
       const t = THEMES.night;
       // A sentinel box right after the label: its x is where the label ends.

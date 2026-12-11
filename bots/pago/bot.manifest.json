@@ -517,6 +517,19 @@
           "help": "Same placeholders as the message above. {gained}, {streak}, {multiplier} and {week} show the values stored for today's check-in."
         }
       },
+      "achievementMessage": {
+        "x-scope": "guild",
+        "type": "string",
+        "maxLength": 200,
+        "default": "🏅 Nova conquista: {achievement}!",
+        "description": "Line under a counted /pago that reaches a career badge tier: 10, 50, 150 or 365 treinos in all, or a run of 7, 30, 100 or 250 treinos seguidos. One line per tier reached. Empty for none.",
+        "x-ui": {
+          "group": "Messages",
+          "order": 7,
+          "widget": "textarea",
+          "help": "One line for each tier the check-in reached. {achievement} reads like 50 treinos (prata) or sequência máxima de 100 (ouro). {user}, {total} and {season} work here too. Empty turns the line off. Badges earned before 0.6.0 are not announced: only a tier a /pago reaches counts."
+        }
+      },
       "imageTheme": {
         "x-scope": "guild",
         "type": "string",

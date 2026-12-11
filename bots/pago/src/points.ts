@@ -469,3 +469,46 @@ export function memberTotals(input: MemberTotalsInput): MemberTotal[] {
     })
     .sort((a, b) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
 }
+
+/** One distinct check-in day of a member, across every season (`loadCareerDays` reads them). */
+export interface CareerDay {
+  day: string;
+  restMask: number;
+}
+
+export interface CareerStats {
+  /** Distinct check-in days across every season. A day kept in two seasons counts once. */
+  treinos: number;
+  /** The best run ever, under the fold's folga and pause rules (D-52). */
+  bestRun: number;
+}
+
+/**
+ * The career badges' numbers (D-52). The days go through `foldSeason` as rows
+ * with one point each, so the run rules (each run's stored `rest_mask`, paused
+ * days, today pending) are the ones the points use and cannot drift. Points and
+ * penalties are not read here: a run never charges anything in this fold.
+ */
+export function careerStats(
+  days: readonly CareerDay[],
+  today: string,
+  pausedDays: ReadonlySet<string>,
+): CareerStats {
+  // The strongest mask wins for a day listed twice. The store already dedupes;
+  // the fold would otherwise keep the weaker mask of the two.
+  const maskByDay = new Map<string, number>();
+  for (const { day, restMask } of days) {
+    maskByDay.set(day, Math.max(maskByDay.get(day) ?? 0, restMask));
+  }
+  const rows: PointRow[] = [...maskByDay].map(([day, restMask]) => ({
+    day,
+    points: 1,
+    multiplier: 1,
+    atRisk: 0,
+    restMask,
+    // The fold only needs a stable order for two rows of one day; none is shared here.
+    createdAt: new Date(0),
+  }));
+  const fold = foldSeason({ rows, adjustments: [], today, pausedDays });
+  return { treinos: fold.checkins, bestRun: fold.best };
+}

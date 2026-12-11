@@ -33,17 +33,40 @@ function dayName(index: number): string {
   return DAY_NAMES[index % 7] ?? '';
 }
 
-const KIND_NAMES: Record<Achievement['kind'], string> = {
-  checkins: 'treinos na temporada',
-  streak: 'dias seguidos',
-  season: 'pódio da temporada',
-};
 const TIER_NAMES: Record<Tier, string> = {
   bronze: 'bronze',
   silver: 'prata',
   gold: 'ouro',
   pago: 'pago',
 };
+
+/**
+ * One badge as the content line, the alt name and the /pago announcement
+ * name it: `50 treinos (prata)`, `sequência máxima de 100 (ouro)` (D-52). The
+ * target counts treinos, the diamond the best run; the shield is per season and
+ * is never earned here. Exported so `{achievement}` reads the same everywhere.
+ */
+export function badgeName(achievement: Achievement): string {
+  const value = String(achievement.value);
+  let label: string;
+  switch (achievement.kind) {
+    case 'checkins':
+      label = `${value} ${pluralWord(achievement.value, 'treino', 'treinos')}`;
+      break;
+    case 'streak':
+      label = `sequência máxima de ${value}`;
+      break;
+    case 'season':
+      label = 'pódio da temporada';
+      break;
+  }
+  return `${label} (${TIER_NAMES[achievement.tier]})`;
+}
+
+/** `Conquistas: 50 treinos (prata), sequência máxima de 100 (ouro).` */
+function conquistas(achievements: readonly Achievement[]): string {
+  return `Conquistas: ${achievements.map(badgeName).join(', ')}.`;
+}
 
 export type AltSettings = LabelSettings & Pick<BotConfig, 'emptyRankingText'>;
 
@@ -65,17 +88,24 @@ export function clipAlt(text: string): string {
   return `${text.slice(0, end)}…`;
 }
 
-/** The `/stats` content line: ranked gets position and total, unranked a sentence. */
+/**
+ * The `/stats` content line: ranked gets position and total, unranked a sentence.
+ * The career badges the caller has earned follow, when there are any.
+ */
 export function statsContent(
   userId: string,
   season: number,
   standing: { position: number; total: number } | undefined,
   labels: LabelSettings,
+  achievements: readonly Achievement[] = [],
 ): string {
-  if (standing === undefined) {
-    return `<@${userId}> ainda não está no ranking da temporada ${String(season)}.`;
-  }
-  return `<@${userId}> · ${String(standing.position)}º no ranking da temporada ${String(season)} · ${pointsLabel(standing.total, labels)}`;
+  const head =
+    standing === undefined
+      ? `<@${userId}> ainda não está no ranking da temporada ${String(season)}.`
+      : `<@${userId}> · ${String(standing.position)}º no ranking da temporada ${String(season)} · ${pointsLabel(standing.total, labels)}`;
+  // A ranked head ends without a full stop, so the badges follow the line's own separator.
+  const separator = standing === undefined ? ' ' : ' · ';
+  return achievements.length === 0 ? head : `${head}${separator}${conquistas(achievements)}`;
 }
 
 /**
@@ -101,12 +131,13 @@ export function statsAlt(model: StatsModel, labels: LabelSettings): string {
     .map((state, index) => `${dayName(model.weekStart + index)} ${STATE_NAMES[state]}`)
     .join(', ');
   clauses.push(`Semana: ${week}.`);
-  if (model.achievements.length > 0) {
-    const earned = model.achievements.map(
-      (achievement) =>
-        `${String(achievement.value)} ${KIND_NAMES[achievement.kind]}, ${TIER_NAMES[achievement.tier]}`,
-    );
-    clauses.push(`Conquistas: ${earned.join('; ')}.`);
+  if (model.achievements.length > 0) clauses.push(conquistas(model.achievements));
+  // The record is over every season (D-52). Nothing to record before the first treino.
+  const { treinos, bestRun } = model.career;
+  if (treinos > 0) {
+    const run = `${String(bestRun)} ${pluralWord(bestRun, 'treino seguido', 'treinos seguidos')}`;
+    const total = `${String(treinos)} ${pluralWord(treinos, 'treino', 'treinos')}`;
+    clauses.push(`Recorde: ${run}. ${total} em todas as temporadas.`);
   }
   return clipAlt(clauses.join(' '));
 }

@@ -48,8 +48,8 @@ describe('labels', () => {
 
   it('writes the week label for 0, 1 and 5 days', () => {
     expect(weekLabel(0)).toBe('SEMANA');
-    expect(weekLabel(1)).toBe('SEMANA · 1 DIA SEGUIDO');
-    expect(weekLabel(5)).toBe('SEMANA · 5 DIAS SEGUIDOS');
+    expect(weekLabel(1)).toBe('SEMANA · 1 TREINO SEGUIDO');
+    expect(weekLabel(5)).toBe('SEMANA · 5 TREINOS SEGUIDOS');
   });
 
   it('writes the footer singular and plural', () => {

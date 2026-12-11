@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { buildCommands } from '../src/commands.js';
 import type { BotConfig } from '../src/config.generated.js';
-import { runPago } from '../src/pago.js';
+import { runPago, type PagoResult } from '../src/pago.js';
 import type { CheckinStore } from '../src/store.js';
 import type { MemoryStore } from './helpers.js';
 import { manifestConfig, memoryStore } from './helpers.js';
@@ -498,5 +498,86 @@ describe('runPago scoring (P1)', () => {
     const [aloneRow] = await stored(alone);
     expect(racedRow).toMatchObject({ points: 2, multiplier: 2, atRisk: 1, restMask: 96 });
     expect(racedRow).toEqual(aloneRow);
+  });
+});
+
+describe('runPago announces the career badge tiers it reaches (P3, D-52)', () => {
+  /** Noon (09:00 in São Paulo) on the given day of December 2026. */
+  const at = (dayOfMonth: number, hour = 12) => new Date(Date.UTC(2026, 11, dayOfMonth, hour));
+  const ANNOUNCE = '🏅 Nova conquista:';
+
+  /** Check in on consecutive days 8, 9, ... so the run and the treinos grow together. */
+  async function checkInDays(
+    store: CheckinStore,
+    count: number,
+    settings: Partial<BotConfig> = {},
+  ): Promise<PagoResult> {
+    let last = await pago(store, 'u1', at(8), settings);
+    for (let i = 1; i < count; i++) {
+      last = await pago(store, 'u1', at(8 + i), settings);
+    }
+    return last;
+  }
+
+  it('announces the 10 treinos tier on the 10th distinct day and nothing on the 11th', async () => {
+    const store = memoryStore();
+    const ninth = await checkInDays(store, 9);
+    expect(ninth.content).not.toContain(ANNOUNCE);
+    const tenth = await pago(store, 'u1', at(17));
+    // Day 10 of the run; the streak tier (7) came on day 7 and is not repeated here.
+    expect(tenth.content.split('\n').at(-1)).toBe('🏅 Nova conquista: 10 treinos (bronze)!');
+    const eleventh = await pago(store, 'u1', at(18));
+    expect(eleventh.counted).toBe(true);
+    expect(eleventh.content).not.toContain(ANNOUNCE);
+  });
+
+  it('announces the streak tier when the career run reaches 7', async () => {
+    const store = memoryStore();
+    const sixth = await checkInDays(store, 6);
+    expect(sixth.content).not.toContain(ANNOUNCE);
+    const seventh = await pago(store, 'u1', at(14));
+    expect(seventh.content).toContain('🏅 Nova conquista: sequência máxima de 7 (bronze)!');
+    expect(seventh.content).not.toContain('10 treinos');
+  });
+
+  it('announces nothing on a repeat /pago, even on the day a tier was reached', async () => {
+    const store = memoryStore();
+    await checkInDays(store, 10);
+    // Same local day as the 17th: 17:00 in São Paulo.
+    const again = await pago(store, 'u1', at(17, 20));
+    expect(again.counted).toBe(false);
+    expect(again.content).not.toContain(ANNOUNCE);
+  });
+
+  it('does not re-announce on a season-change check-in on a day already in the career', async () => {
+    const store = memoryStore();
+    await checkInDays(store, 10);
+    // The 17th is already a career day; season 2 counts it again without adding a day.
+    const next = await pago(store, 'u1', at(17, 20), { season: 2 });
+    expect(next.counted).toBe(true);
+    expect(next.content).not.toContain(ANNOUNCE);
+  });
+
+  it('drops the achievement line when achievementMessage is empty', async () => {
+    const store = memoryStore();
+    await checkInDays(store, 9, { achievementMessage: '' });
+    const tenth = await pago(store, 'u1', at(17), { achievementMessage: '' });
+    expect(tenth.content).not.toContain(ANNOUNCE);
+    // The counted line and the cap line only: the default would add a third.
+    const withDefault = await pago(memoryStore(), 'u1', at(17));
+    expect(withDefault.content.split('\n')).toHaveLength(2);
+  });
+
+  it('fills {user}, {total} and {season} in a custom achievement line', async () => {
+    const store = memoryStore();
+    const settings = {
+      achievementMessage: '{user} chegou a {achievement}: {total}, temporada {season}.',
+    };
+    await checkInDays(store, 9, settings);
+    const tenth = await pago(store, 'u1', at(17), settings);
+    // Points 1+1+2+2+3·6 = 24 across the ten check-ins at the default steps.
+    expect(tenth.content.split('\n').at(-1)).toBe(
+      '<@u1> chegou a 10 treinos (bronze): 24 pontos, temporada 1.',
+    );
   });
 });

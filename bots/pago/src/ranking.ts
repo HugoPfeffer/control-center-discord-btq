@@ -271,7 +271,10 @@ export function buildRankingEmbed(
 }
 
 export type ReplySettings = LabelSettings &
-  Pick<BotConfig, 'countedMessage' | 'repeatMessage' | 'progressMessage' | 'capMessage'>;
+  Pick<
+    BotConfig,
+    'countedMessage' | 'repeatMessage' | 'progressMessage' | 'capMessage' | 'achievementMessage'
+  >;
 
 export interface ReplyFacts {
   userId: string;
@@ -290,13 +293,18 @@ export interface ReplyFacts {
   week: number;
   /** The next step up, or null when there is none. */
   next: { multiplier: number; atStreak: number } | null;
+  /**
+   * The badge names this check-in newly reached (`50 treinos (prata)`), already
+   * worded by `badgeName` in replies.ts. One achievement line each, counted only.
+   */
+  achievements?: readonly string[];
 }
 
 /**
  * The public reply's lines, joined by newlines (section 2): the counted or
  * repeat message; then, for a counted check-in only, the progress line when a
- * next step exists, otherwise the cap line when the multiplier is above 1. An
- * empty template drops its line.
+ * next step exists, otherwise the cap line when the multiplier is above 1, then
+ * one achievement line per tier reached. An empty template drops its line.
  */
 export function buildReplyContent(facts: ReplyFacts, settings: ReplySettings): string {
   const values = {
@@ -322,6 +330,9 @@ export function buildReplyContent(facts: ReplyFacts, settings: ReplySettings): s
       );
     } else if (facts.multiplier > 1) {
       lines.push(fillTemplate(settings.capMessage, values));
+    }
+    for (const achievement of facts.achievements ?? []) {
+      lines.push(fillTemplate(settings.achievementMessage, { ...values, achievement }));
     }
   }
   return clipToDiscordContent(lines.filter((line) => line.trim() !== '').join('\n'));

@@ -36,11 +36,11 @@ export function seasonLabel(n: number): string {
   return upper(`Temporada ${formatNumber(n)}`);
 }
 
-/** `SEMANA`, `SEMANA · 1 DIA SEGUIDO`, `SEMANA · 5 DIAS SEGUIDOS`. */
+/** `SEMANA`, `SEMANA · 1 TREINO SEGUIDO`, `SEMANA · 5 TREINOS SEGUIDOS` (D-52). */
 export function weekLabel(streak: number): string {
   if (streak <= 0) return upper('Semana');
-  const days = pluralWord(streak, 'dia seguido', 'dias seguidos');
-  return upper(`Semana ${MIDDLE_DOT} ${formatNumber(streak)} ${days}`);
+  const treinos = pluralWord(streak, 'treino seguido', 'treinos seguidos');
+  return upper(`Semana ${MIDDLE_DOT} ${formatNumber(streak)} ${treinos}`);
 }
 
 /** `E MAIS 1 PARTICIPANTE`, `E MAIS 15 PARTICIPANTES`. */

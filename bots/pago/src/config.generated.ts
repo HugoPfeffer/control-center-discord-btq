@@ -237,6 +237,13 @@ export interface BotConfig {
    */
   repeatMessage: string;
   /**
+   * Line under a counted /pago that reaches a career badge tier: 10, 50, 150 or 365 treinos in all, or a run of 7, 30, 100 or 250 treinos seguidos. One line per tier reached. Empty for none.
+   * One line for each tier the check-in reached. {achievement} reads like 50 treinos (prata) or sequência máxima de 100 (ouro). {user}, {total} and {season} work here too. Empty turns the line off. Badges earned before 0.6.0 are not announced: only a tier a /pago reaches counts.
+   * @scope guild
+   * @default "🏅 Nova conquista: {achievement}!"
+   */
+  achievementMessage: string;
+  /**
    * Colours of the /stats and /ranking images. Night suits Discord's dark theme, day its light theme.
    * @scope guild
    * @default "night"

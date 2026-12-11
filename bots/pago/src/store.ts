@@ -1,8 +1,7 @@
 /** The `checkins` table. Every query is keyed by guild and season. */
 import type { Sql } from '@platform/sdk';
-import type { MemberRow, PointRow } from './points.js';
+import type { CareerDay, MemberRow, PointRow } from './points.js';
 
-/** What a check-in is worth, fixed when it is made (section 1.2). */
 export interface PricedCheckin {
   points: number;
   multiplier: number;
@@ -26,6 +25,8 @@ export interface CheckinStore {
   loadMemberRows(guildId: string, season: number, userId: string): Promise<PointRow[]>;
   /** Every member's stored check-ins in `season`, to compute the totals. */
   loadSeasonRows(guildId: string, season: number): Promise<MemberRow[]>;
+  /** One member's distinct check-in days across all seasons, for the career badges (D-52). */
+  loadCareerDays(guildId: string, userId: string): Promise<CareerDay[]>;
 }
 
 /** A row as Postgres returns it, with the casts applied in the queries below. */
@@ -36,6 +37,15 @@ interface CheckinRow {
   at_risk: number;
   rest_mask: number;
   created_at: Date;
+}
+
+interface CareerRow {
+  day: string;
+  rest_mask: number;
+}
+
+function careerDay(row: CareerRow): CareerDay {
+  return { day: row.day, restMask: row.rest_mask };
 }
 
 function pointRow(row: CheckinRow): PointRow {
@@ -82,6 +92,17 @@ export function createCheckinStore(sql: Sql): CheckinStore {
         where guild_id = ${guildId} and season = ${season}`;
       return rows.map((row) => ({ ...pointRow(row), userId: row.user_id }));
     },
+
+    async loadCareerDays(guildId, userId) {
+      // No season filter: the career badges count every season (D-52). The strongest mask wins per day.
+      const rows = await sql<CareerRow[]>`
+        select to_char(day, 'YYYY-MM-DD') as day, max(rest_mask)::int as rest_mask
+        from checkins
+        where guild_id = ${guildId} and user_id = ${userId}
+        group by day
+        order by day`;
+      return rows.map(careerDay);
+    },
   };
 }
 
@@ -101,11 +122,15 @@ export interface SeasonTotal {
 export interface ProfileStore {
   /** Every member's stored check-ins in `season`, read in one read-only transaction. */
   loadSeasonRows(guildId: string, season: number): Promise<MemberRow[]>;
+  /**
+   * The season's rows of every member (for the standings) and the caller's
+   * career days, read in one read-only transaction.
+   */
   loadStatsSnapshot(
     guildId: string,
     season: number,
     userId: string,
-  ): Promise<{ rows: MemberRow[]; days: string[] }>;
+  ): Promise<{ rows: MemberRow[]; career: CareerDay[] }>;
 }
 
 /**
@@ -135,15 +160,16 @@ export function createProfileStore(sql: Sql): ProfileStore {
                  at_risk::int as at_risk, rest_mask::int as rest_mask, created_at
           from checkins
           where guild_id = ${guildId} and season = ${season}`;
-        // to_char: a raw date comes back as a JS Date at UTC midnight, which invites timezone bugs.
-        const dayRows = await tx<{ day: string }[]>`
-          select to_char(day, 'YYYY-MM-DD') as day
+        // Same query as CheckinStore.loadCareerDays, inside this snapshot.
+        const careerRows = await tx<CareerRow[]>`
+          select to_char(day, 'YYYY-MM-DD') as day, max(rest_mask)::int as rest_mask
           from checkins
-          where guild_id = ${guildId} and season = ${season} and user_id = ${userId}
+          where guild_id = ${guildId} and user_id = ${userId}
+          group by day
           order by day`;
         return {
           rows: rows.map((row) => ({ ...pointRow(row), userId: row.user_id })),
-          days: dayRows.map((row) => row.day),
+          career: careerRows.map(careerDay),
         };
       });
     },

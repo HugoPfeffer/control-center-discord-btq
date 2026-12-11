@@ -4,10 +4,10 @@
  * tokens.css, which lacks rank-column, plate-width, figure-banner and row-count.
  *
  * Source as read:
- *   lastChange.at         2026-12-10T15:38:01Z
+ *   lastChange.at         2026-12-11T17:00:00Z
  *   tokens.json           eaaca274ff4190078b7e889be034fb46aa208c7c5cfb9dbf8b3f0a9f5eaa08f8
- *   README.md             2b0cb1dbd92a1cf8effae5afaffdb91c38e84dddf92e2c8654adec77cc9209f0
- *   components/bundle.js  0a51ac788e57dd33b963f589f3d3ebb3bf812c840410e258a83b440900fb9a20
+ *   README.md             175e25098ad04c147b8f1bab96c0b9cf7abd2f81fa779225deaab4515b9717f6
+ *   components/bundle.js  c33bed1e7d96b9eb37b55f02ce2b0f25226d3f47aba6381d0b27646ed427f4ff
  *   components/bundle.css 9e2287f4d59dc8177c846b3a00983c1d68877dddb27b986c6bdd8221d7ed4c39
  *
  * Every colour is read from THEMES[theme] by the components; no hex literal

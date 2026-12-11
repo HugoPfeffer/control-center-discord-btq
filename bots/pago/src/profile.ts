@@ -9,6 +9,7 @@ import { addDays, dayNumber, weekdayMon0 } from './days.js';
 import {
   foldSeason,
   memberTotals,
+  type CareerStats,
   type ConfigAdjustment,
   type MemberRow,
   type PointRow,
@@ -62,9 +63,10 @@ export interface Achievement {
 }
 
 /**
- * The thresholds of the two achievement kinds the banner draws, lowest first.
- * Check-ins are counted, not points, so `pointsPerCheckin` does not change who
- * earns what. Taken from the Pago Profile design system's tier table.
+ * The thresholds of the two career badges the banner draws, lowest first (D-52).
+ * The target counts distinct treino days across all seasons; the diamond is the
+ * best run ever. Both count days, never points, so `pointsPerCheckin` does not
+ * change who earns what. Taken from the Pago Profile design system's tier table.
  */
 export const ACHIEVEMENT_THRESHOLDS: Readonly<
   Record<'checkins' | 'streak', readonly { tier: Tier; at: number }[]>
@@ -72,14 +74,14 @@ export const ACHIEVEMENT_THRESHOLDS: Readonly<
   checkins: [
     { tier: 'bronze', at: 10 },
     { tier: 'silver', at: 50 },
-    { tier: 'gold', at: 100 },
-    { tier: 'pago', at: 250 },
+    { tier: 'gold', at: 150 },
+    { tier: 'pago', at: 365 },
   ],
   streak: [
     { tier: 'bronze', at: 7 },
-    { tier: 'silver', at: 14 },
-    { tier: 'gold', at: 30 },
-    { tier: 'pago', at: 60 },
+    { tier: 'silver', at: 30 },
+    { tier: 'gold', at: 100 },
+    { tier: 'pago', at: 250 },
   ],
 };
 
@@ -89,10 +91,30 @@ function reached(kind: 'checkins' | 'streak', value: number): Achievement | unde
   return earned === undefined ? undefined : { kind, tier: earned.tier, value: earned.at };
 }
 
-/** At most one achievement per kind, earned only: the target first, then the diamond. */
-export function achievements(checkins: number, bestStreak: number): Achievement[] {
-  const earned = [reached('checkins', checkins), reached('streak', bestStreak)];
+/**
+ * The career badges earned, at most one per kind: the target (`careerTreinos`)
+ * first, then the diamond (`careerBestRun`). Never revoked (D-52).
+ */
+export function achievements(careerTreinos: number, careerBestRun: number): Achievement[] {
+  const earned = [reached('checkins', careerTreinos), reached('streak', careerBestRun)];
   return earned.filter((achievement): achievement is Achievement => achievement !== undefined);
+}
+
+/**
+ * Every tier a check-in newly reached: each threshold above `before` and at or
+ * below `after`, lowest first. Both values are career figures, so a tier already
+ * held before the check-in (including one earned before 0.6.0) is never listed.
+ */
+export function newAchievements(before: CareerStats, after: CareerStats): Achievement[] {
+  const kinds = [
+    ['checkins', before.treinos, after.treinos],
+    ['streak', before.bestRun, after.bestRun],
+  ] as const;
+  return kinds.flatMap(([kind, from, to]) =>
+    ACHIEVEMENT_THRESHOLDS[kind]
+      .filter((step) => step.at > from && step.at <= to)
+      .map((step) => ({ kind, tier: step.tier, value: step.at })),
+  );
 }
 
 /** A ranking row with the member's check-ins in the season. Feeds the embed unchanged. */
@@ -153,6 +175,8 @@ export interface StatsInput {
   standings: readonly Standing[];
   /** The caller's stored check-ins in the season, in any order. Streaks are folded from these. */
   callerRows: readonly PointRow[];
+  /** The caller's career numbers across every season (`careerStats`); they feed the badges. */
+  career: CareerStats;
   today: string;
   pausedDays: ReadonlySet<string>;
   userId: string;
@@ -174,6 +198,8 @@ export interface StatsModel {
   checkinWord: string;
   pointWord: string;
   season: number;
+  /** The career numbers the badges are earned from: distinct treino days and the best run ever. */
+  career: CareerStats;
   /** The run's length: the fold's streak for the season (folga keeps it, pago invariants 32 and 33). */
   streak: number;
   /** The points of the caller's latest check-in, which is the run's current value; 0 when no run is open. */
@@ -214,7 +240,8 @@ export function buildStatsModel(input: StatsInput): StatsModel {
     bestStreak: fold.best,
     week: week.days,
     weekStart: week.start,
-    achievements: achievements(checkins, fold.best),
+    career: input.career,
+    achievements: achievements(input.career.treinos, input.career.bestRun),
     figure: settings.showFigure ? figurePick(userId, figures) : null,
   };
 }

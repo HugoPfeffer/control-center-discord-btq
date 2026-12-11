@@ -9,7 +9,7 @@ import { Resvg } from '@resvg/resvg-js';
 import { ConfigStore, loadManifest } from '@platform/sdk';
 import type { BotConfig } from '../src/config.generated.js';
 import type { FigureArt } from '../src/render/figure-pick.js';
-import type { MemberRow, PointRow } from '../src/points.js';
+import type { CareerDay, MemberRow, PointRow } from '../src/points.js';
 import type { CheckinStore, PricedCheckin, ProfileStore } from '../src/store.js';
 
 export interface PlaceholderColours {
@@ -128,6 +128,17 @@ export function memoryStore(): MemoryStore {
         restMask: row.restMask,
         createdAt: row.at,
       }));
+  // The SQL career read: one entry per day across every season, with the strongest mask.
+  const careerDaysOf = (guildId: string, userId: string): CareerDay[] => {
+    const byDay = new Map<string, number>();
+    for (const row of checkins) {
+      if (row.guildId !== guildId || row.userId !== userId) continue;
+      byDay.set(row.day, Math.max(byDay.get(row.day) ?? 0, row.restMask));
+    }
+    return [...byDay.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([day, restMask]) => ({ day, restMask }));
+  };
   return {
     recordCheckin(guildId, season, userId, day, priced) {
       const taken = checkins.some(
@@ -154,12 +165,15 @@ export function memoryStore(): MemoryStore {
       return Promise.resolve(seasonRows(guildId, season));
     },
 
+    loadCareerDays(guildId, userId) {
+      return Promise.resolve(careerDaysOf(guildId, userId));
+    },
+
     loadStatsSnapshot(guildId, season, userId) {
-      const days = checkins
-        .filter((row) => row.guildId === guildId && row.season === season && row.userId === userId)
-        .map((row) => row.day)
-        .sort();
-      return Promise.resolve({ rows: seasonRows(guildId, season), days });
+      return Promise.resolve({
+        rows: seasonRows(guildId, season),
+        career: careerDaysOf(guildId, userId),
+      });
     },
   };
 }

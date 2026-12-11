@@ -7,7 +7,7 @@ A check-in counter for a Counter-Strike aim training routine. Members send `/pag
 | Command    | Who      | Reply                                                                                                                                                                                                                                                                                                                               |
 | ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/pago`    | Everyone | Public. The first of the day counts and confirms the member's new total. Any further `/pago` that day says it does not count. Both are followed by the server's ranking as an embed. After a counted `/pago`, the member may get a private line about a streak that ended or a rest day, when the server has those lines turned on. |
-| `/stats`   | Everyone | Public unless `statsEphemeral` is on. The member's season card as an image: position, check-ins and points, the last seven days, current streak, achievements. Records nothing.                                                                                                                                                     |
+| `/stats`   | Everyone | Public unless `statsEphemeral` is on. The member's season card as an image: position, check-ins and points, the last seven days, current streak, career badges (see Badges). Records nothing.                                                                                                                                       |
 | `/ranking` | Everyone | Public unless `rankingEphemeral` is on. The season's ranking as an image, at most 10 rows, with the caller's row picked out. Records nothing.                                                                                                                                                                                       |
 
 Replies are in Brazilian Portuguese and mention members without notifying them.
@@ -40,6 +40,7 @@ All fields are editable live on pago's page in the Control Center. Each has a gl
 | Messages | `capMessage`           | `Multiplicador máximo (x{multiplier}).`                                                                                     | Line after a counted `/pago` at the top step, when the multiplier is above 1.                                                                                                                            |
 | Messages | `penaltyMessage`       | `🔁 Nova sequência começando. A de {streakLost} treinos seguidos terminou (-{lost}).`                                       | Private line after a counted `/pago` when the gap since the last check-in took points. Nothing is sent when it took none.                                                                                |
 | Messages | `restMessage`          | empty (off)                                                                                                                 | Private line after a counted `/pago` when rest days passed since the last check-in and no penalty line was sent.                                                                                         |
+| Messages | `achievementMessage`   | `🏅 Nova conquista: {achievement}!`                                                                                         | One line after a counted `/pago` for each career badge tier it reaches (see Badges). `{achievement}` reads like `50 treinos (prata)`; `{user}`, `{total}` and `{season}` work too. Empty turns it off.   |
 | Messages | `repeatMessage`        | ``⚠️ {user}, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.``                                   | Message above the ranking when the member already used `/pago` that day. `{gained}`, `{streak}`, `{multiplier}` and `{week}` show today's stored check-in.                                               |
 | Images   | `imageTheme`           | `night`                                                                                                                     | Colours of the `/stats` and `/ranking` images: `night` suits Discord's dark theme, `day` its light theme.                                                                                                |
 | Images   | `imageCooldownSeconds` | `10`                                                                                                                        | Seconds, 0 to 300, a member waits between two `/stats` or two `/ranking`. 0 turns the wait off.                                                                                                          |
@@ -64,6 +65,17 @@ A check-in is worth `pointsPerCheckin` times a multiplier. The multiplier comes 
 - **Pauses.** A date in `pausedDays` breaks nothing and costs nothing, for everyone and for past days as well. Points already earned at the lower multiplier during an outage are not changed: add an adjustment for those, and add the day before the next day's check-ins begin.
 - **Seasons.** Streaks are per season: raising `season` restarts every run.
 - **Totals.** A member's total is their points for the season plus their adjustments, and never below 0. The ranking and `/stats` compute it the same way.
+
+### Badges
+
+The career badges (D-52) count days, never points, across every season, so they are never revoked. Each kind shows its highest tier on the `/stats` card, and the content line and alt text name them.
+
+- **Treinos.** Bronze at 10, prata at 50, ouro at 150 and pago at 365 distinct check-in days. A day that falls in two seasons counts once.
+- **Sequência máxima.** Bronze at 7, prata at 30, ouro at 100 and pago at 250: the best run ever over those days, with the same rest-day and pause rules as the points.
+
+A `/pago` that reaches a tier says so in its reply, one line for each tier (`achievementMessage`). A tier already held before that check-in, including one earned before 0.6.0, is not announced, and neither is a second `/pago` on the same day.
+
+The card's check-in count and streak stay per season. Badges are never revoked. The one way a record can shrink is removing a date from `pausedDays`: that date no longer keeps a run open.
 
 ### Images
 

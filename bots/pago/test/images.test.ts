@@ -474,10 +474,22 @@ describe('runStats', () => {
     const { logger } = fakeLogger();
     const fake = fakeInteraction();
     await runStats(runInput(store, deps, await settingsOf(), fake.interaction, logger));
-    const payload = fake.editReply.mock.calls[0]?.[0] as { files: { description: string }[] };
-    // Target at 10 check-ins (bronze), diamond at a streak of 7 (bronze): the thresholds reached, not the counts.
+    const payload = fake.editReply.mock.calls[0]?.[0] as {
+      content: string;
+      files: { description: string }[];
+    };
+    // The content line names the badges too, with the same wording as the alt text.
+    // After a ranked head the badges follow the line's own ' · ' separator.
+    expect(payload.content).toMatch(
+      / · \d+ pontos · Conquistas: 10 treinos \(bronze\), sequência máxima de 7 \(bronze\)\.$/,
+    );
+    // Target at 10 treinos (bronze), diamond at a best run of 7 (bronze): the thresholds reached, not the counts.
     expect(payload.files[0]?.description).toContain(
-      'Conquistas: 10 treinos na temporada, bronze; 7 dias seguidos, bronze.',
+      'Conquistas: 10 treinos (bronze), sequência máxima de 7 (bronze).',
+    );
+    // The record is the career's: the run of ten and the ten treinos, over every season.
+    expect(payload.files[0]?.description).toContain(
+      'Recorde: 10 treinos seguidos. 10 treinos em todas as temporadas.',
     );
     expect(payload.files[0]?.description).toContain(
       'Sequência atual: 10 treinos, 1 ponto por treino.',

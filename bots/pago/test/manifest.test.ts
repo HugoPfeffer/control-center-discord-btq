@@ -33,6 +33,7 @@ describe('manifest 0.6.0 defaults', () => {
       '🔁 Nova sequência começando. A de {streakLost} treinos seguidos terminou (-{lost}).',
     );
     expect(defaults.restMessage).toBe('');
+    expect(defaults.achievementMessage).toBe('🏅 Nova conquista: {achievement}!');
   });
 
   it('lets a dated adjustment omit its day, and keeps day out of required', async () => {

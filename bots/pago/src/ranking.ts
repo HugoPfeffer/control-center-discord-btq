@@ -62,22 +62,15 @@ export interface RankingEmbed {
 export type LabelSettings = Pick<BotConfig, 'pointLabelSingular' | 'pointLabelPlural'>;
 
 export type EmbedSettings = LabelSettings &
-  Pick<BotConfig, 'embed' | 'emptyRankingText' | 'showMedals' | 'rankingSize'>;
+  Pick<BotConfig, 'emptyRankingText' | 'showMedals' | 'rankingSize'>;
 
 /**
- * The manifest makes every key of `embed`, `author` and `footer` required, and a guild
- * override is validated without defaults, so a key is present in a stored value. The
- * fallbacks below still read a missing key as empty (and the colour as the default one), so
- * a document the schema did not check can never stop a reply from being sent.
+ * The text fallback's look of `/stats` and `/ranking`, frozen in code (D-53).
+ * It reads no embed configuration, so a guild's `/pago` embed never changes it.
  */
-const DEFAULT_EMBED_COLOR = '#2ecc71';
-type EmbedValue = NonNullable<BotConfig['embed']>;
-/** The fields the bot reads, each optional: a stored document is not always checked against defaults. */
-type LooseEmbed = Partial<Omit<EmbedValue, 'author' | 'footer'>> & {
-  author?: Partial<EmbedValue['author']>;
-  footer?: Partial<EmbedValue['footer']>;
-};
-const text = (value: string | undefined): string => value ?? '';
+const FALLBACK_COLOR = 0x2ecc71;
+const FALLBACK_TITLE = '🏆 Ranking de treinos';
+const FALLBACK_FOOTER = 'Só um /pago por dia conta para o ranking.';
 
 /**
  * The most lines an embed lists, whatever `rankingSize` says. Keeps the
@@ -152,14 +145,6 @@ export function pointsLabel(total: number, labels: LabelSettings): string {
   return `${String(total)} ${word}`;
 }
 
-/** Replaces `{name}` for every name in `values`. Anything else in braces is left as written. */
-export function fillTemplate(template: string, values: Readonly<Record<string, string>>): string {
-  // Own names only: {constructor} or {toString} must not reach Object.prototype.
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    Object.hasOwn(values, name) ? (values[name] ?? match) : match,
-  );
-}
-
 /** `#2ecc71` as the number Discord wants. The manifest's pattern guarantees the shape. */
 export function embedColorValue(hex: string): number {
   return Number.parseInt(hex.slice(1), 16);
@@ -170,7 +155,7 @@ function positionLabel(position: number, showMedals: boolean): string {
   return medal ?? `**${String(position)}.**`;
 }
 
-/** The ranking lines `{ranking}` stands for: the top `rankingSize`, then how many more there are. */
+/** The ranking lines of the text fallback: the top `rankingSize`, then how many more there are. */
 function rankingLines(rows: readonly RankingRow[], settings: EmbedSettings): string {
   const size = Math.min(Math.max(settings.rankingSize, 1), MAX_RANKING_LINES);
   const lines = rank(rows)
@@ -194,7 +179,7 @@ function rankingLines(rows: readonly RankingRow[], settings: EmbedSettings): str
  * The manifest pattern only checks the scheme and the absence of spaces, which lets through strings
  * such as `https://[` that Discord would refuse. Such a link is left out and the rest of the embed sent.
  */
-function httpUrl(value: string | undefined): string | undefined {
+export function httpUrl(value: string | undefined): string | undefined {
   if (value === undefined || value === '') return undefined;
   try {
     const url = new URL(value);
@@ -207,135 +192,67 @@ function httpUrl(value: string | undefined): string | undefined {
 }
 
 /**
- * The guild's embed with its placeholders filled. `{season}` is filled in every
- * text. `{ranking}` is filled only in the description, in the same single pass,
- * so ranking text is never templated again and `{ranking}` in any other text
- * stays as written. Empty keys are left out, and `footer` needs text: an icon
- * without text is dropped, since Discord requires footer text.
+ * The text fallback embed of `/stats` and `/ranking` (D-53): the ranking lines as the
+ * description, with the frozen look. Reads no embed configuration and no template.
  */
 export function buildRankingEmbed(
   rows: readonly RankingRow[],
-  season: number,
+  _season: number,
   settings: EmbedSettings,
-  now: Date,
+  _now: Date,
 ): RankingEmbed {
-  const embed: LooseEmbed = settings.embed;
-  const values = { season: String(season) };
-  const fill = (template: string): string => fillTemplate(template, values);
-  const ranking = rows.length === 0 ? settings.emptyRankingText : rankingLines(rows, settings);
-
-  const result: RankingEmbed = {
-    // A missing description falls back to the bare placeholder, so the ranking is still shown.
-    description: fillTemplate(embed.description ?? '{ranking}', { ...values, ranking }),
-    color: embedColorValue(embed.color ?? DEFAULT_EMBED_COLOR),
+  return {
+    description: rows.length === 0 ? settings.emptyRankingText : rankingLines(rows, settings),
+    color: FALLBACK_COLOR,
+    title: FALLBACK_TITLE,
+    footer: { text: FALLBACK_FOOTER },
   };
-  const title = text(embed.title);
-  if (title !== '') result.title = fill(title);
-  const url = httpUrl(embed.url);
-  if (url !== undefined) result.url = url;
-
-  const authorName = text(embed.author?.name);
-  if (authorName !== '') {
-    const author: NonNullable<RankingEmbed['author']> = { name: fill(authorName) };
-    const authorUrl = httpUrl(embed.author?.url);
-    if (authorUrl !== undefined) author.url = authorUrl;
-    const authorIcon = httpUrl(embed.author?.iconUrl);
-    if (authorIcon !== undefined) author.icon_url = authorIcon;
-    result.author = author;
-  }
-
-  const thumbnail = httpUrl(embed.thumbnailUrl);
-  if (thumbnail !== undefined) result.thumbnail = { url: thumbnail };
-  const image = httpUrl(embed.imageUrl);
-  if (image !== undefined) result.image = { url: image };
-
-  const fields = embed.fields ?? [];
-  if (fields.length > 0) {
-    result.fields = fields.map((field) => ({
-      name: fill(field.name),
-      value: fill(field.value),
-      inline: field.inline,
-    }));
-  }
-
-  const footerText = text(embed.footer?.text);
-  if (footerText !== '') {
-    const footer: NonNullable<RankingEmbed['footer']> = { text: fill(footerText) };
-    const footerIcon = httpUrl(embed.footer?.iconUrl);
-    if (footerIcon !== undefined) footer.icon_url = footerIcon;
-    result.footer = footer;
-  }
-
-  if (embed.timestamp) result.timestamp = now.toISOString();
-  return result;
 }
 
-export type ReplySettings = LabelSettings &
-  Pick<
-    BotConfig,
-    'countedMessage' | 'repeatMessage' | 'progressMessage' | 'capMessage' | 'achievementMessage'
-  >;
-
 export interface ReplyFacts {
-  userId: string;
-  /** False when the member had already checked in today. */
-  counted: boolean;
-  /** The member's total after this attempt. */
+  /** The member's total after this check-in. */
   total: number;
-  season: number;
-  /** Points this check-in earned; on a repeat, the points of today's stored check-in. */
+  /** Points this check-in earned. */
   gained: number;
-  /** The run after this check-in (or the fold's run, on a repeat). */
+  /** The run after this check-in, counting it. */
   streak: number;
-  /** Multiplier of this check-in, or of today's stored check-in on a repeat. */
+  /** Multiplier of this check-in. */
   multiplier: number;
-  /** Distinct check-in days in the last seven, counting today. */
-  week: number;
   /** The next step up, or null when there is none. */
   next: { multiplier: number; atStreak: number } | null;
   /**
    * The badge names this check-in newly reached (`50 treinos (prata)`), already
-   * worded by `badgeName` in replies.ts. One achievement line each, counted only.
+   * worded by `badgeName` in replies.ts. One line each.
    */
   achievements?: readonly string[];
 }
 
+/** `1 treino seguido`, `4 treinos seguidos`. */
+function streakLabel(streak: number): string {
+  return streak === 1 ? '1 treino seguido' : `${String(streak)} treinos seguidos`;
+}
+
 /**
- * The public reply's lines, joined by newlines (section 2): the counted or
- * repeat message; then, for a counted check-in only, the progress line when a
- * next step exists, otherwise the cap line when the multiplier is above 1, then
- * one achievement line per tier reached. An empty template drops its line.
+ * The fixed text above the embed of a counted `/pago` (D-53): what the check-in
+ * earned; then the next step when one exists, otherwise the cap when the
+ * multiplier is above 1; then one line per badge reached. Written in code, not
+ * configurable, and filled by no template.
  */
-export function buildReplyContent(facts: ReplyFacts, settings: ReplySettings): string {
-  const values = {
-    user: `<@${facts.userId}>`,
-    total: pointsLabel(facts.total, settings),
-    season: String(facts.season),
-    gained: String(facts.gained),
-    streak: String(facts.streak),
-    multiplier: String(facts.multiplier),
-    week: `${String(facts.week)}/7`,
-  };
-  const lines: string[] = [
-    fillTemplate(facts.counted ? settings.countedMessage : settings.repeatMessage, values),
+export function buildReplyContent(facts: ReplyFacts, labels: LabelSettings): string {
+  const lines = [
+    `✅ **+${String(facts.gained)}** · ${streakLabel(facts.streak)} · x${String(facts.multiplier)}. Você agora tem **${pointsLabel(facts.total, labels)}** no ranking.`,
   ];
-  if (facts.counted) {
-    if (facts.next !== null) {
-      lines.push(
-        fillTemplate(settings.progressMessage, {
-          ...values,
-          nextMultiplier: String(facts.next.multiplier),
-          nextAt: String(facts.next.atStreak),
-        }),
-      );
-    } else if (facts.multiplier > 1) {
-      lines.push(fillTemplate(settings.capMessage, values));
-    }
-    for (const achievement of facts.achievements ?? []) {
-      lines.push(fillTemplate(settings.achievementMessage, { ...values, achievement }));
-    }
+  if (facts.next !== null) {
+    lines.push(
+      `Próximo: x${String(facts.next.multiplier)} no ${String(facts.next.atStreak)}º treino seguido.`,
+    );
+  } else if (facts.multiplier > 1) {
+    lines.push(`Multiplicador máximo (x${String(facts.multiplier)}).`);
   }
-  return clipToDiscordContent(lines.filter((line) => line.trim() !== '').join('\n'));
+  for (const achievement of facts.achievements ?? []) {
+    lines.push(`🏅 Nova conquista: ${achievement}!`);
+  }
+  return clipToDiscordContent(lines.join('\n'));
 }
 
 /** Discord's limit on a message's `content`, in UTF-16 code units. */
@@ -354,41 +271,18 @@ function clipToDiscordContent(text: string): string {
   return `${text.slice(0, cut)}…`;
 }
 
-export type PrivateSettings = LabelSettings & Pick<BotConfig, 'penaltyMessage' | 'restMessage'>;
-
 export interface PrivateFacts {
-  userId: string;
-  counted: boolean;
-  /** The member's total after this check-in. */
-  total: number;
-  season: number;
   /** Points lost to a break in the gap before this check-in; 0 when there was none. */
   lost: number;
+  /** The run that the break ended. */
   streakLost: number;
-  /** Folga days in the gap, counted only when no break happened in it. */
-  folgasSinceLastCheckin: number;
 }
 
 /**
- * The ephemeral follow-up (section 2), sent only after a counted check-in: the
- * penalty line when the gap had a break that cost points; otherwise the rest
- * line when the gap held folga days. Returns '' when there is nothing to say.
- * `{user}`, `{total}` and `{season}` work in both lines, as in every message.
+ * The private follow-up of a counted `/pago` (D-53): the fixed penalty line when the
+ * gap before it had a break that cost points, else '' (nothing is sent).
  */
-export function buildPrivateContent(facts: PrivateFacts, settings: PrivateSettings): string {
-  if (!facts.counted) return '';
-  const values = {
-    user: `<@${facts.userId}>`,
-    total: pointsLabel(facts.total, settings),
-    season: String(facts.season),
-    lost: String(facts.lost),
-    streakLost: String(facts.streakLost),
-  };
-  if (facts.lost > 0) {
-    return fillTemplate(settings.penaltyMessage, values).trim();
-  }
-  if (facts.folgasSinceLastCheckin > 0) {
-    return fillTemplate(settings.restMessage, values).trim();
-  }
-  return '';
+export function buildPrivateContent(facts: PrivateFacts): string {
+  if (facts.lost <= 0) return '';
+  return `🔁 Nova sequência começando. A de ${streakLabel(facts.streakLost)} terminou (-${String(facts.lost)}).`;
 }

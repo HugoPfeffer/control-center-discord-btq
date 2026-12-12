@@ -2,16 +2,24 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { buildCommands } from '../src/commands.js';
 import type { BotConfig } from '../src/config.generated.js';
-import { runPago, type PagoResult } from '../src/pago.js';
+import { buildPagoEmbed } from '../src/pago-embed.js';
+import { REPEAT_TEXT, runPago, type PagoResult } from '../src/pago.js';
 import type { CheckinStore } from '../src/store.js';
-import type { MemoryStore } from './helpers.js';
-import { manifestConfig, memoryStore } from './helpers.js';
+import {
+  manifestConfig,
+  manifestFile,
+  memoryStore,
+  type MemoryStore,
+  type SchemaNode,
+} from './helpers.js';
 
 const DEFAULTS = (await manifestConfig()).defaults();
 const MORNING = new Date('2026-12-08T12:00:00Z');
 const SAME_EVENING = new Date('2026-12-09T01:00:00Z'); // 22:00 on the 8th in São Paulo
 const AFTER_MIDNIGHT = new Date('2026-12-09T04:30:00Z'); // 01:30 on the 9th in São Paulo
 const NEXT_DAY = new Date('2026-12-09T12:00:00Z');
+const GUILD = '123456789012345678';
+const MEMBER = '111111111111111111';
 
 function pago(
   store: CheckinStore,
@@ -23,6 +31,25 @@ function pago(
   return runPago({ store, guildId, userId, now, settings: { ...DEFAULTS, ...overrides } });
 }
 
+type CountedResult = Extract<PagoResult, { counted: true }>;
+
+/** The result of a /pago that must have counted, narrowed so its reply fields can be read. */
+function counted(result: PagoResult): CountedResult {
+  if (!result.counted) throw new Error(`expected a counted /pago, got: ${result.content}`);
+  return result;
+}
+
+/** A member's stored points in a season: the check-ins alone, without adjustments. */
+async function pointsOf(
+  store: CheckinStore,
+  userId: string,
+  season = 1,
+  guildId = 'g',
+): Promise<number> {
+  const rows = await store.loadSeasonRows(guildId, season);
+  return rows.filter((row) => row.userId === userId).reduce((sum, row) => sum + row.points, 0);
+}
+
 const adjustment = (userId: string, points: number, season = 1) => ({
   userId,
   points,
@@ -31,22 +58,31 @@ const adjustment = (userId: string, points: number, season = 1) => ({
 });
 
 describe('runPago on the manifest defaults', () => {
-  it('counts the first /pago of the day and shows the ranking', async () => {
-    const result = await pago(memoryStore(), 'u1', MORNING);
-    expect(result.counted).toBe(true);
-    expect(result.day).toBe('2026-12-08');
-    expect(result.season).toBe(1);
-    expect(result.content).toContain('**1 ponto**');
-    expect(result.embed.description).toBe('🥇 <@u1> — **1 ponto**');
+  it('counts the first /pago of the day and returns the fixed lines and the configured embed', async () => {
+    const store = memoryStore();
+    const result = await pago(store, 'u1', MORNING);
+    expect(result).toEqual({
+      counted: true,
+      day: '2026-12-08',
+      season: 1,
+      content:
+        '✅ **+1** · 1 treino seguido · x1. Você agora tem **1 ponto** no ranking.\nPróximo: x2 no 3º treino seguido.',
+      privateContent: '',
+      embed: buildPagoEmbed(DEFAULTS.pagoEmbed, MORNING),
+    });
+    expect(counted(result).embed.description).toBe('Pagou o treino!');
+    expect(await pointsOf(store, 'u1')).toBe(1);
   });
 
-  it('does not count a second /pago on the same local day, but still shows the ranking', async () => {
+  it('does not count a second /pago on the same local day and returns the fixed private text', async () => {
     const store = memoryStore();
     await pago(store, 'u1', MORNING);
     const again = await pago(store, 'u1', SAME_EVENING);
-    expect(again.counted).toBe(false);
-    expect(again.content).toContain('não conta pontos');
-    expect(again.embed.description).toBe('🥇 <@u1> — **1 ponto**');
+    expect(again).toEqual({ counted: false, day: '2026-12-08', season: 1, content: REPEAT_TEXT });
+    expect(again).not.toHaveProperty('embed');
+    expect(again).not.toHaveProperty('privateContent');
+    expect(REPEAT_TEXT).toBe('Você já pagou o treino hoje. Só um /pago por dia conta.');
+    expect(await pointsOf(store, 'u1')).toBe(1);
   });
 
   it('counts again on the next local day', async () => {
@@ -54,19 +90,22 @@ describe('runPago on the manifest defaults', () => {
     await pago(store, 'u1', MORNING);
     const next = await pago(store, 'u1', NEXT_DAY);
     expect(next.counted).toBe(true);
-    expect(next.embed.description).toBe('🥇 <@u1> — **2 pontos**');
+    expect(next.content).toContain('· 2 treinos seguidos ·');
+    expect(next.content).toContain('**2 pontos**');
+    expect(await pointsOf(store, 'u1')).toBe(2);
   });
 
-  it('ranks every member of the guild and keeps guilds apart', async () => {
+  it('keeps guilds apart', async () => {
     const store = memoryStore();
     await pago(store, 'u1', MORNING);
     await pago(store, 'u1', NEXT_DAY);
-    await pago(store, 'u9', NEXT_DAY, {}, 'other');
-    const result = await pago(store, 'u2', NEXT_DAY);
-    expect(result.embed.description.split('\n')).toEqual([
-      '🥇 <@u1> — **2 pontos**',
-      '🥈 <@u2> — **1 ponto**',
-    ]);
+    const other = await pago(store, 'u1', NEXT_DAY, {}, 'other');
+    expect(other.counted).toBe(true);
+    // The other guild's run starts at 1, whatever this member did in 'g'.
+    expect(other.content).toContain('· 1 treino seguido ·');
+    expect(other.content).toContain('**1 ponto**');
+    expect(await pointsOf(store, 'u1', 1, 'g')).toBe(2);
+    expect(await pointsOf(store, 'u1', 1, 'other')).toBe(1);
   });
 });
 
@@ -81,41 +120,44 @@ describe('runPago with settings changed', () => {
     expect((await pago(memoryStore(), 'u1', AFTER_MIDNIGHT)).day).toBe('2026-12-09');
   });
 
-  it('gives a check-in the points configured when it was made, and keeps them', async () => {
+  it('stores the points a check-in was worth when it was made, and keeps them', async () => {
     const store = memoryStore();
     await pago(store, 'u1', MORNING, { pointsPerCheckin: 3 });
     const next = await pago(store, 'u1', NEXT_DAY, { pointsPerCheckin: 1 });
-    expect(next.embed.description).toBe('🥇 <@u1> — **4 pontos**');
+    expect(next.content).toContain('**4 pontos**');
+    expect(await pointsOf(store, 'u1')).toBe(4);
   });
 
-  it('adds the configured adjustments to the totals it reports', async () => {
+  it('adds the configured adjustments to the total it reports', async () => {
     const store = memoryStore();
     await pago(store, 'u1', MORNING);
     const result = await pago(store, 'u2', MORNING, {
       adjustments: [adjustment('u1', 5), adjustment('u2', -1), adjustment('u3', 2)],
     });
+    // 1 point for the check-in, -1 from the adjustment.
     expect(result.content).toContain('**0 pontos**');
-    expect(result.embed.description.split('\n')).toEqual([
-      '🥇 <@u1> — **6 pontos**',
-      '🥈 <@u3> — **2 pontos**',
-      '🥉 <@u2> — **0 pontos**',
-    ]);
   });
 
-  it('starts from zero when the season is raised and lets the same day count again', async () => {
+  it('stores check-ins under the configured season, and the season is in the result', async () => {
     const store = memoryStore();
     await pago(store, 'u1', MORNING);
-    const settings = {
+    const result = await pago(store, 'u1', SAME_EVENING, {
       season: 2,
-      embed: { ...DEFAULTS.embed, title: 'Temporada {season}' },
       // Belongs to season 1, so it does not follow the member into season 2.
       adjustments: [adjustment('u1', 10, 1)],
-    };
-    const result = await pago(store, 'u1', SAME_EVENING, settings);
+    });
     expect(result.counted).toBe(true);
     expect(result.season).toBe(2);
-    expect(result.embed.title).toBe('Temporada 2');
-    expect(result.embed.description).toBe('🥇 <@u1> — **1 ponto**');
+    expect(result.content).toContain('**1 ponto**');
+    expect(await pointsOf(store, 'u1', 2)).toBe(1);
+    expect(await pointsOf(store, 'u1', 1)).toBe(1);
+  });
+
+  it('lets the same day count again when the season changes', async () => {
+    const store = memoryStore();
+    await pago(store, 'u1', MORNING);
+    const settings = { season: 2 };
+    expect((await pago(store, 'u1', SAME_EVENING, settings)).counted).toBe(true);
     expect((await pago(store, 'u1', SAME_EVENING, settings)).counted).toBe(false);
   });
 
@@ -123,16 +165,15 @@ describe('runPago with settings changed', () => {
     const store = memoryStore();
     await pago(store, 'u1', MORNING);
     await pago(store, 'u2', MORNING, { season: 2 });
-    const back = await pago(store, 'u1', SAME_EVENING, { adjustments: [adjustment('u1', 10, 1)] });
+    const back = await pago(store, 'u1', SAME_EVENING);
     expect(back.counted).toBe(false);
-    expect(back.embed.description).toBe('🥇 <@u1> — **11 pontos**');
+    expect(await pointsOf(store, 'u1', 1)).toBe(1);
+    expect(await pointsOf(store, 'u2', 2)).toBe(1);
   });
 });
 
 describe('configuration as the SDK delivers it', () => {
-  const GUILD = '123456789012345678';
   const OTHER = '876543210987654321';
-  const MEMBER = '111111111111111111';
 
   it('applies a live edit and a guild override without touching other guilds', async () => {
     const config = await manifestConfig();
@@ -140,12 +181,12 @@ describe('configuration as the SDK delivers it', () => {
 
     const pushed = config.validate({
       version: 1,
-      global: { pointLabelSingular: 'ponto', pointLabelPlural: 'pontos' },
+      global: { pointLabelSingular: 'treino', pointLabelPlural: 'treinos' },
       guilds: {
         [GUILD]: {
           pointsPerCheckin: 2,
           // A guild override replaces the whole embed, so it carries every key.
-          embed: { ...DEFAULTS.embed, title: 'Só aqui' },
+          pagoEmbed: { ...DEFAULTS.pagoEmbed, title: 'Só aqui' },
           season: 3,
           adjustments: [{ userId: MEMBER, points: 4, season: 3, reason: 'bônus' }],
         },
@@ -156,65 +197,49 @@ describe('configuration as the SDK delivers it', () => {
     await config.apply(pushed.payload);
 
     const store = memoryStore();
-    const here = await runPago({
-      store,
-      guildId: GUILD,
-      userId: MEMBER,
-      now: MORNING,
-      settings: config.forGuild(GUILD),
-    });
+    const here = counted(
+      await runPago({
+        store,
+        guildId: GUILD,
+        userId: MEMBER,
+        now: MORNING,
+        settings: config.forGuild(GUILD),
+      }),
+    );
     expect(here.season).toBe(3);
     expect(here.embed.title).toBe('Só aqui');
     // The guild inherits the global labels and adds its own points, season and adjustment.
-    expect(here.embed.description).toBe(`🥇 <@${MEMBER}> — **6 pontos**`);
+    expect(here.content).toContain('**+2**');
+    expect(here.content).toContain('**6 treinos**');
+    expect(await pointsOf(store, MEMBER, 3, GUILD)).toBe(2);
 
-    const there = await runPago({
-      store,
-      guildId: OTHER,
-      userId: MEMBER,
-      now: MORNING,
-      settings: config.forGuild(OTHER),
-    });
+    const there = counted(
+      await runPago({
+        store,
+        guildId: OTHER,
+        userId: MEMBER,
+        now: MORNING,
+        settings: config.forGuild(OTHER),
+      }),
+    );
     expect(there.season).toBe(1);
-    expect(there.embed.title).toBe(DEFAULTS.embed.title);
-    expect(there.embed.description).toBe(`🥇 <@${MEMBER}> — **1 ponto**`);
+    expect(there.embed).toEqual(buildPagoEmbed(DEFAULTS.pagoEmbed, MORNING));
+    expect(there.embed).not.toHaveProperty('title');
+    expect(there.content).toContain('**1 treino**');
+    expect(await pointsOf(store, MEMBER, 1, OTHER)).toBe(1);
   });
 
-  it('rejects a guild embed that leaves out a key, since guild overrides get no defaults', async () => {
-    const config = await manifestConfig();
-    const without = (object: object, key: string): Record<string, unknown> =>
-      Object.fromEntries(Object.entries(object).filter(([name]) => name !== key));
-    const withoutKey = (drop: string, nested?: 'author' | 'footer'): Record<string, unknown> =>
-      nested === undefined
-        ? without(DEFAULTS.embed, drop)
-        : { ...DEFAULTS.embed, [nested]: without(DEFAULTS.embed[nested], drop) };
-    const overrides: Record<string, unknown>[] = [
-      { title: 'x' },
-      withoutKey('description'),
-      withoutKey('fields'),
-      withoutKey('timestamp'),
-      withoutKey('author'),
-      withoutKey('footer'),
-      withoutKey('name', 'author'),
-      withoutKey('iconUrl', 'footer'),
-    ];
-    for (const embed of overrides) {
-      const pushed = config.validate({ version: 1, global: {}, guilds: { [GUILD]: { embed } } });
-      expect(pushed.ok, JSON.stringify(embed)).toBe(false);
-    }
-  });
-
-  it('fills the nested defaults of a partial global embed, which is still a whole embed', async () => {
+  it('fills the nested defaults of a partial global pagoEmbed, which is still a whole embed', async () => {
     const config = await manifestConfig();
     const pushed = config.validate({
       version: 1,
-      global: { embed: { title: 'Global' } },
+      global: { pagoEmbed: { title: 'Global' } },
       guilds: {},
     });
     expect(pushed.ok, pushed.ok ? '' : JSON.stringify(pushed.reasons)).toBe(true);
     if (!pushed.ok) return;
     await config.apply(pushed.payload);
-    expect(config.global.embed).toEqual({ ...DEFAULTS.embed, title: 'Global' });
+    expect(config.global.pagoEmbed).toEqual({ ...DEFAULTS.pagoEmbed, title: 'Global' });
     const result = await runPago({
       store: memoryStore(),
       guildId: GUILD,
@@ -222,59 +247,60 @@ describe('configuration as the SDK delivers it', () => {
       now: MORNING,
       settings: config.forGuild(GUILD),
     });
-    expect(result.embed.title).toBe('Global');
-    expect(result.embed.description).toBe(`🥇 <@${MEMBER}> — **1 ponto**`);
+    expect(result).toMatchObject({
+      counted: true,
+      embed: { title: 'Global', description: 'Pagou o treino!' },
+    });
   });
 
-  it('accepts a guild embed that carries every key, and shows its own description', async () => {
+  it('accepts a guild pagoEmbed that carries every key, and sends its description as written', async () => {
     const config = await manifestConfig();
-    const embed = { ...DEFAULTS.embed, title: 'Aqui', description: 'Hoje: {ranking}' };
-    const pushed = config.validate({ version: 1, global: {}, guilds: { [GUILD]: { embed } } });
+    const pagoEmbed = {
+      ...DEFAULTS.pagoEmbed,
+      title: 'Aqui',
+      description: 'Hoje: <@111> às <t:1765195200:R> {user}',
+    };
+    const pushed = config.validate({ version: 1, global: {}, guilds: { [GUILD]: { pagoEmbed } } });
     expect(pushed.ok, pushed.ok ? '' : JSON.stringify(pushed.reasons)).toBe(true);
     if (!pushed.ok) return;
     await config.apply(pushed.payload);
-    const result = await runPago({
-      store: memoryStore(),
-      guildId: GUILD,
-      userId: MEMBER,
-      now: MORNING,
-      settings: config.forGuild(GUILD),
-    });
+    const result = counted(
+      await runPago({
+        store: memoryStore(),
+        guildId: GUILD,
+        userId: MEMBER,
+        now: MORNING,
+        settings: config.forGuild(GUILD),
+      }),
+    );
     expect(result.embed.title).toBe('Aqui');
-    expect(result.embed.description).toBe(`Hoje: 🥇 <@${MEMBER}> — **1 ponto**`);
+    expect(result.embed.description).toBe('Hoje: <@111> às <t:1765195200:R> {user}');
   });
 
   it('rejects values the manifest does not allow', async () => {
     const config = await manifestConfig();
     const entry = { userId: MEMBER, points: 1, season: 1, reason: '' };
+    const embed = DEFAULTS.pagoEmbed;
     const bad: Record<string, unknown>[] = [
       { dayStartHour: 24 },
       { pointsPerCheckin: 0 },
       { rankingSize: 26 },
-      { embed: { ...DEFAULTS.embed, color: 'green' } },
-      { embed: { ...DEFAULTS.embed, title: '   ' } },
-      { embed: { ...DEFAULTS.embed, title: 'x'.repeat(257) } },
-      // The ranking must appear exactly once in the description.
-      { embed: { ...DEFAULTS.embed, description: 'sem ranking' } },
-      { embed: { ...DEFAULTS.embed, description: '{ranking} e {ranking}' } },
-      { embed: { ...DEFAULTS.embed, url: 'javascript:alert(1)' } },
-      { embed: { ...DEFAULTS.embed, thumbnailUrl: 'ftp://exemplo.com/a.png' } },
-      { embed: { ...DEFAULTS.embed, author: { ...DEFAULTS.embed.author, name: '  ' } } },
-      { embed: { ...DEFAULTS.embed, footer: { text: 'x'.repeat(501), iconUrl: '' } } },
+      { pagoEmbed: { ...embed, color: 'green' } },
+      { pagoEmbed: { ...embed, title: '   ' } },
+      { pagoEmbed: { ...embed, title: 'x'.repeat(257) } },
+      { pagoEmbed: { ...embed, description: '   ' } },
+      { pagoEmbed: { ...embed, url: 'javascript:alert(1)' } },
+      { pagoEmbed: { ...embed, thumbnailUrl: 'ftp://exemplo.com/a.png' } },
+      { pagoEmbed: { ...embed, author: { ...embed.author, name: '  ' } } },
+      { pagoEmbed: { ...embed, footer: { text: 'x'.repeat(501), iconUrl: '' } } },
+      { pagoEmbed: { ...embed, fields: [{ name: ' ', value: 'valor', inline: false }] } },
       {
-        embed: {
-          ...DEFAULTS.embed,
-          fields: [{ name: ' ', value: 'valor', inline: false }],
-        },
-      },
-      {
-        embed: {
-          ...DEFAULTS.embed,
+        pagoEmbed: {
+          ...embed,
           fields: Array.from({ length: 6 }, () => ({ name: 'n', value: 'v', inline: false })),
         },
       },
-      { embed: { ...DEFAULTS.embed, extra: true } },
-      { countedMessage: '\n' },
+      { pagoEmbed: { ...embed, extra: true } },
       { timezone: 'Mars/Olympus' },
       { season: 0 },
       { adjustments: [{ ...entry, userId: '@alguem' }] },
@@ -291,11 +317,12 @@ describe('configuration as the SDK delivers it', () => {
       );
     }
     const valid = [
-      { embed: { ...DEFAULTS.embed, footer: { text: '', iconUrl: '' } } },
-      { embed: { ...DEFAULTS.embed, description: 'Antes {ranking} depois', timestamp: true } },
+      { pagoEmbed: { ...embed, footer: { text: '', iconUrl: '' } } },
+      { pagoEmbed: { ...embed, description: '', timestamp: true } },
+      { pagoEmbed: { ...embed, description: '<@111> <t:1765195200:R> {ranking}' } },
       {
-        embed: {
-          ...DEFAULTS.embed,
+        pagoEmbed: {
+          ...embed,
           url: 'https://exemplo.com/',
           author: { name: 'Pago', url: '', iconUrl: 'https://exemplo.com/i.png' },
           fields: [{ name: 'Regra', value: 'Um por dia', inline: true }],
@@ -399,7 +426,7 @@ describe('buildCommands', () => {
 });
 
 describe('showFigure (D-50)', () => {
-  it('is on by default, guild-scoped, and sits in the Images group after the others', async () => {
+  it('is on by default, guild-scoped, and sits in the /ranking and /stats group after imageTheme', async () => {
     const manifest = JSON.parse(
       await readFile(new URL('../bot.manifest.json', import.meta.url), 'utf8'),
     ) as { configSchema: { properties: Record<string, unknown> } };
@@ -407,7 +434,7 @@ describe('showFigure (D-50)', () => {
       'x-scope': 'guild',
       type: 'boolean',
       default: true,
-      'x-ui': { group: 'Images', order: 5 },
+      'x-ui': { group: '/ranking and /stats', order: 2 },
     });
     expect(DEFAULTS.showFigure).toBe(true);
   });
@@ -426,8 +453,10 @@ describe('runPago scoring (P1)', () => {
     await pago(store, 'u1', MON);
     await pago(store, 'u1', TUE);
     const wed = await pago(store, 'u1', WED);
-    expect(wed.content).toContain('**+2** · 3 treinos seguidos · x2');
-    expect(wed.content.split('\n')[1]).toBe('Próximo: x3 no 5º treino seguido.');
+    expect(wed.content.split('\n')).toEqual([
+      '✅ **+2** · 3 treinos seguidos · x2. Você agora tem **4 pontos** no ranking.',
+      'Próximo: x3 no 5º treino seguido.',
+    ]);
   });
 
   it('gives a private penalty line after a weekday break, with the points it cost', async () => {
@@ -436,44 +465,41 @@ describe('runPago scoring (P1)', () => {
     await pago(store, 'u1', TUE);
     await pago(store, 'u1', WED);
     // Thursday is missed: the run of 3 breaks and costs the bonus of Wednesday (1).
-    const friday = await pago(store, 'u1', FRI);
-    expect(friday.counted).toBe(true);
+    const friday = counted(await pago(store, 'u1', FRI));
     expect(friday.privateContent).toBe(
       '🔁 Nova sequência começando. A de 3 treinos seguidos terminou (-1).',
     );
     // Mon, Tue and Wed earned 4; the penalty costs 1; Friday adds 1.
-    expect(friday.embed.description).toBe('🥇 <@u1> — **4 pontos**');
+    expect(friday.content.split('\n')[0]).toBe(
+      '✅ **+1** · 1 treino seguido · x1. Você agora tem **4 pontos** no ranking.',
+    );
   });
 
   it('gives no private line when the gap had no break that cost points', async () => {
     const store = memoryStore();
     await pago(store, 'u1', MON);
-    const tue = await pago(store, 'u1', TUE);
+    const tue = counted(await pago(store, 'u1', TUE));
     expect(tue.privateContent).toBe('');
   });
 
-  it('gives the rest line for a weekend folga only when the operator wrote one', async () => {
+  it('gives no private line after a weekend folga: there is no rest notice', async () => {
     const store = memoryStore();
     await pago(store, 'u1', FRI);
-    const mon = await pago(store, 'u1', NEXT_MON, { restMessage: 'Fim de semana de folga.' });
-    expect(mon.privateContent).toBe('Fim de semana de folga.');
-    const quiet = await pago(memoryStore(), 'u2', MON);
-    expect(quiet.privateContent).toBe('');
+    const mon = counted(await pago(store, 'u1', NEXT_MON));
+    expect(mon.privateContent).toBe('');
+    // The folga kept the run going.
+    expect(mon.content).toContain('· 2 treinos seguidos ·');
   });
 
-  it('describes today stored check-in on a repeat, with no private line', async () => {
+  it('answers a repeat with the fixed text only, whatever the run', async () => {
     const store = memoryStore();
     await pago(store, 'u1', MON);
     await pago(store, 'u1', TUE);
     await pago(store, 'u1', WED);
     await pago(store, 'u1', FRI);
-    const settings = { repeatMessage: 'R {gained} x{multiplier} {streak} {week}' };
-    const again = await pago(store, 'u1', FRI, settings);
-    expect(again.counted).toBe(false);
-    expect(again.privateContent).toBe('');
-    // Friday was worth 1 at x1, the run is 1 after the break, and four days are in the week.
-    expect(again.content).toBe('R 1 x1 1 4/7');
-    expect(again.embed.description).toBe('🥇 <@u1> — **4 pontos**');
+    const again = await pago(store, 'u1', FRI);
+    expect(again).toEqual({ counted: false, day: '2026-12-11', season: 1, content: REPEAT_TEXT });
+    expect(await pointsOf(store, 'u1')).toBe(5);
   });
 
   it('counts one check-in when the same member races, and prices it as a lone call would', async () => {
@@ -498,6 +524,23 @@ describe('runPago scoring (P1)', () => {
     const [aloneRow] = await stored(alone);
     expect(racedRow).toMatchObject({ points: 2, multiplier: 2, atRisk: 1, restMask: 96 });
     expect(racedRow).toEqual(aloneRow);
+  });
+
+  it('leaves no placeholder in any reply, whatever the labels say', async () => {
+    const labels = { pointLabelSingular: '$& $1 ✓', pointLabelPlural: "$' $` 🏋️" };
+    const store = memoryStore();
+    const results: PagoResult[] = [];
+    for (const now of [MON, TUE, WED, FRI, FRI, NEXT_MON]) {
+      results.push(await pago(store, 'u1', now, labels));
+    }
+    for (const result of results) {
+      const texts = result.counted
+        ? [result.content, result.privateContent, result.embed.description ?? '']
+        : [result.content];
+      for (const text of texts) expect(text).not.toContain('{');
+    }
+    // The labels are copied as written, never read as replacement patterns.
+    expect(results[2]?.content).toContain("**4 $' $` 🏋️**");
   });
 });
 
@@ -531,6 +574,19 @@ describe('runPago announces the career badge tiers it reaches (P3, D-52)', () =>
     expect(eleventh.content).not.toContain(ANNOUNCE);
   });
 
+  it('writes the whole reply of the 10th check-in: counted line, cap line, badge line', async () => {
+    const store = memoryStore();
+    await checkInDays(store, 9);
+    const tenth = counted(await pago(store, 'u1', at(17)));
+    // Points 1+1+2+2+3·6 = 24 across the ten check-ins at the default steps.
+    expect(tenth.content.split('\n')).toEqual([
+      '✅ **+3** · 10 treinos seguidos · x3. Você agora tem **24 pontos** no ranking.',
+      'Multiplicador máximo (x3).',
+      '🏅 Nova conquista: 10 treinos (bronze)!',
+    ]);
+    expect(tenth.privateContent).toBe('');
+  });
+
   it('announces the streak tier when the career run reaches 7', async () => {
     const store = memoryStore();
     const sixth = await checkInDays(store, 6);
@@ -546,7 +602,7 @@ describe('runPago announces the career badge tiers it reaches (P3, D-52)', () =>
     // Same local day as the 17th: 17:00 in São Paulo.
     const again = await pago(store, 'u1', at(17, 20));
     expect(again.counted).toBe(false);
-    expect(again.content).not.toContain(ANNOUNCE);
+    expect(again.content).toBe(REPEAT_TEXT);
   });
 
   it('does not re-announce on a season-change check-in on a day already in the career', async () => {
@@ -557,27 +613,59 @@ describe('runPago announces the career badge tiers it reaches (P3, D-52)', () =>
     expect(next.counted).toBe(true);
     expect(next.content).not.toContain(ANNOUNCE);
   });
+});
 
-  it('drops the achievement line when achievementMessage is empty', async () => {
-    const store = memoryStore();
-    await checkInDays(store, 9, { achievementMessage: '' });
-    const tenth = await pago(store, 'u1', at(17), { achievementMessage: '' });
-    expect(tenth.content).not.toContain(ANNOUNCE);
-    // The counted line and the cap line only: the default would add a third.
-    const withDefault = await pago(memoryStore(), 'u1', at(17));
-    expect(withDefault.content.split('\n')).toHaveLength(2);
+describe('pagoEmbed (docs/16 section 2.1)', () => {
+  // A nested object's default is the defaults of its keys, so the two cannot drift.
+  function defaultOf(node: SchemaNode): unknown {
+    if (node.properties === undefined) return node.default;
+    return Object.fromEntries(
+      Object.entries(node.properties).map(([key, child]) => [key, defaultOf(child)]),
+    );
+  }
+
+  it('has defaults equal to the values of each key, and to the defaults the code starts from', async () => {
+    const embed = (await manifestFile()).configSchema.properties['pagoEmbed'];
+    expect(embed).toBeDefined();
+    expect(defaultOf(embed ?? {})).toEqual(embed?.default);
+    expect(DEFAULTS.pagoEmbed).toEqual(embed?.default);
+    expect(DEFAULTS.pagoEmbed.description).toBe('Pagou o treino!');
   });
 
-  it('fills {user}, {total} and {season} in a custom achievement line', async () => {
-    const store = memoryStore();
-    const settings = {
-      achievementMessage: '{user} chegou a {achievement}: {total}, temporada {season}.',
-    };
-    await checkInDays(store, 9, settings);
-    const tenth = await pago(store, 'u1', at(17), settings);
-    // Points 1+1+2+2+3·6 = 24 across the ten check-ins at the default steps.
-    expect(tenth.content.split('\n').at(-1)).toBe(
-      '<@u1> chegou a 10 treinos (bronze): 24 pontos, temporada 1.',
-    );
+  it('rejects a guild override that leaves a key out', async () => {
+    const config = await manifestConfig();
+    const without = (object: object, key: string): Record<string, unknown> =>
+      Object.fromEntries(Object.entries(object).filter(([name]) => name !== key));
+    const withoutKey = (drop: string, nested?: 'author' | 'footer'): Record<string, unknown> =>
+      nested === undefined
+        ? without(DEFAULTS.pagoEmbed, drop)
+        : { ...DEFAULTS.pagoEmbed, [nested]: without(DEFAULTS.pagoEmbed[nested], drop) };
+    const overrides: Record<string, unknown>[] = [
+      { title: 'x' },
+      ...Object.keys(DEFAULTS.pagoEmbed).map((key) => withoutKey(key)),
+      ...Object.keys(DEFAULTS.pagoEmbed.author).map((key) => withoutKey(key, 'author')),
+      ...Object.keys(DEFAULTS.pagoEmbed.footer).map((key) => withoutKey(key, 'footer')),
+    ];
+    for (const pagoEmbed of overrides) {
+      const pushed = config.validate({
+        version: 1,
+        global: {},
+        guilds: { [GUILD]: { pagoEmbed } },
+      });
+      expect(pushed.ok, JSON.stringify(pagoEmbed)).toBe(false);
+    }
+  });
+
+  it('rejects a whitespace-only description and accepts an empty one', async () => {
+    const config = await manifestConfig();
+    const check = (description: string) =>
+      config.validate({
+        version: 1,
+        global: {},
+        guilds: { [GUILD]: { pagoEmbed: { ...DEFAULTS.pagoEmbed, description } } },
+      }).ok;
+    expect(check('   ')).toBe(false);
+    expect(check('\n\t')).toBe(false);
+    expect(check('')).toBe(true);
   });
 });

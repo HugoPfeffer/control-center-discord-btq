@@ -1040,6 +1040,60 @@ legend {
   font-weight: 650;
 }
 
+/* Top-level config groups: a disclosure button in the legend. The body is hidden, not removed. */
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.group-toggle:hover {
+  background: var(--surface-2);
+}
+
+.group-toggle:focus-visible {
+  outline: 2px solid var(--mint-fill);
+  outline-offset: 2px;
+}
+
+.group-chevron {
+  width: 7px;
+  height: 7px;
+  margin: 0 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.group-toggle[aria-expanded='true'] .group-chevron {
+  transform: rotate(45deg);
+}
+
+.group-count {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.group-body[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group-chevron {
+    transition: none;
+  }
+}
+
 .inline-confirm {
   font-size: 13px;
 }
@@ -1637,4 +1691,41 @@ pre.mono {
   .btn-small {
     padding: 9px 13px;
   }
+}
+
+/* Discord custom emoji in the preview (markdown.tsx): an inline emoji's size. */
+.discord .md-emoji {
+  width: 1.375em;
+  height: 1.375em;
+  margin: 0 0.05em;
+  vertical-align: -0.35em;
+}
+
+/* Discord formatting reference under the embed builder (EmbedField.tsx). */
+.formatting-ref summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.formatting-ref dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.formatting-ref dt code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.formatting-ref dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+.formatting-ref p {
+  margin: 0;
+  font-size: 13px;
 }

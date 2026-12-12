@@ -7,9 +7,7 @@ import { SlashCommandBuilder, type CommandDefinition } from '@platform/sdk';
  */
 export function buildCommands(): CommandDefinition[] {
   return [
-    new SlashCommandBuilder()
-      .setName('pago')
-      .setDescription('Marca o treino de hoje e mostra o ranking do servidor'),
+    new SlashCommandBuilder().setName('pago').setDescription('Marca o treino de hoje'),
     new SlashCommandBuilder()
       .setName('stats')
       .setDescription('Mostra o seu cartão da temporada: posição, treinos, semana e conquistas'),

@@ -2,8 +2,8 @@
   "contractVersion": "1",
   "id": "pago",
   "name": "Pago",
-  "description": "Daily training check-in: /pago counts once per member per day and shows the server ranking.",
-  "version": "0.6.0",
+  "description": "Daily training check-in: /pago counts once per member per day; /stats and /ranking show the season as images.",
+  "version": "0.7.0",
   "runtime": {
     "language": "typescript",
     "sdkVersion": "0.1.0"
@@ -16,201 +16,7 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "timezone": {
-        "x-scope": "guild",
-        "type": "string",
-        "enum": [
-          "America/Sao_Paulo",
-          "America/Manaus",
-          "America/Rio_Branco",
-          "America/Noronha",
-          "Europe/Lisbon",
-          "UTC"
-        ],
-        "default": "America/Sao_Paulo",
-        "description": "Timezone the /pago day is counted in. Each server can pick its own.",
-        "x-ui": {
-          "group": "Ranking",
-          "order": 1,
-          "help": "A member's /pago counts once per day in this timezone. Changing it can skip a day: add the skipped day to pausedDays, or it counts as a missed day and breaks streaks."
-        }
-      },
-      "dayStartHour": {
-        "x-scope": "guild",
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 23,
-        "default": 0,
-        "description": "Hour, in the timezone above, at which a new /pago day starts.",
-        "x-ui": {
-          "group": "Ranking",
-          "order": 2,
-          "help": "0 is midnight. With 4, a /pago at 01:30 still counts for the previous day and the daily limit resets at 04:00. Changing it can skip a day: add the skipped day to pausedDays, or it counts as a missed day and breaks streaks."
-        }
-      },
-      "pointsPerCheckin": {
-        "x-scope": "guild",
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 100,
-        "default": 1,
-        "description": "Points one counted /pago is worth.",
-        "x-ui": {
-          "group": "Ranking",
-          "order": 3,
-          "help": "The base the streak multiplier applies to. Applies to check-ins made after the change. Earlier check-ins keep the points they were recorded with."
-        }
-      },
-      "rankingSize": {
-        "x-scope": "guild",
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 25,
-        "default": 25,
-        "description": "How many members the ranking lists before it says how many more there are. The ranking image shows at most 10 of them.",
-        "x-ui": {
-          "group": "Ranking",
-          "order": 4
-        }
-      },
-      "streakSteps": {
-        "x-scope": "guild",
-        "type": "array",
-        "maxItems": 4,
-        "default": [
-          { "fromStreak": 3, "multiplier": 2 },
-          { "fromStreak": 5, "multiplier": 3 }
-        ],
-        "description": "Multiplier a check-in earns from a run of consecutive check-ins.",
-        "x-ui": {
-          "group": "Streaks",
-          "order": 1,
-          "help": "From the Nth check-in in a row, each check-in earns the multiplier. When several steps apply the highest wins, so the multiplier never falls. An empty list gives flat scoring: every check-in is worth the base points. Applies to check-ins made after the change."
-        },
-        "items": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["fromStreak", "multiplier"],
-          "properties": {
-            "fromStreak": {
-              "type": "integer",
-              "minimum": 2,
-              "maximum": 60,
-              "description": "The check-in in a row from which the step applies."
-            },
-            "multiplier": {
-              "type": "integer",
-              "minimum": 2,
-              "maximum": 5,
-              "description": "Points multiplier of each check-in from that step on."
-            }
-          }
-        }
-      },
-      "streakPenalty": {
-        "x-scope": "guild",
-        "type": "string",
-        "enum": ["none", "bonus", "lastCheckin"],
-        "default": "bonus",
-        "description": "What a break takes back from the member when their run had reached a multiplier above 1.",
-        "x-ui": {
-          "group": "Streaks",
-          "order": 2,
-          "help": "none takes nothing. bonus takes the points above 1 of the last check-in (with x2, one point). lastCheckin takes the whole last check-in. A break never takes a member below the balance they had before that check-in. One break costs once, however many days it lasts. Applies to check-ins made after the change."
-        }
-      },
-      "restWeekdays": {
-        "x-scope": "guild",
-        "type": "array",
-        "maxItems": 6,
-        "default": ["sábado", "domingo"],
-        "description": "Days that never break a streak.",
-        "x-ui": {
-          "group": "Streaks",
-          "order": 3,
-          "help": "A missed rest day is a folga: it earns nothing and the run continues. A check-in on a rest day still counts and grows the run. Duplicates are ignored. Applies to gaps that open after a member's next check-in, so a change does not reach a gap that is already open."
-        },
-        "items": {
-          "type": "string",
-          "enum": ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
-        }
-      },
-      "pausedDays": {
-        "x-scope": "guild",
-        "type": "array",
-        "maxItems": 100,
-        "default": [],
-        "description": "Dates (YYYY-MM-DD) of outages or holidays, for everyone.",
-        "x-ui": {
-          "group": "Streaks",
-          "order": 4,
-          "help": "On a paused day no streak breaks and no penalty applies, including days already past. Points already earned are not re-priced: add an adjustment for those. Add the day before the next day's check-ins begin. Removing a day can shorten a career record, because the record counts the days stored now. A date that is not a real calendar date is ignored."
-        },
-        "items": {
-          "type": "string",
-          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"
-        }
-      },
-      "season": {
-        "x-scope": "guild",
-        "type": "integer",
-        "minimum": 1,
-        "maximum": 9999,
-        "default": 1,
-        "description": "Season the ranking counts. Raise it to restart the ranking from zero.",
-        "x-ui": {
-          "group": "Season",
-          "order": 1,
-          "help": "Nothing is deleted: earlier seasons stay stored, and setting the number back shows that season again. On the day the season changes everyone can /pago again. Raising it restarts every streak. Setting it back to an earlier season judges that season's last gap against today, so a member can take one penalty there."
-        }
-      },
-      "adjustments": {
-        "x-scope": "guild",
-        "type": "array",
-        "maxItems": 100,
-        "default": [],
-        "description": "Points added to or taken from a member, on top of their check-ins.",
-        "x-ui": {
-          "group": "Season",
-          "order": 2,
-          "help": "Set this per server, not globally. An entry counts only in the season it names. To cancel a check-in, add an entry with negative points. Dated (day filled in): applied on that day and never takes the balance below 0. Undated (day empty, and every entry made before 0.6.0): applied after the season's check-ins, so it acts as a debt: -5 on 3 points shows 0, and later points pay it off first."
-        },
-        "items": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["userId", "points", "season", "reason"],
-          "properties": {
-            "userId": {
-              "type": "string",
-              "pattern": "^[0-9]{17,20}$",
-              "description": "The member's Discord user ID (enable Developer Mode in Discord, right-click the member, Copy User ID)."
-            },
-            "points": {
-              "type": "integer",
-              "minimum": -1000,
-              "maximum": 1000,
-              "description": "Positive adds points, negative takes them away."
-            },
-            "season": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9999,
-              "description": "Season this entry counts in, normally the current one. It is ignored in any other season."
-            },
-            "reason": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "Why, for whoever reads this list later. Not shown in Discord."
-            },
-            "day": {
-              "type": "string",
-              "pattern": "^$|^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
-              "description": "Day the entry applies on (YYYY-MM-DD), or empty for an undated entry."
-            }
-          }
-        }
-      },
-      "embed": {
+      "pagoEmbed": {
         "x-scope": "guild",
         "type": "object",
         "additionalProperties": false,
@@ -226,17 +32,24 @@
           "footer",
           "timestamp"
         ],
-        "description": "The embed under every /pago reply.",
+        "description": "The reply to a counted /pago, sent exactly as written.",
         "default": {
           "color": "#2ecc71",
-          "title": "🏆 Ranking de treinos",
+          "title": "",
           "url": "",
-          "description": "{ranking}",
-          "author": { "name": "", "url": "", "iconUrl": "" },
+          "description": "Pagou o treino!",
+          "author": {
+            "name": "",
+            "url": "",
+            "iconUrl": ""
+          },
           "thumbnailUrl": "",
           "imageUrl": "",
           "fields": [],
-          "footer": { "text": "Só um /pago por dia conta para o ranking.", "iconUrl": "" },
+          "footer": {
+            "text": "",
+            "iconUrl": ""
+          },
           "timestamp": false
         },
         "properties": {
@@ -250,7 +63,7 @@
             "type": "string",
             "maxLength": 256,
             "pattern": "^$|^[\\s\\S]*\\S[\\s\\S]*$",
-            "default": "🏆 Ranking de treinos",
+            "default": "",
             "description": "Title of the embed. Empty for no title."
           },
           "url": {
@@ -263,16 +76,20 @@
           "description": {
             "type": "string",
             "maxLength": 1000,
-            "pattern": "^(?:(?!\\{ranking\\})[\\s\\S])*\\{ranking\\}(?:(?!\\{ranking\\})[\\s\\S])*$",
-            "default": "{ranking}",
-            "description": "Text of the embed. {ranking} is replaced by the ranking, exactly once."
+            "pattern": "^$|^[\\s\\S]*\\S[\\s\\S]*$",
+            "default": "Pagou o treino!",
+            "description": "Text of the embed, sent as written. Discord renders its own markup here."
           },
           "author": {
             "type": "object",
             "additionalProperties": false,
             "required": ["name", "url", "iconUrl"],
             "description": "Line above the title. Omitted when its name is empty.",
-            "default": { "name": "", "url": "", "iconUrl": "" },
+            "default": {
+              "name": "",
+              "url": "",
+              "iconUrl": ""
+            },
             "properties": {
               "name": {
                 "type": "string",
@@ -344,13 +161,16 @@
             "additionalProperties": false,
             "required": ["text", "iconUrl"],
             "description": "Small text at the bottom. Omitted when its text is empty.",
-            "default": { "text": "Só um /pago por dia conta para o ranking.", "iconUrl": "" },
+            "default": {
+              "text": "",
+              "iconUrl": ""
+            },
             "properties": {
               "text": {
                 "type": "string",
                 "maxLength": 500,
                 "pattern": "^$|^[\\s\\S]*\\S[\\s\\S]*$",
-                "default": "Só um /pago por dia conta para o ranking."
+                "default": ""
               },
               "iconUrl": {
                 "type": "string",
@@ -367,25 +187,76 @@
           }
         },
         "x-ui": {
-          "group": "Embed",
+          "group": "/pago",
           "order": 1,
           "widget": "embed",
-          "help": "{ranking} in the description is replaced by the ranking. {season} works in every text.",
-          "previewValues": {
-            "season": "1",
-            "user": "<@111111111111111111>",
-            "total": "12 {pointLabelPlural}",
-            "gained": "2",
-            "streak": "4",
-            "multiplier": "2",
-            "week": "4/7",
-            "ranking": {
-              "when": "showMedals",
-              "true": "🥇 <@111111111111111111> — **12 {pointLabelPlural}**\n🥈 <@222222222222222222> — **9 {pointLabelPlural}**\n🥉 <@333333333333333333> — **7 {pointLabelPlural}**\n**4.** <@444444444444444444> — **1 {pointLabelSingular}**",
-              "false": "**1.** <@111111111111111111> — **12 {pointLabelPlural}**\n**2.** <@222222222222222222> — **9 {pointLabelPlural}**\n**3.** <@333333333333333333> — **7 {pointLabelPlural}**\n**4.** <@444444444444444444> — **1 {pointLabelSingular}**"
-            }
-          },
-          "previewMessages": ["countedMessage", "repeatMessage"]
+          "help": "Sent exactly as written. Discord renders its own markup: mentions such as <@USER_ID>, and timestamps such as <t:UNIX:R>, show in the description and in field values. An embed with nothing visible is sent as \"Pagou o treino!\"."
+        }
+      },
+      "imageTheme": {
+        "x-scope": "guild",
+        "type": "string",
+        "enum": ["night", "day"],
+        "default": "night",
+        "description": "Colours of the /stats and /ranking images. Night suits Discord's dark theme, day its light theme.",
+        "x-ui": {
+          "group": "/ranking and /stats",
+          "order": 1
+        }
+      },
+      "showFigure": {
+        "x-scope": "guild",
+        "type": "boolean",
+        "default": true,
+        "description": "Draw a figure on the /stats and /ranking images when figures are installed: the member's own on /stats, the season leader's on /ranking.",
+        "x-ui": {
+          "group": "/ranking and /stats",
+          "order": 2
+        }
+      },
+      "imageCooldownSeconds": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 300,
+        "default": 10,
+        "description": "Seconds a member waits between two /stats, or two /ranking.",
+        "x-ui": {
+          "group": "/ranking and /stats",
+          "order": 3,
+          "help": "0 turns the wait off."
+        }
+      },
+      "statsEphemeral": {
+        "x-scope": "guild",
+        "type": "boolean",
+        "default": false,
+        "description": "Show /stats only to the member who sent it.",
+        "x-ui": {
+          "group": "/ranking and /stats",
+          "order": 4
+        }
+      },
+      "rankingEphemeral": {
+        "x-scope": "guild",
+        "type": "boolean",
+        "default": false,
+        "description": "Show /ranking only to the member who sent it.",
+        "x-ui": {
+          "group": "/ranking and /stats",
+          "order": 5
+        }
+      },
+      "rankingSize": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 25,
+        "default": 25,
+        "description": "How many members the text ranking lists before it says how many more there are. The ranking image shows at most 10 of them.",
+        "x-ui": {
+          "group": "/ranking and /stats",
+          "order": 6
         }
       },
       "emptyRankingText": {
@@ -395,20 +266,65 @@
         "maxLength": 200,
         "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
         "default": "Ninguém pagou o treino ainda.",
-        "description": "Shown in the embed, and on the ranking image, while nobody has points in the current season.",
+        "description": "Shown on the ranking image, and in the text ranking of /stats and /ranking when the image cannot be sent, while nobody has points in the current season.",
         "x-ui": {
-          "group": "Embed",
-          "order": 2
+          "group": "/ranking and /stats",
+          "order": 7
         }
       },
       "showMedals": {
         "x-scope": "guild",
         "type": "boolean",
         "default": true,
-        "description": "Show 🥇 🥈 🥉 in the text ranking for the first three positions instead of numbers. Images always draw medals.",
+        "description": "Show 🥇 🥈 🥉 for the first three positions in the text ranking of /stats and /ranking, when their image cannot be sent, instead of numbers. Images always draw medals.",
         "x-ui": {
-          "group": "Embed",
-          "order": 3
+          "group": "/ranking and /stats",
+          "order": 8
+        }
+      },
+      "timezone": {
+        "x-scope": "guild",
+        "type": "string",
+        "enum": [
+          "America/Sao_Paulo",
+          "America/Manaus",
+          "America/Rio_Branco",
+          "America/Noronha",
+          "Europe/Lisbon",
+          "UTC"
+        ],
+        "default": "America/Sao_Paulo",
+        "description": "Timezone the /pago day is counted in. Each server can pick its own.",
+        "x-ui": {
+          "group": "Shared by all commands",
+          "order": 1,
+          "help": "A member's /pago counts once per day in this timezone. Changing it can skip a day: add the skipped day to pausedDays, or it counts as a missed day and breaks streaks."
+        }
+      },
+      "dayStartHour": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 23,
+        "default": 0,
+        "description": "Hour, in the timezone above, at which a new /pago day starts.",
+        "x-ui": {
+          "group": "Shared by all commands",
+          "order": 2,
+          "help": "0 is midnight. With 4, a /pago at 01:30 still counts for the previous day and the daily limit resets at 04:00. Changing it can skip a day: add the skipped day to pausedDays, or it counts as a missed day and breaks streaks."
+        }
+      },
+      "pointsPerCheckin": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 1,
+        "description": "Points one counted /pago is worth.",
+        "x-ui": {
+          "group": "Shared by all commands",
+          "order": 3,
+          "help": "The base the streak multiplier applies to. Applies to check-ins made after the change. Earlier check-ins keep the points they were recorded with."
         }
       },
       "pointLabelSingular": {
@@ -417,9 +333,9 @@
         "minLength": 1,
         "maxLength": 30,
         "default": "ponto",
-        "description": "Word after a total of exactly one, as in \"1 treino\". Also used, in capitals, on the /stats and /ranking images.",
+        "description": "Word after a total of exactly one, as in \"1 ponto\". Used in /pago's points line and on the /stats and /ranking images and their text fallback; the images show it in capitals.",
         "x-ui": {
-          "group": "Embed",
+          "group": "Shared by all commands",
           "order": 4
         }
       },
@@ -429,144 +345,154 @@
         "minLength": 1,
         "maxLength": 30,
         "default": "pontos",
-        "description": "Word after any other total, as in \"12 treinos\". Also used, in capitals, on the /stats and /ranking images.",
+        "description": "Word after any other total, as in \"12 pontos\". Used in /pago's points line and on the /stats and /ranking images and their text fallback; the images show it in capitals.",
         "x-ui": {
-          "group": "Embed",
+          "group": "Shared by all commands",
           "order": 5
         }
       },
-      "countedMessage": {
+      "streakSteps": {
         "x-scope": "guild",
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 300,
-        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-        "default": "✅ Treino pago, {user}! **+{gained}** · {streak} treinos seguidos · x{multiplier}. Você agora tem **{total}** no ranking.",
-        "description": "Message above the ranking when a /pago counts.",
+        "type": "array",
+        "maxItems": 4,
+        "default": [
+          {
+            "fromStreak": 3,
+            "multiplier": 2
+          },
+          {
+            "fromStreak": 5,
+            "multiplier": 3
+          }
+        ],
+        "description": "Multiplier a check-in earns from a run of consecutive check-ins.",
         "x-ui": {
-          "group": "Messages",
-          "order": 1,
-          "widget": "textarea",
-          "help": "{user} mentions the member, {total} is their total with its label, {season} is the season number, {gained} the points this check-in earned, {streak} the check-ins in a row including this one, {multiplier} this check-in's multiplier, {week} the check-in days in the last seven, as N/7."
-        }
-      },
-      "progressMessage": {
-        "x-scope": "guild",
-        "type": "string",
-        "maxLength": 200,
-        "default": "Próximo: x{nextMultiplier} no {nextAt}º treino seguido.",
-        "description": "Line under the counted message when a higher multiplier is next. Empty for none.",
-        "x-ui": {
-          "group": "Messages",
-          "order": 3,
-          "widget": "textarea",
-          "help": "Shown only after a counted /pago. {nextMultiplier} is the next multiplier, {nextAt} the streak it starts at, {streak} and {multiplier} as above."
-        }
-      },
-      "capMessage": {
-        "x-scope": "guild",
-        "type": "string",
-        "maxLength": 200,
-        "default": "Multiplicador máximo (x{multiplier}).",
-        "description": "Line under the counted message at the highest multiplier. Empty for none.",
-        "x-ui": {
-          "group": "Messages",
-          "order": 4,
-          "widget": "textarea",
-          "help": "Shown only after a counted /pago that earns a multiplier above 1 and no higher step is left. {multiplier} and {streak} as above."
-        }
-      },
-      "penaltyMessage": {
-        "x-scope": "guild",
-        "type": "string",
-        "maxLength": 200,
-        "default": "🔁 Nova sequência começando. A de {streakLost} treinos seguidos terminou (-{lost}).",
-        "description": "Private follow-up after a counted /pago when the member's last run ended with a penalty. Empty for none.",
-        "x-ui": {
-          "group": "Messages",
-          "order": 5,
-          "widget": "textarea",
-          "help": "Sent only to the member who checked in. {streakLost} is the run that ended, {lost} the points it took back. Nothing is sent when the break took no points. {user}, {total} and {season} work here too."
-        }
-      },
-      "restMessage": {
-        "x-scope": "guild",
-        "type": "string",
-        "maxLength": 200,
-        "default": "",
-        "description": "Private follow-up after a counted /pago when the member rested on rest days since their last check-in. Empty for none.",
-        "x-ui": {
-          "group": "Messages",
+          "group": "Shared by all commands",
           "order": 6,
-          "widget": "textarea",
-          "help": "Off by default: weekend rest is predictable. Sent only to the member who checked in, and only when a folga happened since their last check-in and no penalty was sent. Placeholders as in the message above."
+          "help": "From the Nth check-in in a row, each check-in earns the multiplier. When several steps apply the highest wins, so the multiplier never falls. An empty list gives flat scoring: every check-in is worth the base points. Applies to check-ins made after the change."
+        },
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fromStreak", "multiplier"],
+          "properties": {
+            "fromStreak": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 60,
+              "description": "The check-in in a row from which the step applies."
+            },
+            "multiplier": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 5,
+              "description": "Points multiplier of each check-in from that step on."
+            }
+          }
         }
       },
-      "repeatMessage": {
+      "streakPenalty": {
         "x-scope": "guild",
         "type": "string",
-        "minLength": 1,
-        "maxLength": 300,
-        "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-        "default": "⚠️ {user}, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.",
-        "description": "Message above the ranking when the member already used /pago that day.",
+        "enum": ["none", "bonus", "lastCheckin"],
+        "default": "bonus",
+        "description": "What a break takes back from the member when their run had reached a multiplier above 1.",
         "x-ui": {
-          "group": "Messages",
-          "order": 2,
-          "widget": "textarea",
-          "help": "Same placeholders as the message above. {gained}, {streak}, {multiplier} and {week} show the values stored for today's check-in."
-        }
-      },
-      "achievementMessage": {
-        "x-scope": "guild",
-        "type": "string",
-        "maxLength": 200,
-        "default": "🏅 Nova conquista: {achievement}!",
-        "description": "Line under a counted /pago that reaches a career badge tier: 10, 50, 150 or 365 treinos in all, or a run of 7, 30, 100 or 250 treinos seguidos. One line per tier reached. Empty for none.",
-        "x-ui": {
-          "group": "Messages",
+          "group": "Shared by all commands",
           "order": 7,
-          "widget": "textarea",
-          "help": "One line for each tier the check-in reached. {achievement} reads like 50 treinos (prata) or sequência máxima de 100 (ouro). {user}, {total} and {season} work here too. Empty turns the line off. Badges earned before 0.6.0 are not announced: only a tier a /pago reaches counts."
+          "help": "none takes nothing. bonus takes the points above 1 of the last check-in (with x2, one point). lastCheckin takes the whole last check-in. A break never takes a member below the balance they had before that check-in. One break costs once, however many days it lasts. Applies to check-ins made after the change."
         }
       },
-      "imageTheme": {
+      "restWeekdays": {
         "x-scope": "guild",
-        "type": "string",
-        "enum": ["night", "day"],
-        "default": "night",
-        "description": "Colours of the /stats and /ranking images. Night suits Discord's dark theme, day its light theme.",
-        "x-ui": { "group": "Images", "order": 1 }
+        "type": "array",
+        "maxItems": 6,
+        "default": ["sábado", "domingo"],
+        "description": "Days that never break a streak.",
+        "x-ui": {
+          "group": "Shared by all commands",
+          "order": 8,
+          "help": "A missed rest day is a folga: it earns nothing and the run continues. A check-in on a rest day still counts and grows the run. Duplicates are ignored. Applies to gaps that open after a member's next check-in, so a change does not reach a gap that is already open."
+        },
+        "items": {
+          "type": "string",
+          "enum": ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+        }
       },
-      "imageCooldownSeconds": {
+      "pausedDays": {
+        "x-scope": "guild",
+        "type": "array",
+        "maxItems": 100,
+        "default": [],
+        "description": "Dates (YYYY-MM-DD) of outages or holidays, for everyone.",
+        "x-ui": {
+          "group": "Shared by all commands",
+          "order": 9,
+          "help": "On a paused day no streak breaks and no penalty applies, including days already past. Points already earned are not re-priced: add an adjustment for those. Add the day before the next day's check-ins begin. Removing a day can shorten a career record, because the record counts the days stored now. A date that is not a real calendar date is ignored."
+        },
+        "items": {
+          "type": "string",
+          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"
+        }
+      },
+      "season": {
         "x-scope": "guild",
         "type": "integer",
-        "minimum": 0,
-        "maximum": 300,
-        "default": 10,
-        "description": "Seconds a member waits between two /stats, or two /ranking.",
-        "x-ui": { "group": "Images", "order": 2, "help": "0 turns the wait off." }
+        "minimum": 1,
+        "maximum": 9999,
+        "default": 1,
+        "description": "Season the ranking counts. Raise it to restart the ranking from zero.",
+        "x-ui": {
+          "group": "Shared by all commands",
+          "order": 10,
+          "help": "Nothing is deleted: earlier seasons stay stored, and setting the number back shows that season again. On the day the season changes everyone can /pago again. Raising it restarts every streak. Setting it back to an earlier season judges that season's last gap against today, so a member can take one penalty there."
+        }
       },
-      "statsEphemeral": {
+      "adjustments": {
         "x-scope": "guild",
-        "type": "boolean",
-        "default": false,
-        "description": "Show /stats only to the member who sent it.",
-        "x-ui": { "group": "Images", "order": 3 }
-      },
-      "rankingEphemeral": {
-        "x-scope": "guild",
-        "type": "boolean",
-        "default": false,
-        "description": "Show /ranking only to the member who sent it.",
-        "x-ui": { "group": "Images", "order": 4 }
-      },
-      "showFigure": {
-        "x-scope": "guild",
-        "type": "boolean",
-        "default": true,
-        "description": "Draw a figure on the /stats and /ranking images when figures are installed: the member's own on /stats, the season leader's on /ranking.",
-        "x-ui": { "group": "Images", "order": 5 }
+        "type": "array",
+        "maxItems": 100,
+        "default": [],
+        "description": "Points added to or taken from a member, on top of their check-ins.",
+        "x-ui": {
+          "group": "Shared by all commands",
+          "order": 11,
+          "help": "Set this per server, not globally. An entry counts only in the season it names. To cancel a check-in, add an entry with negative points. Dated (day filled in): applied on that day and never takes the balance below 0. Undated (day empty, and every entry made before 0.6.0): applied after the season's check-ins, so it acts as a debt: -5 on 3 points shows 0, and later points pay it off first."
+        },
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["userId", "points", "season", "reason"],
+          "properties": {
+            "userId": {
+              "type": "string",
+              "pattern": "^[0-9]{17,20}$",
+              "description": "The member's Discord user ID (enable Developer Mode in Discord, right-click the member, Copy User ID)."
+            },
+            "points": {
+              "type": "integer",
+              "minimum": -1000,
+              "maximum": 1000,
+              "description": "Positive adds points, negative takes them away."
+            },
+            "season": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999,
+              "description": "Season this entry counts in, normally the current one. It is ignored in any other season."
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Why, for whoever reads this list later. Not shown in Discord."
+            },
+            "day": {
+              "type": "string",
+              "pattern": "^$|^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+              "description": "Day the entry applies on (YYYY-MM-DD), or empty for an undated entry."
+            }
+          }
+        }
       }
     }
   },

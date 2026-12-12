@@ -1,5 +1,6 @@
 import type * as React from 'react';
 import { useId } from 'react';
+import { CollapsibleGroup } from './CollapsibleGroup';
 import { SchemaField } from './fields';
 import { EmbedDocumentContext } from './embed/EmbedDocumentContext';
 import { IdScopeContext } from './idScope';
@@ -40,13 +41,14 @@ export function SchemaForm(props: SchemaFormProps): React.JSX.Element {
   }
 
   const known = new Set<string>();
-  const groups = groupFields(schema, mode).map((group) => ({
-    title: group.title,
-    fields: group.fields.map(({ name, schema: fieldSchema }): FieldView => {
+  const groups = groupFields(schema, mode).map((group) => {
+    const groupKnown = new Set<string>();
+    const fields = group.fields.map(({ name, schema: fieldSchema }): FieldView => {
       const overridden = mode === 'global' || Object.hasOwn(value, name);
       const shown = effective[name];
       const pointer = pointerFor('', name);
       collectPointers(fieldSchema, pointer, shown, known);
+      collectPointers(fieldSchema, pointer, shown, groupKnown);
       return {
         name,
         schema: fieldSchema,
@@ -55,8 +57,14 @@ export function SchemaForm(props: SchemaFormProps): React.JSX.Element {
         shown,
         overridden,
       };
-    }),
-  }));
+    });
+    const groupErrors = errors.filter((error) => groupKnown.has(error.path));
+    return {
+      title: group.title,
+      fields,
+      errorKey: groupErrors.length > 0 ? JSON.stringify(groupErrors) : '',
+    };
+  });
   const unmatched = unmatchedErrors(errors, known);
 
   const write = (name: string, next: unknown): void => {
@@ -78,9 +86,15 @@ export function SchemaForm(props: SchemaFormProps): React.JSX.Element {
               </ul>
             </div>
           ) : null}
-          {groups.map((group) => (
-            <fieldset key={group.title ?? '(untitled)'} className="stack">
-              <legend>{group.title ?? 'General'}</legend>
+          {groups.map((group, index) => (
+            <CollapsibleGroup
+              key={group.title ?? '(untitled)'}
+              id={`${idScope}group-${String(index)}`}
+              title={group.title ?? 'General'}
+              count={group.fields.length}
+              errorKey={group.errorKey}
+              defaultOpen={index === 0}
+            >
               {group.fields.map((field) => {
                 const { name, label, pointer, schema: fieldSchema, shown, overridden } = field;
                 const actions: React.ReactNode =
@@ -134,7 +148,7 @@ export function SchemaForm(props: SchemaFormProps): React.JSX.Element {
                   />
                 );
               })}
-            </fieldset>
+            </CollapsibleGroup>
           ))}
         </div>
       </EmbedDocumentContext>

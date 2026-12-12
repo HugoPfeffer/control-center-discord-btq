@@ -1,11 +1,12 @@
 import type * as React from 'react';
-import { useContext } from 'react';
+import { Fragment, useContext } from 'react';
 import { errorsAt, fieldId, isRecord, pointerFor } from '../model';
 import { IdScopeContext } from '../idScope';
 import type { FieldError, PropertySchema } from '../types';
 import { CheckboxControl, ColorControl, TextControl, errorNodesFor } from './EmbedControls';
 import { DiscordJsonPanel } from './EmbedJson';
 import { EmbedPreview } from './EmbedPreview';
+import { DISCORD_FORMATTING } from './discordFormatting';
 import { declaredKeys, fieldItemSchema, readEmbed, type EmbedValue } from './shape';
 
 export interface EmbedFieldProps {
@@ -105,6 +106,34 @@ function childAt(
 /** Joins JSON pointer segments onto a parent pointer. */
 function at(parent: string, ...keys: string[]): string {
   return keys.reduce((pointer, key) => pointerFor(pointer, key), parent);
+}
+
+const FORMATTING_NOTE =
+  'These render in the description and in field values. Elsewhere Discord shows the raw text. Mentions in an embed never notify anyone. Copy IDs with Developer Mode (right-click, Copy ID).';
+
+/** The Discord formatting reference: closed by default, one line per syntax and one note. */
+function DiscordFormatting(): React.JSX.Element {
+  return (
+    <details className="formatting-ref">
+      <summary>Discord formatting</summary>
+      <dl>
+        {DISCORD_FORMATTING.map((row) => (
+          <Fragment key={row.syntax.join(' ')}>
+            <dt>
+              {row.syntax.map((syntax, index) => (
+                <Fragment key={syntax}>
+                  {index === 0 ? null : ' '}
+                  <code>{syntax}</code>
+                </Fragment>
+              ))}
+            </dt>
+            <dd>{row.note}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      <p className="muted">{FORMATTING_NOTE}</p>
+    </details>
+  );
 }
 
 /**
@@ -452,6 +481,7 @@ export function EmbedField(props: EmbedFieldProps): React.JSX.Element {
           disabled={disabled}
           onImport={onChange}
         />
+        <DiscordFormatting />
       </div>
       <div className="embed-preview-column">
         <EmbedPreview

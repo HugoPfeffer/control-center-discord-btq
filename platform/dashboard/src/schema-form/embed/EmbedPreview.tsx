@@ -185,12 +185,10 @@ export function EmbedPreview(props: EmbedPreviewProps): React.JSX.Element {
                     <SafeImage src={authorIcon} className="embed-author-icon" alt="" />
                   )}
                   {authorLink === undefined ? (
-                    <span className="embed-author-name">
-                      {renderMarkdown(authorName, { block: false })}
-                    </span>
+                    <span className="embed-author-name">{authorName}</span>
                   ) : (
                     <a className="md-link" href={authorLink} target="_blank" rel="noreferrer">
-                      {renderMarkdown(authorName, { block: false })}
+                      {authorName}
                     </a>
                   )}
                 </div>
@@ -198,10 +196,10 @@ export function EmbedPreview(props: EmbedPreviewProps): React.JSX.Element {
               {title === '' ? null : (
                 <div className="embed-title">
                   {titleLink === undefined ? (
-                    renderMarkdown(title, { block: false })
+                    renderMarkdown(title, { block: false, mode: 'emphasis' })
                   ) : (
                     <a className="md-link" href={titleLink} target="_blank" rel="noreferrer">
-                      {renderMarkdown(title, { block: false })}
+                      {renderMarkdown(title, { block: false, mode: 'emphasis' })}
                     </a>
                   )}
                 </div>
@@ -230,7 +228,7 @@ export function EmbedPreview(props: EmbedPreviewProps): React.JSX.Element {
                           }
                         >
                           <div className="embed-field-name">
-                            {renderMarkdown(fill(field.name), { block: false })}
+                            {renderMarkdown(fill(field.name), { block: false, mode: 'emphasis' })}
                           </div>
                           <div className="embed-field-value">
                             {renderMarkdown(fill(field.value), { block: true })}
@@ -249,9 +247,7 @@ export function EmbedPreview(props: EmbedPreviewProps): React.JSX.Element {
                   {footerText === '' || footerIcon === undefined ? null : (
                     <SafeImage src={footerIcon} className="embed-footer-icon" alt="" />
                   )}
-                  {footerText === '' ? null : (
-                    <span>{renderMarkdown(footerText, { block: false })}</span>
-                  )}
+                  {footerText === '' ? null : <span>{footerText}</span>}
                   {embed.timestamp === true ? (
                     <time className="embed-footer-time">
                       {footerText === '' ? time : ` • ${time}`}

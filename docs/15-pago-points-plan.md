@@ -2,6 +2,8 @@
 
 Last updated 2026-12-11. Status: decided (D-51, D-52). P1 to P3 are being built on branch `feat/pago-points`. Owner: Hugo.
 
+> **Note, 2026-12-12 (D-53, pago 0.7.0).** The scoring and the badges below are unchanged, but the messages are no longer templates. The seven message settings this plan describes (`countedMessage`, `repeatMessage`, `progressMessage`, `capMessage`, `achievementMessage`, `penaltyMessage`, `restMessage`), their placeholders and `fillTemplate` are gone. A counted `/pago` sends fixed pt-BR lines above the operator's `pagoEmbed`; the penalty line is fixed and private; a repeat gets a fixed private text. The rest notice is gone, with no replacement. Where this plan says otherwise about messages, `docs/16-pago-embed-plan.md` section 1a and `bots/pago/AGENTS.md` are current.
+
 ## Summary
 
 Points come from streaks. Treinos (check-ins) are still counted beside them.

@@ -84,6 +84,14 @@ function at<T>(items: readonly T[], index: number): T {
 
 const GUILD_KEYS = ['timezone', 'announceChannelId', 'reminderMinutes', 'notes'];
 
+/** Opens a top-level group by its title, unless it is open already. Other groups start closed. */
+async function expandGroup(user: ReturnType<typeof userEvent.setup>, title: string): Promise<void> {
+  const toggle = screen.getByRole('button', { name: new RegExp(`^${title}\\b`) });
+  if (toggle.getAttribute('aria-expanded') === 'false') {
+    await user.click(toggle);
+  }
+}
+
 describe('SchemaForm, global mode on the CS2 fixture', () => {
   it('renders labels, help text and the restart badge', () => {
     renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
@@ -131,6 +139,7 @@ describe('SchemaForm, global mode on the CS2 fixture', () => {
   it('adds, edits, moves and removes map pool items', async () => {
     const user = userEvent.setup();
     const { latest } = renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    await expandGroup(user, 'Maps');
 
     await user.click(screen.getByRole('button', { name: 'Add Map pool item' }));
     expect(latest()['mapPool']).toEqual([
@@ -151,8 +160,10 @@ describe('SchemaForm, global mode on the CS2 fixture', () => {
     expect(latest()['mapPool']).toMatchObject([{ slug: 'nova' }]);
   });
 
-  it('disables Remove on the only item when minItems is 1', () => {
+  it('disables Remove on the only item when minItems is 1', async () => {
+    const user = userEvent.setup();
     renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    await expandGroup(user, 'Maps');
     expect(screen.getByRole('button', { name: 'Remove item 1' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Add Map pool item' })).toBeEnabled();
   });
@@ -266,7 +277,10 @@ describe('SchemaForm disabled', () => {
       { schema: cs2, mode: 'global', disabled: true },
       defaultsOf(cs2),
     );
-    const controls = container.querySelectorAll('input, select, textarea, button');
+    // Group disclosure buttons stay enabled: collapsing a group changes no value.
+    const controls = container.querySelectorAll(
+      'input, select, textarea, button:not(.group-toggle)',
+    );
     expect(controls.length).toBeGreaterThan(0);
     for (const control of controls) {
       expect(control).toBeDisabled();
@@ -334,6 +348,7 @@ describe('SchemaForm number inputs', () => {
   it('Reset to default updates the displayed number', async () => {
     const user = userEvent.setup();
     renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    await expandGroup(user, 'Reminders');
     fireEvent.change(screen.getByLabelText('Reminder minutes'), { target: { value: '45' } });
     expect(screen.getByLabelText('Reminder minutes')).toHaveDisplayValue('45');
     await user.click(screen.getByRole('button', { name: 'Reset Reminder minutes to default' }));
@@ -343,10 +358,154 @@ describe('SchemaForm number inputs', () => {
   it('Reset to default shows the default after the number was cleared', async () => {
     const user = userEvent.setup();
     renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    await expandGroup(user, 'Reminders');
     const minutes = screen.getByLabelText('Reminder minutes');
     fireEvent.change(minutes, { target: { value: '45' } });
     await user.clear(minutes);
     await user.click(screen.getByRole('button', { name: 'Reset Reminder minutes to default' }));
     expect(screen.getByLabelText('Reminder minutes')).toHaveDisplayValue('30');
+  });
+});
+
+describe('SchemaForm collapsible groups', () => {
+  function toggleOf(title: string): HTMLElement {
+    return screen.getByRole('button', { name: new RegExp(`^${title}\\b`) });
+  }
+
+  function bodyOf(toggle: HTMLElement): HTMLElement {
+    const id = toggle.getAttribute('aria-controls');
+    if (id === null) {
+      throw new Error('toggle has no aria-controls');
+    }
+    const body = document.getElementById(id);
+    if (body === null) {
+      throw new Error(`no body with id ${id}`);
+    }
+    return body;
+  }
+
+  it('opens the first group and closes the others, with fields still mounted', () => {
+    renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    expect(toggleOf('General')).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleOf('Maps')).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleOf('Reminders')).toHaveAttribute('aria-expanded', 'false');
+    expect(bodyOf(toggleOf('Maps'))).toHaveAttribute('hidden');
+    expect(bodyOf(toggleOf('General'))).not.toHaveAttribute('hidden');
+    expect(screen.getByRole('group', { name: 'Maps' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Reminder minutes')).toBeInTheDocument();
+  });
+
+  it('names the untitled group General and counts its settings', () => {
+    renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    expect(screen.getByRole('group', { name: 'General' })).toBeInTheDocument();
+    expect(toggleOf('General')).toHaveTextContent('6 settings');
+    expect(toggleOf('Maps')).toHaveTextContent('1 setting');
+    expect(toggleOf('Maps')).not.toHaveTextContent('1 settings');
+    // The count is the button's description; the group name stays the bare title.
+    expect(toggleOf('General')).toHaveAccessibleDescription('6 settings');
+    expect(toggleOf('Maps')).toHaveAccessibleName('Maps');
+  });
+
+  it('toggles a group with the mouse, keeping its values', async () => {
+    const user = userEvent.setup();
+    renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    await user.click(toggleOf('Reminders'));
+    expect(toggleOf('Reminders')).toHaveAttribute('aria-expanded', 'true');
+    expect(bodyOf(toggleOf('Reminders'))).toBeVisible();
+    expect(screen.getByLabelText('Reminder minutes')).toHaveDisplayValue('30');
+
+    await user.click(toggleOf('Reminders'));
+    expect(toggleOf('Reminders')).toHaveAttribute('aria-expanded', 'false');
+    expect(bodyOf(toggleOf('Reminders'))).not.toBeVisible();
+    expect(screen.getByLabelText('Reminder minutes')).toHaveDisplayValue('30');
+  });
+
+  it('toggles a group from the keyboard through its button', async () => {
+    const user = userEvent.setup();
+    renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    toggleOf('Maps').focus();
+    await user.keyboard('{Enter}');
+    expect(toggleOf('Maps')).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard(' ');
+    expect(toggleOf('Maps')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps a draft typed into a group when it is collapsed and reopened', async () => {
+    const user = userEvent.setup();
+    const { latest } = renderForm({ schema: cs2, mode: 'global' }, defaultsOf(cs2));
+    await expandGroup(user, 'Maps');
+    await user.click(screen.getByRole('button', { name: 'Add Map pool item' }));
+    await user.type(at(screen.getAllByLabelText('Slug'), 1), 'nova');
+
+    await user.click(toggleOf('Maps'));
+    expect(bodyOf(toggleOf('Maps'))).not.toBeVisible();
+    expect(at(screen.getAllByLabelText('Slug'), 1)).toHaveValue('nova');
+
+    await user.click(toggleOf('Maps'));
+    expect(at(screen.getAllByLabelText('Slug'), 1)).toHaveValue('nova');
+    expect(latest()['mapPool']).toMatchObject([{ slug: 'mirage' }, { slug: 'nova' }]);
+  });
+
+  it('opens a closed group that holds a validation error, and lets the user close it', async () => {
+    const user = userEvent.setup();
+    const errors: FieldError[] = [{ path: '/reminderMinutes', message: 'too small' }];
+    renderForm({ schema: cs2, mode: 'global', errors }, defaultsOf(cs2));
+    expect(toggleOf('Reminders')).toHaveAttribute('aria-expanded', 'true');
+    expect(bodyOf(toggleOf('Reminders'))).toBeVisible();
+
+    await user.click(toggleOf('Reminders'));
+    expect(toggleOf('Reminders')).toHaveAttribute('aria-expanded', 'false');
+    expect(bodyOf(toggleOf('Reminders'))).not.toBeVisible();
+  });
+
+  it('opens a group when an error for one of its fields appears later', () => {
+    const props = { schema: cs2, mode: 'global' as const, onChange: () => undefined };
+    const { rerender } = render(<SchemaForm {...props} value={defaultsOf(cs2)} />);
+    expect(toggleOf('Maps')).toHaveAttribute('aria-expanded', 'false');
+
+    rerender(
+      <SchemaForm
+        {...props}
+        value={defaultsOf(cs2)}
+        errors={[{ path: '/mapPool/0/slug', message: 'slug must be lowercase' }]}
+      />,
+    );
+    expect(toggleOf('Maps')).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleOf('General')).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleOf('Reminders')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('works in guild mode: only guild fields are counted and an error opens its group', () => {
+    const inherited = defaultsOf(cs2);
+    const props = { schema: cs2, mode: 'guild' as const, inherited, onChange: () => undefined };
+    const { rerender } = render(<SchemaForm {...props} value={{}} />);
+    expect(toggleOf('General')).toHaveTextContent('3 settings');
+    expect(toggleOf('General')).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleOf('Reminders')).toHaveAttribute('aria-expanded', 'false');
+
+    rerender(
+      <SchemaForm
+        {...props}
+        value={{}}
+        errors={[{ path: '/reminderMinutes', message: 'too small' }]}
+      />,
+    );
+    expect(toggleOf('Reminders')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('gives every form its own ids, so two forms on one page never share aria-controls targets', () => {
+    const { container } = render(
+      <>
+        <SchemaForm schema={cs2} mode="global" value={defaultsOf(cs2)} onChange={() => undefined} />
+        <SchemaForm schema={cs2} mode="global" value={defaultsOf(cs2)} onChange={() => undefined} />
+      </>,
+    );
+    const toggles = [...container.querySelectorAll<HTMLElement>('button[aria-controls]')];
+    expect(toggles).toHaveLength(6);
+    const ids = toggles.map((toggle) => toggle.getAttribute('aria-controls'));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const toggle of toggles) {
+      expect(bodyOf(toggle)).toBeInTheDocument();
+    }
   });
 });

@@ -3,6 +3,132 @@
 
 export interface BotConfig {
   /**
+   * The reply to a counted /pago, sent exactly as written.
+   * Sent exactly as written. Discord renders its own markup: mentions such as <@USER_ID>, and timestamps such as <t:UNIX:R>, show in the description and in field values. An embed with nothing visible is sent as "Pagou o treino!".
+   * @scope guild
+   * @default {"color":"#2ecc71","title":"","url":"","description":"Pagou o treino!","author":{"name":"","url":"","iconUrl":""},"thumbnailUrl":"","imageUrl":"","fields":[],"footer":{"text":"","iconUrl":""},"timestamp":false}
+   */
+  pagoEmbed: {
+    /**
+     * Colour of the bar on the left of the embed.
+     * @default "#2ecc71"
+     */
+    color: string;
+    /**
+     * Title of the embed. Empty for no title.
+     * @default ""
+     */
+    title: string;
+    /**
+     * Where the title links to. Empty for no link.
+     * @default ""
+     */
+    url: string;
+    /**
+     * Text of the embed, sent as written. Discord renders its own markup here.
+     * @default "Pagou o treino!"
+     */
+    description: string;
+    /**
+     * Line above the title. Omitted when its name is empty.
+     * @default {"name":"","url":"","iconUrl":""}
+     */
+    author: {
+      /** @default "" */
+      name: string;
+      /** @default "" */
+      url: string;
+      /** @default "" */
+      iconUrl: string;
+    };
+    /**
+     * Small picture in the top right corner. Empty for none.
+     * @default ""
+     */
+    thumbnailUrl: string;
+    /**
+     * Large picture under the fields. Empty for none.
+     * @default ""
+     */
+    imageUrl: string;
+    /**
+     * Extra named blocks below the description.
+     * @default []
+     */
+    fields: Array<{
+      /** Heading of the field. */
+      name: string;
+      /** Text of the field. */
+      value: string;
+      /** Sits next to the previous inline field, up to three per row. */
+      inline: boolean;
+    }>;
+    /**
+     * Small text at the bottom. Omitted when its text is empty.
+     * @default {"text":"","iconUrl":""}
+     */
+    footer: {
+      /** @default "" */
+      text: string;
+      /** @default "" */
+      iconUrl: string;
+    };
+    /**
+     * Show the time the reply was sent.
+     * @default false
+     */
+    timestamp: boolean;
+  };
+  /**
+   * Colours of the /stats and /ranking images. Night suits Discord's dark theme, day its light theme.
+   * @scope guild
+   * @default "night"
+   */
+  imageTheme: 'night' | 'day';
+  /**
+   * Draw a figure on the /stats and /ranking images when figures are installed: the member's own on /stats, the season leader's on /ranking.
+   * @scope guild
+   * @default true
+   */
+  showFigure: boolean;
+  /**
+   * Seconds a member waits between two /stats, or two /ranking.
+   * 0 turns the wait off.
+   * @scope guild
+   * @default 10
+   */
+  imageCooldownSeconds: number;
+  /**
+   * Show /stats only to the member who sent it.
+   * @scope guild
+   * @default false
+   */
+  statsEphemeral: boolean;
+  /**
+   * Show /ranking only to the member who sent it.
+   * @scope guild
+   * @default false
+   */
+  rankingEphemeral: boolean;
+  /**
+   * How many members the text ranking lists before it says how many more there are. The ranking image shows at most 10 of them.
+   * @scope guild
+   * @default 25
+   */
+  rankingSize: number;
+  /**
+   * Shown on the ranking image, and in the text ranking of /stats and /ranking when the image cannot be sent, while nobody has points in the current season.
+   * @scope guild
+   * @default "Ninguém pagou o treino ainda."
+   */
+  emptyRankingText: string;
+  /**
+   * Show 🥇 🥈 🥉 for the first three positions in the text ranking of /stats and /ranking, when their image cannot be sent, instead of numbers. Images always draw medals.
+   * @scope guild
+   * @default true
+   */
+  showMedals: boolean;
+  /**
    * Timezone the /pago day is counted in. Each server can pick its own.
    * A member's /pago counts once per day in this timezone. Changing it can skip a day: add the skipped day to pausedDays, or it counts as a missed day and breaks streaks.
    * @scope guild
@@ -30,11 +156,17 @@ export interface BotConfig {
    */
   pointsPerCheckin: number;
   /**
-   * How many members the ranking lists before it says how many more there are. The ranking image shows at most 10 of them.
+   * Word after a total of exactly one, as in "1 ponto". Used in /pago's points line and on the /stats and /ranking images and their text fallback; the images show it in capitals.
    * @scope guild
-   * @default 25
+   * @default "ponto"
    */
-  rankingSize: number;
+  pointLabelSingular: string;
+  /**
+   * Word after any other total, as in "12 pontos". Used in /pago's points line and on the /stats and /ranking images and their text fallback; the images show it in capitals.
+   * @scope guild
+   * @default "pontos"
+   */
+  pointLabelPlural: string;
   /**
    * Multiplier a check-in earns from a run of consecutive check-ins.
    * From the Nth check-in in a row, each check-in earns the multiplier. When several steps apply the highest wins, so the multiplier never falls. An empty list gives flat scoring: every check-in is worth the base points. Applies to check-ins made after the change.
@@ -93,185 +225,4 @@ export interface BotConfig {
     /** Day the entry applies on (YYYY-MM-DD), or empty for an undated entry. */
     day?: string;
   }>;
-  /**
-   * The embed under every /pago reply.
-   * {ranking} in the description is replaced by the ranking. {season} works in every text.
-   * @scope guild
-   * @default {"color":"#2ecc71","title":"🏆 Ranking de treinos","url":"","description":"{ranking}","author":{"name":"","url":"","iconUrl":""},"thumbnailUrl":"","imageUrl":"","fields":[],"footer":{"text":"Só um /pago por dia conta para o ranking.","iconUrl":""},"timestamp":false}
-   */
-  embed: {
-    /**
-     * Colour of the bar on the left of the embed.
-     * @default "#2ecc71"
-     */
-    color: string;
-    /**
-     * Title of the embed. Empty for no title.
-     * @default "🏆 Ranking de treinos"
-     */
-    title: string;
-    /**
-     * Where the title links to. Empty for no link.
-     * @default ""
-     */
-    url: string;
-    /**
-     * Text of the embed. {ranking} is replaced by the ranking, exactly once.
-     * @default "{ranking}"
-     */
-    description: string;
-    /**
-     * Line above the title. Omitted when its name is empty.
-     * @default {"name":"","url":"","iconUrl":""}
-     */
-    author: {
-      /** @default "" */
-      name: string;
-      /** @default "" */
-      url: string;
-      /** @default "" */
-      iconUrl: string;
-    };
-    /**
-     * Small picture in the top right corner. Empty for none.
-     * @default ""
-     */
-    thumbnailUrl: string;
-    /**
-     * Large picture under the fields. Empty for none.
-     * @default ""
-     */
-    imageUrl: string;
-    /**
-     * Extra named blocks below the description.
-     * @default []
-     */
-    fields: Array<{
-      /** Heading of the field. */
-      name: string;
-      /** Text of the field. */
-      value: string;
-      /** Sits next to the previous inline field, up to three per row. */
-      inline: boolean;
-    }>;
-    /**
-     * Small text at the bottom. Omitted when its text is empty.
-     * @default {"text":"Só um /pago por dia conta para o ranking.","iconUrl":""}
-     */
-    footer: {
-      /** @default "Só um /pago por dia conta para o ranking." */
-      text: string;
-      /** @default "" */
-      iconUrl: string;
-    };
-    /**
-     * Show the time the reply was sent.
-     * @default false
-     */
-    timestamp: boolean;
-  };
-  /**
-   * Shown in the embed, and on the ranking image, while nobody has points in the current season.
-   * @scope guild
-   * @default "Ninguém pagou o treino ainda."
-   */
-  emptyRankingText: string;
-  /**
-   * Show 🥇 🥈 🥉 in the text ranking for the first three positions instead of numbers. Images always draw medals.
-   * @scope guild
-   * @default true
-   */
-  showMedals: boolean;
-  /**
-   * Word after a total of exactly one, as in "1 treino". Also used, in capitals, on the /stats and /ranking images.
-   * @scope guild
-   * @default "ponto"
-   */
-  pointLabelSingular: string;
-  /**
-   * Word after any other total, as in "12 treinos". Also used, in capitals, on the /stats and /ranking images.
-   * @scope guild
-   * @default "pontos"
-   */
-  pointLabelPlural: string;
-  /**
-   * Message above the ranking when a /pago counts.
-   * {user} mentions the member, {total} is their total with its label, {season} is the season number, {gained} the points this check-in earned, {streak} the check-ins in a row including this one, {multiplier} this check-in's multiplier, {week} the check-in days in the last seven, as N/7.
-   * @scope guild
-   * @default "✅ Treino pago, {user}! **+{gained}** · {streak} treinos seguidos · x{multiplier}. Você agora tem **{total}** no ranking."
-   */
-  countedMessage: string;
-  /**
-   * Line under the counted message when a higher multiplier is next. Empty for none.
-   * Shown only after a counted /pago. {nextMultiplier} is the next multiplier, {nextAt} the streak it starts at, {streak} and {multiplier} as above.
-   * @scope guild
-   * @default "Próximo: x{nextMultiplier} no {nextAt}º treino seguido."
-   */
-  progressMessage: string;
-  /**
-   * Line under the counted message at the highest multiplier. Empty for none.
-   * Shown only after a counted /pago that earns a multiplier above 1 and no higher step is left. {multiplier} and {streak} as above.
-   * @scope guild
-   * @default "Multiplicador máximo (x{multiplier})."
-   */
-  capMessage: string;
-  /**
-   * Private follow-up after a counted /pago when the member's last run ended with a penalty. Empty for none.
-   * Sent only to the member who checked in. {streakLost} is the run that ended, {lost} the points it took back. Nothing is sent when the break took no points. {user}, {total} and {season} work here too.
-   * @scope guild
-   * @default "🔁 Nova sequência começando. A de {streakLost} treinos seguidos terminou (-{lost})."
-   */
-  penaltyMessage: string;
-  /**
-   * Private follow-up after a counted /pago when the member rested on rest days since their last check-in. Empty for none.
-   * Off by default: weekend rest is predictable. Sent only to the member who checked in, and only when a folga happened since their last check-in and no penalty was sent. Placeholders as in the message above.
-   * @scope guild
-   * @default ""
-   */
-  restMessage: string;
-  /**
-   * Message above the ranking when the member already used /pago that day.
-   * Same placeholders as the message above. {gained}, {streak}, {multiplier} and {week} show the values stored for today's check-in.
-   * @scope guild
-   * @default "⚠️ {user}, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking."
-   */
-  repeatMessage: string;
-  /**
-   * Line under a counted /pago that reaches a career badge tier: 10, 50, 150 or 365 treinos in all, or a run of 7, 30, 100 or 250 treinos seguidos. One line per tier reached. Empty for none.
-   * One line for each tier the check-in reached. {achievement} reads like 50 treinos (prata) or sequência máxima de 100 (ouro). {user}, {total} and {season} work here too. Empty turns the line off. Badges earned before 0.6.0 are not announced: only a tier a /pago reaches counts.
-   * @scope guild
-   * @default "🏅 Nova conquista: {achievement}!"
-   */
-  achievementMessage: string;
-  /**
-   * Colours of the /stats and /ranking images. Night suits Discord's dark theme, day its light theme.
-   * @scope guild
-   * @default "night"
-   */
-  imageTheme: 'night' | 'day';
-  /**
-   * Seconds a member waits between two /stats, or two /ranking.
-   * 0 turns the wait off.
-   * @scope guild
-   * @default 10
-   */
-  imageCooldownSeconds: number;
-  /**
-   * Show /stats only to the member who sent it.
-   * @scope guild
-   * @default false
-   */
-  statsEphemeral: boolean;
-  /**
-   * Show /ranking only to the member who sent it.
-   * @scope guild
-   * @default false
-   */
-  rankingEphemeral: boolean;
-  /**
-   * Draw a figure on the /stats and /ranking images when figures are installed: the member's own on /stats, the season leader's on /ranking.
-   * @scope guild
-   * @default true
-   */
-  showFigure: boolean;
 }

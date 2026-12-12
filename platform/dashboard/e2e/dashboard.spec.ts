@@ -230,6 +230,9 @@ test('renders a rich schema and flags restart-required changes', async ({ page }
   const globalTab = page.getByRole('tabpanel', { name: 'Global', exact: true });
   // The default map pool has two items, so each item's Slug field carries the same label.
   await expect(globalTab.getByLabel('Slug', { exact: true }).first()).toBeVisible();
+  // Only the first group starts open. Open the two groups that hold the fields this test uses.
+  await globalTab.getByRole('button', { name: /^Appearance\b/ }).click();
+  await globalTab.getByRole('button', { name: /^Behaviour\b/ }).click();
   await expect(globalTab.getByLabel('Embed color', { exact: true })).toBeVisible();
 
   await globalTab.getByLabel('Mode', { exact: true }).selectOption('loud');

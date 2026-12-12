@@ -68,9 +68,28 @@ const bot = defineBot<BotConfig>({
           day: result.day,
           season: result.season,
         });
+        if (!result.counted) {
+          // A repeat is private: the public placeholder goes, then the fixed text
+          // follows as an ephemeral message. A failure is logged, never rethrown.
+          try {
+            await interaction.deleteReply();
+          } catch (err) {
+            ctx.logger.error('pago could not delete its placeholder', { err });
+          }
+          try {
+            await interaction.followUp({
+              content: result.content,
+              flags: MessageFlags.Ephemeral,
+              allowedMentions: { parse: [] },
+            });
+          } catch (err) {
+            ctx.logger.error('pago repeat reply failed', { err });
+          }
+          return;
+        }
         await interaction.editReply({
+          // The fixed points lines (ranking.ts) above the guild's embed (pago-embed.ts).
           content: result.content,
-          // The API embed as built by ranking.ts; discord.js takes it as it is.
           embeds: [result.embed],
           // The names are there to be read, not to notify anyone.
           allowedMentions: { parse: [] },

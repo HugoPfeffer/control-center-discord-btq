@@ -1,15 +1,9 @@
-/** What one /pago does, without Discord: price and record the attempt, then describe the ranking. */
+/** What one /pago does, without Discord: price and record the attempt, then build the reply. */
 import type { BotConfig } from './config.generated.js';
-import { careerStats, foldSeason, memberTotals, priceCheckin, rulesFrom } from './points.js';
+import { buildPagoEmbed, type PagoApiEmbed } from './pago-embed.js';
+import { careerStats, memberTotals, priceCheckin, rulesFrom } from './points.js';
 import { newAchievements } from './profile.js';
-import {
-  buildPrivateContent,
-  buildRanking,
-  buildRankingEmbed,
-  buildReplyContent,
-  dayKey,
-  type RankingEmbed,
-} from './ranking.js';
+import { buildPrivateContent, buildReplyContent, dayKey } from './ranking.js';
 import { badgeName } from './replies.js';
 import type { CheckinStore } from './store.js';
 
@@ -23,17 +17,21 @@ export interface PagoRequest {
   settings: BotConfig;
 }
 
-export interface PagoResult {
-  /** False when the member had already checked in today. */
-  counted: boolean;
-  day: string;
-  season: number;
-  /** The public reply's text, above the embed. */
-  content: string;
-  /** The ephemeral follow-up; '' when there is nothing to say. */
-  privateContent: string;
-  embed: RankingEmbed;
-}
+/** The private reply to a repeated /pago. Fixed text, not configurable (D-53). */
+export const REPEAT_TEXT = 'Você já pagou o treino hoje. Só um /pago por dia conta.';
+
+export type PagoResult =
+  | {
+      counted: true;
+      day: string;
+      season: number;
+      /** The fixed lines above the embed: points, streak, next step, badges. */
+      content: string;
+      /** The private follow-up (the streak penalty); '' when there is nothing to say. */
+      privateContent: string;
+      embed: PagoApiEmbed;
+    }
+  | { counted: false; day: string; season: number; content: string };
 
 export async function runPago(request: PagoRequest): Promise<PagoResult> {
   const { store, guildId, userId, settings } = request;
@@ -59,19 +57,18 @@ export async function runPago(request: PagoRequest): Promise<PagoResult> {
   const pricing = priceCheckin(priorRows, day, rulesFrom(settings), pausedDays, adjustments);
   const counted = await store.recordCheckin(guildId, season, userId, day, pricing);
 
+  if (!counted) return { counted: false, day, season, content: REPEAT_TEXT };
+
   // Only a counted check-in can reach a tier. Both sides are evaluated on today,
   // so today's row is a check-in on both; the day is only added to `after`, and a
   // day already in the career (from an earlier season) adds nothing.
-  const achievements = counted
-    ? newAchievements(
-        careerStats(career, day, pausedDays),
-        careerStats([...career, { day, restMask: pricing.restMask }], day, pausedDays),
-      ).map((achievement) => badgeName(achievement))
-    : [];
+  const achievements = newAchievements(
+    careerStats(career, day, pausedDays),
+    careerStats([...career, { day, restMask: pricing.restMask }], day, pausedDays),
+  ).map((achievement) => badgeName(achievement));
 
-  const seasonRows = await store.loadSeasonRows(guildId, season);
   const members = memberTotals({
-    rows: seasonRows,
+    rows: await store.loadSeasonRows(guildId, season),
     adjustments: settings.adjustments,
     season,
     today: day,
@@ -79,51 +76,22 @@ export async function runPago(request: PagoRequest): Promise<PagoResult> {
   });
   const total = members.find((member) => member.userId === userId)?.total ?? 0;
 
-  // A repeat describes today's stored check-in, not the attempt that did not count.
-  let gained = pricing.points;
-  let multiplier = pricing.multiplier;
-  let streak = pricing.streak;
-  if (!counted) {
-    const memberRows = seasonRows.filter((row) => row.userId === userId);
-    const stored = memberRows.find((row) => row.day === day);
-    if (stored !== undefined) {
-      gained = stored.points;
-      multiplier = stored.multiplier;
-    }
-    streak = foldSeason({ rows: memberRows, adjustments: [], today: day, pausedDays }).streak;
-  }
-
   return {
-    counted,
+    counted: true,
     day,
     season,
     content: buildReplyContent(
       {
-        userId,
-        counted,
         total,
-        season,
-        gained,
-        streak,
-        multiplier,
-        week: pricing.week,
+        gained: pricing.points,
+        streak: pricing.streak,
+        multiplier: pricing.multiplier,
         next: pricing.next,
         achievements,
       },
       settings,
     ),
-    privateContent: buildPrivateContent(
-      {
-        userId,
-        counted,
-        total,
-        season,
-        lost: pricing.lost,
-        streakLost: pricing.streakLost,
-        folgasSinceLastCheckin: pricing.folgasSinceLastCheckin,
-      },
-      settings,
-    ),
-    embed: buildRankingEmbed(buildRanking(members), season, settings, request.now),
+    privateContent: buildPrivateContent({ lost: pricing.lost, streakLost: pricing.streakLost }),
+    embed: buildPagoEmbed(settings.pagoEmbed, request.now),
   };
 }

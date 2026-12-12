@@ -702,80 +702,34 @@ describe('EmbedPreview message above the embed', () => {
 describe('EmbedField with the pago manifest', () => {
   const pago = JSON.parse(readFileSync(pagoManifest, 'utf8')) as { configSchema: ConfigSchema };
 
-  it('renders the real ranking embed with placeholders filled and markdown bold', () => {
+  it('shows the manifest default description when nothing is stored', () => {
     setup({ schema: pago.configSchema, initial: {} });
-    const preview = region();
-    expect(within(preview).getByText('🏆 Ranking de treinos')).toBeInTheDocument();
-    // The defaults print the four sample members with medals: 12, 9, 7 and 1 pontos.
-    expect(within(preview).getByText('9 pontos', { selector: 'strong' })).toBeInTheDocument();
-    expect(preview.querySelector('.discord')).toHaveTextContent('🥉 @user — 7 pontos');
-    expect(preview.querySelector('.discord')).toHaveTextContent('4. @user — 1 ponto');
-    const message = preview.querySelector('.discord');
-    expect(message).not.toHaveTextContent('{ranking}');
-    expect(message).not.toHaveTextContent('{season}');
+    expect(region().querySelector('.discord')).toHaveTextContent('Pagou o treino!');
   });
 
-  it('switches the message above the embed between counted, repeat and none', () => {
+  it('renders the /pago embed with its default text in the preview', () => {
+    const initial = { pagoEmbed: pago.configSchema.properties?.['pagoEmbed']?.default };
+    setup({ schema: pago.configSchema, initial });
+    expect(region().querySelector('.discord')).toHaveTextContent('Pagou o treino!');
+  });
+
+  it('edits the /pago description and shows the text as written, with the counter', () => {
     const { onDoc } = setup({ schema: pago.configSchema, initial: {} });
-    const select = screen.getByLabelText('Message above the embed');
-    expect(select).toHaveValue('countedMessage');
-    expect(region()).toHaveTextContent(
-      'Treino pago, @user! +2 · 4 treinos seguidos · x2. Você agora tem 12 pontos no ranking.',
-    );
-
-    fireEvent.change(select, { target: { value: 'repeatMessage' } });
-    expect(region()).toHaveTextContent('você já usou /pago hoje');
-
-    fireEvent.change(select, { target: { value: '' } });
-    expect(region()).not.toHaveTextContent('Treino pago');
-    expect(region()).not.toHaveTextContent('você já usou');
-
-    fireEvent.change(select, { target: { value: 'countedMessage' } });
-    fireEvent.change(screen.getByLabelText('Counted message'), {
-      target: { value: 'Novo {user}, {total}!' },
-    });
-    expect(region()).toHaveTextContent('Novo @user, 12 pontos!');
-    expect(onDoc).toHaveBeenCalledTimes(1);
-    expect(onDoc.mock.lastCall?.[0]).toMatchObject({ countedMessage: 'Novo {user}, {total}!' });
-  });
-
-  it('switches the ranking preview between medals and numbers with Show medals', () => {
-    setup({ schema: pago.configSchema, initial: {} });
-    const discord = (): Element | null => region().querySelector('.discord');
-    expect(discord()).toHaveTextContent('🥇');
-    expect(discord()).not.toHaveTextContent('**1.**');
-
-    fireEvent.click(screen.getByRole('checkbox', { name: /medals/i }));
-    expect(discord()).not.toHaveTextContent('🥇');
-    expect(discord()).toHaveTextContent('1. @user — 12 pontos');
-    expect(discord()).toHaveTextContent('3. @user — 7 pontos');
-  });
-
-  it('follows the point labels in the ranking and total previews', () => {
-    setup({ schema: pago.configSchema, initial: {} });
-    expect(region().querySelector('.discord')).toHaveTextContent('1 ponto');
-
-    fireEvent.change(screen.getByLabelText('Point label singular'), {
-      target: { value: 'sessão' },
-    });
-    fireEvent.change(screen.getByLabelText('Point label plural'), {
-      target: { value: 'sessões' },
-    });
-    expect(region().querySelector('.discord')).toHaveTextContent('4. @user — 1 sessão');
-    expect(region().querySelector('.discord')).toHaveTextContent('🥇 @user — 12 sessões');
-    expect(region().querySelector('.discord')).not.toHaveTextContent('12 pontos');
-  });
-
-  it('lists the pago sample values under the preview', () => {
-    setup({ schema: pago.configSchema, initial: {} });
-    expect(region()).toHaveTextContent(
-      'Placeholders are filled with sample values: {season}, {user}, {total}, {gained}, {streak}, {multiplier}, {week}, {ranking}.',
-    );
-  });
-
-  it('lets the author edit the ranking description and shows the counter', () => {
-    setup({ schema: pago.configSchema, initial: {} });
     expect(screen.getByText(/characters across the embed/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Description (markdown works)'), {
+      target: { value: 'Pagou, {user}!' },
+    });
+    // pagoEmbed declares no sample values: braces are not placeholders and stay as written.
+    expect(region().querySelector('.discord')).toHaveTextContent('Pagou, {user}!');
+    expect(onDoc.mock.lastCall?.[0]).toMatchObject({
+      pagoEmbed: { description: 'Pagou, {user}!' },
+    });
+  });
+
+  it('shows no message selector and no placeholder samples for pagoEmbed', () => {
+    setup({ schema: pago.configSchema, initial: {} });
+    expect(screen.queryByLabelText('Message above the embed')).toBeNull();
+    expect(region()).not.toHaveTextContent('Placeholders are filled with sample values');
   });
 });
 
@@ -1197,5 +1151,97 @@ describe('EmbedField image upload (D-48)', () => {
       expect(screen.getByRole('button', { name: `Upload image for ${label}` })).toBeDisabled();
       expect(screen.getByLabelText(`Image file for ${label}`)).toBeDisabled();
     }
+  });
+});
+
+describe('Discord formatting reference', () => {
+  const SYNTAX = [
+    '<@USER_ID>',
+    '<@&ROLE_ID>',
+    '<#CHANNEL_ID>',
+    '<t:UNIX>',
+    '<t:UNIX:STYLE>',
+    't T d D f F s S R',
+    '<:NAME:ID>',
+    '<a:NAME:ID>',
+  ];
+
+  it('is closed by default and lists every syntax of the spec table, and nothing else', () => {
+    const { container } = setup();
+    const details = container.querySelector('details.formatting-ref');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    expect(details?.querySelector('summary')).toHaveTextContent('Discord formatting');
+    const codes = Array.from(details?.querySelectorAll('code') ?? [], (code) => code.textContent);
+    expect(codes).toEqual(SYNTAX);
+    expect(details?.querySelectorAll('dt')).toHaveLength(6);
+    expect(details).toHaveTextContent(
+      'These render in the description and in field values. Elsewhere Discord shows the raw text. Mentions in an embed never notify anyone. Copy IDs with Developer Mode (right-click, Copy ID).',
+    );
+  });
+});
+
+describe('Discord formatting in the preview', () => {
+  const body = (): Element | null => region().querySelector('.embed-description');
+
+  it('shows each listed syntax in the description the way Discord does', () => {
+    setup();
+    const description = screen.getByLabelText('Description (markdown works)');
+    const type = (value: string): void => {
+      fireEvent.change(description, { target: { value } });
+    };
+
+    type('<@1>');
+    expect(body()?.querySelector('.md-mention')).toHaveTextContent('@user');
+    type('<@&2>');
+    expect(body()?.querySelector('.md-mention')).toHaveTextContent('@role');
+    type('<#3>');
+    expect(body()?.querySelector('.md-mention')).toHaveTextContent('#channel');
+
+    for (const style of ['t', 'T', 'd', 'D', 'f', 'F', 's', 'S', 'R']) {
+      type(`<t:1700000000:${style}>`);
+      expect(body()?.querySelector('time'), style).not.toBeNull();
+    }
+    type('<t:1700000000>');
+    expect(body()?.querySelector('time')).not.toBeNull();
+
+    type('<:wave:123456>');
+    expect(body()?.querySelector('img.md-emoji')).toHaveAttribute(
+      'src',
+      'https://cdn.discordapp.com/emojis/123456.png',
+    );
+    type('<a:spin:987654>');
+    expect(body()?.querySelector('img.md-emoji')).toHaveAttribute(
+      'src',
+      'https://cdn.discordapp.com/emojis/987654.gif',
+    );
+  });
+
+  it('keeps the same syntax raw in the title, the field names and the footer', () => {
+    const raw = '<@1> <@&2> <#3> <t:1700000000:R> [a](https://x.y) <:e:4>';
+    setup({
+      initial: {
+        embed: {
+          ...BASE_EMBED,
+          title: `**${raw}**`,
+          author: { name: raw, url: '', iconUrl: '' },
+          fields: [{ name: raw, value: 'v', inline: false }],
+          footer: { text: raw, iconUrl: '' },
+        },
+      },
+    });
+    const preview = region();
+    const title = preview.querySelector('.embed-title');
+    expect(title?.querySelector('strong')?.textContent).toBe(raw);
+    expect(title?.querySelector('.md-mention, .md-time, a, img')).toBeNull();
+    const name = preview.querySelector('.embed-field-name');
+    expect(name?.textContent).toBe(raw);
+    expect(name?.querySelector('.md-mention, .md-time, a, img')).toBeNull();
+    const footer = preview.querySelector('.embed-footer span');
+    expect(footer?.textContent).toBe(raw);
+    expect(footer?.querySelector('*')).toBeNull();
+    const author = preview.querySelector('.embed-author-name');
+    expect(author?.textContent).toBe(raw);
+    expect(author?.querySelector('*')).toBeNull();
   });
 });

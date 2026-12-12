@@ -6,17 +6,15 @@ import {
   buildReplyContent,
   dayKey,
   embedColorValue,
-  fillTemplate,
+  MAX_CONTENT_LENGTH,
   MAX_RANKING_LINES,
   pointsLabel,
   rank,
 } from '../src/ranking.js';
-import type { MemberSeason } from '../src/ranking.js';
-import type { BotConfig } from '../src/config.generated.js';
-import { manifestConfig, manifestFile, type SchemaNode } from './helpers.js';
+import type { MemberSeason, ReplyFacts } from '../src/ranking.js';
+import { manifestConfig } from './helpers.js';
 
 const config = await manifestConfig();
-const file = await manifestFile();
 const DEFAULTS = config.defaults();
 
 describe('dayKey', () => {
@@ -150,23 +148,6 @@ describe('pointsLabel', () => {
   });
 });
 
-describe('fillTemplate', () => {
-  it('replaces known placeholders and leaves everything else as written', () => {
-    expect(fillTemplate('{user} tem {total} {unknown} {', { user: 'A', total: '3' })).toBe(
-      'A tem 3 {unknown} {',
-    );
-  });
-
-  it('does not mistake names every object inherits for placeholders', () => {
-    const template = '{constructor} {toString} {valueOf} {__proto__} {hasOwnProperty}';
-    expect(fillTemplate(template, { user: 'A' })).toBe(template);
-  });
-
-  it('does not expand a placeholder that arrives inside a value', () => {
-    expect(fillTemplate('{user}', { user: '{total}', total: '3' })).toBe('{total}');
-  });
-});
-
 describe('embedColorValue', () => {
   it('reads the hex the dashboard colour picker stores', () => {
     expect(embedColorValue('#2ecc71')).toBe(0x2ecc71);
@@ -182,18 +163,11 @@ describe('buildRankingEmbed', () => {
     { userId: '333', total: 2 },
     { userId: '444', total: 1 },
   ];
-  const embedWith = (overrides: Partial<BotConfig['embed']>): BotConfig['embed'] => ({
-    ...DEFAULTS.embed,
-    ...overrides,
-  });
-  const settingsWith = (
-    overrides: Partial<BotConfig['embed']>,
-    rest: Partial<BotConfig> = {},
-  ): BotConfig => ({ ...DEFAULTS, ...rest, embed: embedWith(overrides) });
+  /** The labels of 0.5.0, under which the frozen look is byte-for-byte what 0.5.0 sent. */
+  const V050_LABELS = { pointLabelSingular: 'treino', pointLabelPlural: 'treinos' };
 
-  it('on the manifest defaults looks the way it did before the settings existed', () => {
+  it('on the manifest defaults is the frozen text fallback, medals on', () => {
     expect(buildRankingEmbed(rows, 1, DEFAULTS, NOW)).toEqual({
-      title: '🏆 Ranking de treinos',
       description: [
         '🥇 <@111> — **12 pontos**',
         '🥈 <@222> — **7 pontos**',
@@ -201,163 +175,64 @@ describe('buildRankingEmbed', () => {
         '**4.** <@444> — **1 ponto**',
       ].join('\n'),
       color: 0x2ecc71,
+      title: '🏆 Ranking de treinos',
       footer: { text: 'Só um /pago por dia conta para o ranking.' },
     });
   });
 
-  it('shows the empty text in place of {ranking} while nobody has points', () => {
-    expect(buildRankingEmbed([], 1, DEFAULTS, NOW).description).toBe(
-      'Ninguém pagou o treino ainda.',
-    );
-    const settings = settingsWith(
-      { description: '**Hoje:** {ranking}' },
-      { emptyRankingText: 'Vazio.' },
-    );
-    expect(buildRankingEmbed([], 1, settings, NOW).description).toBe('**Hoje:** Vazio.');
-  });
-
-  it('fills {season} in every text', () => {
-    const embed = buildRankingEmbed(
-      rows.slice(0, 1),
-      3,
-      settingsWith({
-        title: 'Temporada {season}',
-        description: 'Temporada {season}: {ranking}',
-        author: { name: 'T{season}', url: '', iconUrl: '' },
-        fields: [{ name: 'S{season}', value: 'v{season}', inline: true }],
-        footer: { text: 'F{season}', iconUrl: '' },
-      }),
-      NOW,
-    );
-    expect(embed.title).toBe('Temporada 3');
-    expect(embed.description).toBe('Temporada 3: 🥇 <@111> — **12 pontos**');
-    expect(embed.author).toEqual({ name: 'T3' });
-    expect(embed.fields).toEqual([{ name: 'S3', value: 'v3', inline: true }]);
-    expect(embed.footer).toEqual({ text: 'F3' });
-  });
-
-  it('puts the ranking where {ranking} stands, with the text around it kept', () => {
-    const embed = buildRankingEmbed(
-      rows.slice(0, 1),
-      1,
-      settingsWith({ description: 'Antes\n{ranking}\nDepois' }),
-      NOW,
-    );
-    expect(embed.description).toBe('Antes\n🥇 <@111> — **12 pontos**\nDepois');
-  });
-
-  it('fills {ranking} with the ranking text once, never re-templating it', () => {
-    const embed = buildRankingEmbed(
-      rows.slice(0, 1),
-      2,
-      settingsWith({ description: '{ranking}' }, { pointLabelPlural: '{season}' }),
-      NOW,
-    );
-    expect(embed.description).toBe('🥇 <@111> — **12 {season}**');
-  });
-
-  it('leaves {ranking} as written in every text other than the description', () => {
-    const embed = buildRankingEmbed(
-      rows,
-      1,
-      settingsWith({
-        title: '{ranking}',
-        author: { name: '{ranking}', url: '', iconUrl: '' },
-        fields: [{ name: '{ranking}', value: '{ranking}', inline: false }],
-        footer: { text: '{ranking}', iconUrl: '' },
-      }),
-      NOW,
-    );
-    expect(embed.title).toBe('{ranking}');
-    expect(embed.author).toEqual({ name: '{ranking}' });
-    expect(embed.fields).toEqual([{ name: '{ranking}', value: '{ranking}', inline: false }]);
-    expect(embed.footer).toEqual({ text: '{ranking}' });
-  });
-
-  it('omits every empty key, and a footer icon without footer text', () => {
-    const embed = buildRankingEmbed(
-      rows,
-      1,
-      settingsWith({
-        title: '',
-        url: '',
-        author: { name: '', url: 'https://exemplo.com/', iconUrl: 'https://exemplo.com/a.png' },
-        thumbnailUrl: '',
-        imageUrl: '',
-        fields: [],
-        footer: { text: '', iconUrl: 'https://exemplo.com/f.png' },
-      }),
-      NOW,
-    );
-    expect(Object.keys(embed).sort()).toEqual(['color', 'description']);
-  });
-
-  it('maps the links and pictures to Discord keys and keeps icons with their text', () => {
-    const embed = buildRankingEmbed(
-      rows,
-      1,
-      settingsWith({
-        url: 'https://exemplo.com/',
-        author: {
-          name: 'Pago',
-          url: 'https://exemplo.com/a',
-          iconUrl: 'https://exemplo.com/a.png',
-        },
-        thumbnailUrl: 'https://exemplo.com/t.png',
-        imageUrl: 'https://exemplo.com/i.png',
-        footer: { text: 'Rodapé', iconUrl: 'https://exemplo.com/f.png' },
-      }),
-      NOW,
-    );
-    expect(embed.url).toBe('https://exemplo.com/');
-    expect(embed.author).toEqual({
-      name: 'Pago',
-      url: 'https://exemplo.com/a',
-      icon_url: 'https://exemplo.com/a.png',
+  it('under the 0.5.0 labels is the 0.5.0 text fallback, medals off', () => {
+    expect(
+      buildRankingEmbed(rows, 1, { ...DEFAULTS, ...V050_LABELS, showMedals: false }, NOW),
+    ).toEqual({
+      description: [
+        '**1.** <@111> — **12 treinos**',
+        '**2.** <@222> — **7 treinos**',
+        '**3.** <@333> — **2 treinos**',
+        '**4.** <@444> — **1 treino**',
+      ].join('\n'),
+      color: 0x2ecc71,
+      title: '🏆 Ranking de treinos',
+      footer: { text: 'Só um /pago por dia conta para o ranking.' },
     });
-    expect(embed.thumbnail).toEqual({ url: 'https://exemplo.com/t.png' });
-    expect(embed.image).toEqual({ url: 'https://exemplo.com/i.png' });
-    expect(embed.footer).toEqual({ text: 'Rodapé', icon_url: 'https://exemplo.com/f.png' });
   });
 
-  it('adds the time only when the timestamp is on', () => {
-    expect(buildRankingEmbed(rows, 1, DEFAULTS, NOW)).not.toHaveProperty('timestamp');
-    const embed = buildRankingEmbed(rows, 1, settingsWith({ timestamp: true }), NOW);
-    expect(embed.timestamp).toBe('2026-12-08T12:00:00.000Z');
+  it('on the manifest defaults shows the empty text while nobody has points', () => {
+    expect(buildRankingEmbed([], 1, DEFAULTS, NOW)).toEqual({
+      description: 'Ninguém pagou o treino ainda.',
+      color: 0x2ecc71,
+      title: '🏆 Ranking de treinos',
+      footer: { text: 'Só um /pago por dia conta para o ranking.' },
+    });
   });
 
-  it('keeps the fields in order, with their inline flag', () => {
-    const embed = buildRankingEmbed(
-      rows,
-      1,
-      settingsWith({
-        fields: [
-          { name: 'Um', value: 'primeiro', inline: true },
-          { name: 'Dois', value: 'segundo', inline: false },
-        ],
-      }),
-      NOW,
+  it('on the manifest defaults counts the members past rankingSize', () => {
+    expect(buildRankingEmbed(rows, 1, { ...DEFAULTS, rankingSize: 3 }, NOW)).toEqual({
+      description: [
+        '🥇 <@111> — **12 pontos**',
+        '🥈 <@222> — **7 pontos**',
+        '🥉 <@333> — **2 pontos**',
+        '… e mais 1 participante',
+      ].join('\n'),
+      color: 0x2ecc71,
+      title: '🏆 Ranking de treinos',
+      footer: { text: 'Só um /pago por dia conta para o ranking.' },
+    });
+  });
+
+  it('reads no embed configuration: the /pago embed never changes it', () => {
+    const pagoEmbed = {
+      ...DEFAULTS.pagoEmbed,
+      color: '#ff0000',
+      title: 'Outro título',
+      description: 'Outra descrição',
+      footer: { text: 'Outro rodapé', iconUrl: '' },
+      timestamp: true,
+    };
+    // The whole guild configuration, as images.ts passes it.
+    const settings = { ...DEFAULTS, pagoEmbed };
+    expect(buildRankingEmbed(rows, 3, settings, NOW)).toEqual(
+      buildRankingEmbed(rows, 1, DEFAULTS, NOW),
     );
-    expect(embed.fields).toEqual([
-      { name: 'Um', value: 'primeiro', inline: true },
-      { name: 'Dois', value: 'segundo', inline: false },
-    ]);
-  });
-
-  it('numbers every position when medals are off', () => {
-    const lines = buildRankingEmbed(rows, 1, { ...DEFAULTS, showMedals: false }, NOW).description;
-    expect(lines.split('\n')[0]).toBe('**1.** <@111> — **12 pontos**');
-  });
-
-  it('lists as many members as rankingSize says, then counts the rest', () => {
-    const lines = buildRankingEmbed(
-      rows,
-      1,
-      { ...DEFAULTS, rankingSize: 3 },
-      NOW,
-    ).description.split('\n');
-    expect(lines).toHaveLength(4);
-    expect(lines.at(-1)).toBe('… e mais 1 participante');
   });
 
   it('never lists more than the cap, whatever rankingSize says', () => {
@@ -378,76 +253,7 @@ describe('buildRankingEmbed', () => {
     expect(config.schema.properties['rankingSize']?.['maximum']).toBe(MAX_RANKING_LINES);
   });
 
-  it('pins the preview samples in the manifest to what the code prints for the four sample members, both ways', () => {
-    const at = (second: number) => new Date(Date.UTC(2026, 11, 1, 0, 0, second));
-    // Four members, no ties: 12, 9, 7 and 1 pontos.
-    const totals = [
-      { userId: '111111111111111111', total: 12, checkins: 4, lastAt: at(4) },
-      { userId: '222222222222222222', total: 9, checkins: 3, lastAt: at(3) },
-      { userId: '333333333333333333', total: 7, checkins: 2, lastAt: at(2) },
-      { userId: '444444444444444444', total: 1, checkins: 1, lastAt: at(1) },
-    ];
-    const ranked = buildRanking(totals);
-    // The dashboard fills {field} from the current values; the defaults are the values pinned here.
-    const labels = {
-      pointLabelSingular: DEFAULTS.pointLabelSingular,
-      pointLabelPlural: DEFAULTS.pointLabelPlural,
-    };
-    const filled = (sample: string): string => fillTemplate(sample, labels);
-    const samples = file.configSchema.properties['embed']?.['x-ui']?.previewValues;
-    const ranking = samples?.['ranking'];
-    if (typeof ranking !== 'object') throw new Error('ranking must be a conditional sample');
-    expect(ranking.when).toBe('showMedals');
-    expect(file.configSchema.properties['showMedals']?.type).toBe('boolean');
-
-    const printedWithMedals = buildRankingEmbed(
-      ranked,
-      1,
-      { ...DEFAULTS, showMedals: true },
-      NOW,
-    ).description;
-    const printedWithNumbers = buildRankingEmbed(
-      ranked,
-      1,
-      { ...DEFAULTS, showMedals: false },
-      NOW,
-    ).description;
-    expect(filled(ranking.true)).toBe(printedWithMedals);
-    expect(filled(ranking.false)).toBe(printedWithNumbers);
-
-    expect(samples?.['user']).toBe('<@111111111111111111>');
-    const total = samples?.['total'];
-    if (typeof total !== 'string') throw new Error('total must be a string sample');
-    expect(filled(total)).toBe(pointsLabel(12, DEFAULTS));
-    expect(samples?.['season']).toBe('1');
-  });
-
-  it('fits Discord limits in the worst case the manifest allows', () => {
-    const shape = file.configSchema.properties['embed']?.properties ?? {};
-    const limit = (node?: SchemaNode): number => node?.maxLength ?? 0;
-    const authorShape = shape['author']?.properties ?? {};
-    const footerShape = shape['footer']?.properties ?? {};
-    const fieldShape = shape['fields']?.items?.properties ?? {};
-    // Plain ASCII at full length, so code points and UTF-16 units agree.
-    const plain = (n: number): string => 'x'.repeat(n);
-
-    // Every text at its maximum. The description keeps {ranking}, which the
-    // ranking replaces; it is the one text that holds a placeholder.
-    const worstEmbed = embedWith({
-      title: plain(limit(shape['title'])),
-      description: `${'y'.repeat(limit(shape['description']) - '{ranking}'.length)}{ranking}`,
-      author: { name: plain(limit(authorShape['name'])), url: '', iconUrl: '' },
-      fields: Array.from({ length: shape['fields']?.maxItems ?? 0 }, () => ({
-        name: plain(limit(fieldShape['name'])),
-        value: plain(limit(fieldShape['value'])),
-        inline: false,
-      })),
-      footer: { text: plain(limit(footerShape['text'])), iconUrl: '' },
-    });
-    expect(config.validate({ version: 1, global: { embed: worstEmbed }, guilds: {} }).ok).toBe(
-      true,
-    );
-
+  it('fits Discord limits in the worst case the frozen embed can print', () => {
     // The longest ranking the code can print: every line numbered (no medals,
     // "**25.**"), 20-digit ids, 30-character labels, and nine-digit negative
     // totals, distinct so each position is printed. Then 1 000 000 more members,
@@ -463,152 +269,77 @@ describe('buildRankingEmbed', () => {
     const embed = buildRankingEmbed(
       [...top, ...hidden],
       9999,
-      settingsWith(worstEmbed, {
+      {
+        ...DEFAULTS,
         showMedals: false,
-        pointLabelSingular: plain(30),
-        pointLabelPlural: plain(30),
-      }),
+        pointLabelSingular: 'x'.repeat(30),
+        pointLabelPlural: 'x'.repeat(30),
+      },
       NOW,
     );
     expect(embed.description.split('\n').at(-1)).toBe('… e mais 1000000 participantes');
 
-    // Each text against its Discord limit, by code points (what the manifest's
-    // maxLength counts) and by UTF-16 units (`.length`). The free text here is
-    // ASCII, so the two agree; with astral characters such as emoji only the
-    // code-point bound is guaranteed (see AGENTS.md invariant 15).
+    // Each text against its Discord limit, by code points and by UTF-16 units.
     const limits: [string, string, number][] = [
       ['title', embed.title ?? '', 256],
       ['description', embed.description, 4096],
-      ['author.name', embed.author?.name ?? '', 256],
       ['footer.text', embed.footer?.text ?? '', 2048],
-      ...(embed.fields ?? []).flatMap((field): [string, string, number][] => [
-        ['field.name', field.name, 256],
-        ['field.value', field.value, 1024],
-      ]),
     ];
     for (const [label, value, max] of limits) {
       expect(Array.from(value).length, label).toBeLessThanOrEqual(max);
       expect(value.length, label).toBeLessThanOrEqual(max);
     }
-    expect(embed.fields?.length ?? 0).toBeLessThanOrEqual(25);
 
-    const all = [
-      embed.title ?? '',
-      embed.description,
-      embed.author?.name ?? '',
-      embed.footer?.text ?? '',
-      ...(embed.fields ?? []).flatMap((field) => [field.name, field.value]),
-    ];
+    const all = [embed.title ?? '', embed.description, embed.footer?.text ?? ''];
     const codePoints = all.reduce((sum, value) => sum + Array.from(value).length, 0);
     const units = all.reduce((sum, value) => sum + value.length, 0);
-    // The longest text the manifest allows, measured: 3012 description (991 plus 2021 of ranking), 256 title, 256 author, 500 footer, 5 fields of 350.
-    expect(codePoints).toBe(5774);
-    expect(units).toBe(5774);
+    expect(codePoints).toBe(2082);
+    expect(units).toBe(2083);
     expect(units).toBeLessThanOrEqual(6000);
-  });
-
-  it('sends a link in the normalised form new URL() gives it', () => {
-    const embed = buildRankingEmbed(
-      rows,
-      1,
-      settingsWith({ url: 'http:///exemplo.com/a b', thumbnailUrl: 'HTTPS://Exemplo.com' }),
-      NOW,
-    );
-    expect(embed.url).toBe('http://exemplo.com/a%20b');
-    expect(embed.thumbnail).toEqual({ url: 'https://exemplo.com/' });
-  });
-
-  it('leaves out a link that new URL() rejects, or one that is not http or https, and sends the rest', () => {
-    const bad = [
-      'https://[',
-      'https://a:b:c',
-      'https://%zz',
-      'ftp://exemplo.com/a.png',
-      'javascript:alert(1)',
-    ];
-    for (const link of bad) {
-      const embed = buildRankingEmbed(
-        rows,
-        1,
-        settingsWith({
-          title: 'Título',
-          url: link,
-          author: { name: 'Pago', url: link, iconUrl: link },
-          thumbnailUrl: link,
-          imageUrl: link,
-          footer: { text: 'Rodapé', iconUrl: link },
-        }),
-        NOW,
-      );
-      expect(embed.url, link).toBeUndefined();
-      expect(embed.author, link).toEqual({ name: 'Pago' });
-      expect(embed.thumbnail, link).toBeUndefined();
-      expect(embed.image, link).toBeUndefined();
-      expect(embed.footer, link).toEqual({ text: 'Rodapé' });
-      expect(embed.title, link).toBe('Título');
-      expect(embed.description.split('\n')[0], link).toContain('<@111>');
-    }
-
-    const kept = buildRankingEmbed(
-      rows,
-      1,
-      settingsWith({
-        url: 'https://exemplo.com/',
-        author: { name: 'Pago', url: 'http://exemplo.com/a', iconUrl: 'https://exemplo.com/i.png' },
-        thumbnailUrl: 'https://exemplo.com/t.png',
-        imageUrl: 'http://exemplo.com/g.png',
-        footer: { text: 'Rodapé', iconUrl: 'https://exemplo.com/f.png' },
-      }),
-      NOW,
-    );
-    expect(kept.url).toBe('https://exemplo.com/');
-    expect(kept.author).toEqual({
-      name: 'Pago',
-      url: 'http://exemplo.com/a',
-      icon_url: 'https://exemplo.com/i.png',
-    });
-    expect(kept.thumbnail).toEqual({ url: 'https://exemplo.com/t.png' });
-    expect(kept.image).toEqual({ url: 'http://exemplo.com/g.png' });
-    expect(kept.footer).toEqual({ text: 'Rodapé', icon_url: 'https://exemplo.com/f.png' });
-  });
-
-  it('falls back to the bare {ranking} when the description is missing', () => {
-    const { description: _missing, ...rest } = DEFAULTS.embed;
-    const embed = buildRankingEmbed(
-      rows,
-      1,
-      { ...DEFAULTS, embed: rest as BotConfig['embed'] },
-      NOW,
-    );
-    expect(embed.description).toBe(buildRankingEmbed(rows, 1, DEFAULTS, NOW).description);
-    expect(embed.color).toBe(0x2ecc71);
   });
 });
 
 describe('buildReplyContent', () => {
-  const counted = {
-    userId: '111',
-    counted: true,
+  const counted: ReplyFacts = {
     total: 4,
-    season: 2,
     gained: 2,
     streak: 4,
     multiplier: 2,
-    week: 4,
     next: { multiplier: 3, atStreak: 5 },
   };
-  const repeat = { ...counted, counted: false };
+  const COUNTED_LINE =
+    '✅ **+2** · 4 treinos seguidos · x2. Você agora tem **4 pontos** no ranking.';
 
   it('on the defaults confirms a counted check-in, then the next step', () => {
     expect(buildReplyContent(counted, DEFAULTS)).toBe(
-      '✅ Treino pago, <@111>! **+2** · 4 treinos seguidos · x2. Você agora tem **4 pontos** no ranking.\nPróximo: x3 no 5º treino seguido.',
+      `${COUNTED_LINE}\nPróximo: x3 no 5º treino seguido.`,
     );
   });
 
-  it('on the defaults shows the cap instead of a next step at the top multiplier', () => {
+  it('says "1 treino seguido" for a run of one and "N treinos seguidos" otherwise', () => {
+    const first = { total: 1, gained: 1, streak: 1, multiplier: 1, next: null };
+    expect(buildReplyContent(first, DEFAULTS)).toBe(
+      '✅ **+1** · 1 treino seguido · x1. Você agora tem **1 ponto** no ranking.',
+    );
+    expect(buildReplyContent({ ...first, streak: 2, total: 2 }, DEFAULTS)).toBe(
+      '✅ **+1** · 2 treinos seguidos · x1. Você agora tem **2 pontos** no ranking.',
+    );
+  });
+
+  it('writes the total with the configured labels', () => {
+    const labels = { pointLabelSingular: 'treino', pointLabelPlural: 'treinos' };
+    expect(buildReplyContent({ ...counted, next: null, multiplier: 1 }, labels)).toBe(
+      '✅ **+2** · 4 treinos seguidos · x1. Você agora tem **4 treinos** no ranking.',
+    );
+    expect(
+      buildReplyContent({ ...counted, total: -1, next: null, multiplier: 1 }, labels),
+    ).toContain('**-1 treino**');
+  });
+
+  it('shows the cap instead of a next step at the top multiplier', () => {
     const content = buildReplyContent({ ...counted, multiplier: 3, next: null }, DEFAULTS);
     expect(content.split('\n')).toEqual([
-      '✅ Treino pago, <@111>! **+2** · 4 treinos seguidos · x3. Você agora tem **4 pontos** no ranking.',
+      '✅ **+2** · 4 treinos seguidos · x3. Você agora tem **4 pontos** no ranking.',
       'Multiplicador máximo (x3).',
     ]);
   });
@@ -618,229 +349,133 @@ describe('buildReplyContent', () => {
     expect(content.split('\n')).toHaveLength(1);
   });
 
-  it('shows only the repeat line to a repeat caller, whatever the facts', () => {
-    expect(buildReplyContent(repeat, DEFAULTS)).toBe(
-      '⚠️ <@111>, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.',
-    );
-  });
-
-  it('fills week, gained and the progress placeholders in the configured templates', () => {
-    const settings = {
-      ...DEFAULTS,
-      countedMessage: '{user}: +{gained}, semana {week}, {total} na temporada {season}',
-      progressMessage: '{multiplier} agora, x{nextMultiplier} em {nextAt} ({streak})',
-      repeatMessage: 'De novo, {user}? Hoje {gained} na semana {week}.',
-    };
-    expect(buildReplyContent(counted, settings).split('\n')).toEqual([
-      '<@111>: +2, semana 4/7, 4 pontos na temporada 2',
-      '2 agora, x3 em 5 (4)',
-    ]);
-    expect(buildReplyContent(repeat, settings)).toBe('De novo, <@111>? Hoje 2 na semana 4/7.');
-  });
-
-  it('drops a line whose template is empty', () => {
-    const settings = { ...DEFAULTS, progressMessage: '', capMessage: '' };
-    expect(buildReplyContent(counted, settings)).toBe(
-      '✅ Treino pago, <@111>! **+2** · 4 treinos seguidos · x2. Você agora tem **4 pontos** no ranking.',
-    );
-    expect(buildReplyContent({ ...counted, next: null }, settings)).not.toContain('\n');
-  });
-
-  it('fits in a Discord message at the longest template the manifest allows', () => {
-    const limit = Number(config.schema.properties['countedMessage']?.['maxLength'] ?? 0);
-    const template = '{total}'.repeat(Math.floor(limit / '{total}'.length));
-    const content = buildReplyContent(
-      { ...counted, userId: '1234567890123456789', total: -2_000_000_000, next: null },
-      {
-        ...DEFAULTS,
-        countedMessage: template,
-        pointLabelSingular: 'x'.repeat(30),
-        pointLabelPlural: 'x'.repeat(30),
-      },
-    );
-    expect(content.length).toBeLessThanOrEqual(2000);
-  });
-
-  it('stays within 2000 code units when progress and cap lines are long too', () => {
-    const huge = { ...counted, userId: '1234567890123456789', total: -2_000_000_000 };
-    const labels = { pointLabelSingular: 'x'.repeat(30), pointLabelPlural: 'x'.repeat(30) };
-    const progress = buildReplyContent(
-      { ...huge, next: { multiplier: 2, atStreak: 3 } },
-      {
-        ...DEFAULTS,
-        ...labels,
-        countedMessage: '{total}'.repeat(28),
-        progressMessage: '{total}'.repeat(28),
-      },
-    );
-    expect(progress.length).toBeLessThanOrEqual(2000);
-    expect(progress.endsWith('…')).toBe(true);
-    const cap = buildReplyContent(
-      { ...huge, multiplier: 3, next: null },
-      {
-        ...DEFAULTS,
-        ...labels,
-        countedMessage: '{total}'.repeat(28),
-        capMessage: '{total}'.repeat(28),
-      },
-    );
-    expect(cap.length).toBeLessThanOrEqual(2000);
-    expect(cap.endsWith('…')).toBe(true);
-  });
-
-  it('leaves content of exactly 2000 units as it is, and never splits a surrogate pair', () => {
-    const settings = { ...DEFAULTS, countedMessage: 'a'.repeat(1999) + '😀' };
-    const fits = buildReplyContent(
-      { ...counted, counted: true, next: null, multiplier: 1 },
-      settings,
-    );
-    expect(fits.length).toBeLessThanOrEqual(2000);
-    const exact = buildReplyContent(
-      { ...counted, next: null, multiplier: 1 },
-      { ...DEFAULTS, countedMessage: 'a'.repeat(2000), repeatMessage: '' },
-    );
-    expect(exact).toBe('a'.repeat(2000));
-    // The emoji's high surrogate lands on unit 1999: it is dropped with its low half.
-    const clipped = buildReplyContent(
-      { ...counted, next: null, multiplier: 1 },
-      { ...DEFAULTS, countedMessage: 'a'.repeat(1998) + '😀' + 'b'.repeat(10) },
-    );
-    expect(clipped).toBe('a'.repeat(1998) + '…');
-    expect(clipped.length).toBe(1999);
-  });
-
-  it('appends one achievement line per tier, after the cap line, on a counted check-in only', () => {
-    const settings = {
-      ...DEFAULTS,
-      achievementMessage: '🏅 Nova conquista: {achievement}!',
-    };
+  it('appends one badge line per tier, after the cap line', () => {
     const achieved = {
       ...counted,
       multiplier: 3,
       next: null,
       achievements: ['10 treinos (bronze)', 'sequência máxima de 7 (bronze)'],
     };
-    expect(buildReplyContent(achieved, settings).split('\n')).toEqual([
-      '✅ Treino pago, <@111>! **+2** · 4 treinos seguidos · x3. Você agora tem **4 pontos** no ranking.',
+    expect(buildReplyContent(achieved, DEFAULTS).split('\n')).toEqual([
+      '✅ **+2** · 4 treinos seguidos · x3. Você agora tem **4 pontos** no ranking.',
       'Multiplicador máximo (x3).',
       '🏅 Nova conquista: 10 treinos (bronze)!',
       '🏅 Nova conquista: sequência máxima de 7 (bronze)!',
     ]);
-    expect(buildReplyContent({ ...achieved, counted: false }, settings)).toBe(
-      '⚠️ <@111>, você já usou `/pago` hoje. Esta tentativa não conta pontos para o ranking.',
-    );
   });
 
-  it('fills user, total, season and achievement in the achievement template', () => {
-    const settings = {
-      ...DEFAULTS,
-      achievementMessage: '{user} chegou a {achievement}: {total}, temporada {season}.',
-    };
-    const line = buildReplyContent(
-      { ...counted, next: null, multiplier: 1, achievements: ['50 treinos (prata)'] },
-      settings,
-    ).split('\n')[1];
-    expect(line).toBe('<@111> chegou a 50 treinos (prata): 4 pontos, temporada 2.');
-  });
-
-  it('drops the achievement lines when their template is empty', () => {
-    const settings = { ...DEFAULTS, achievementMessage: '' };
+  it('appends the badge line after the next step too, and none for an empty list', () => {
     expect(
-      buildReplyContent(
-        { ...counted, next: null, multiplier: 1, achievements: ['10 treinos (bronze)'] },
-        settings,
-      ),
-    ).not.toContain('\n');
+      buildReplyContent({ ...counted, achievements: ['50 treinos (prata)'] }, DEFAULTS).split('\n'),
+    ).toEqual([
+      COUNTED_LINE,
+      'Próximo: x3 no 5º treino seguido.',
+      '🏅 Nova conquista: 50 treinos (prata)!',
+    ]);
+    expect(buildReplyContent({ ...counted, achievements: [] }, DEFAULTS)).toBe(
+      buildReplyContent(counted, DEFAULTS),
+    );
   });
 
-  it('stays within 2000 code units when achievement lines are maxed too', () => {
-    const huge = { ...counted, userId: '1234567890123456789', total: -2_000_000_000 };
-    const content = buildReplyContent(
-      {
-        ...huge,
-        counted: true,
-        next: null,
-        multiplier: 1,
-        achievements: Array.from({ length: 12 }, () => 'sequência máxima de 250 (pago)'),
-      },
-      {
-        ...DEFAULTS,
-        pointLabelSingular: 'x'.repeat(30),
-        pointLabelPlural: 'x'.repeat(30),
-        achievementMessage: '{user} {total} {season} {achievement} '.repeat(5),
-      },
-    );
-    expect(content.length).toBeLessThanOrEqual(2000);
-    expect(content.endsWith('…')).toBe(true);
+  describe(`clips to ${String(MAX_CONTENT_LENGTH)} UTF-16 units`, () => {
+    const flat = { ...counted, next: null, multiplier: 1 };
+    // Everything before the badge text of a single badge line.
+    const before = `${buildReplyContent(flat, DEFAULTS)}\n🏅 Nova conquista: `;
+    const withBadge = (badge: string) =>
+      buildReplyContent({ ...flat, achievements: [badge] }, DEFAULTS);
+
+    it('is 2000 units', () => {
+      expect(MAX_CONTENT_LENGTH).toBe(2000);
+    });
+
+    it('leaves content of exactly 2000 units as it is', () => {
+      const badge = 'a'.repeat(MAX_CONTENT_LENGTH - before.length - '!'.length);
+      const content = withBadge(badge);
+      expect(content).toBe(`${before}${badge}!`);
+      expect(content.length).toBe(MAX_CONTENT_LENGTH);
+    });
+
+    it('cuts longer content to 2000 units ending in …', () => {
+      const content = withBadge('a'.repeat(3000));
+      expect(content.length).toBe(MAX_CONTENT_LENGTH);
+      expect(content.endsWith('a…')).toBe(true);
+      expect(content.startsWith(before)).toBe(true);
+    });
+
+    it('never splits a surrogate pair', () => {
+      // The emoji's high surrogate lands on unit 1999: it is dropped with its low half.
+      const lead = 'a'.repeat(MAX_CONTENT_LENGTH - 2 - before.length);
+      const content = withBadge(`${lead}😀${'b'.repeat(10)}`);
+      expect(content).toBe(`${before}${lead}…`);
+      expect(content.length).toBe(MAX_CONTENT_LENGTH - 1);
+    });
+
+    it('stays within the limit with the longest labels and many badge lines', () => {
+      const content = buildReplyContent(
+        {
+          total: -2_000_000_000,
+          gained: 100,
+          streak: 60,
+          multiplier: 5,
+          next: null,
+          achievements: Array.from({ length: 100 }, () => 'sequência máxima de 250 (pago)'),
+        },
+        { pointLabelSingular: 'x'.repeat(30), pointLabelPlural: 'x'.repeat(30) },
+      );
+      expect(content.length).toBeLessThanOrEqual(MAX_CONTENT_LENGTH);
+      expect(content.endsWith('…')).toBe(true);
+    });
+  });
+
+  it('leaves no placeholder for odd labels, and copies them as written', () => {
+    const oddLabels = [
+      { pointLabelSingular: '$&', pointLabelPlural: "$1 $` $'" },
+      { pointLabelSingular: '🏋️', pointLabelPlural: '<@111>' },
+      { pointLabelSingular: 'constructor', pointLabelPlural: '__proto__' },
+      { pointLabelSingular: '', pointLabelPlural: ' ' },
+    ];
+    const facts: ReplyFacts[] = [
+      counted,
+      { ...counted, total: 1, streak: 1, multiplier: 1, next: { multiplier: 2, atStreak: 3 } },
+      { ...counted, multiplier: 3, next: null, achievements: ['10 treinos (bronze)'] },
+      { ...counted, total: -1, multiplier: 1, next: null },
+    ];
+    for (const labels of oddLabels) {
+      for (const fact of facts) {
+        const content = buildReplyContent(fact, labels);
+        expect(content, JSON.stringify({ labels, fact })).not.toContain('{');
+        const word =
+          Math.abs(fact.total) === 1 ? labels.pointLabelSingular : labels.pointLabelPlural;
+        expect(content).toContain(`**${String(fact.total)} ${word}**`);
+      }
+    }
   });
 });
 
 describe('buildPrivateContent', () => {
-  const broken = {
-    userId: '111',
-    counted: true,
-    total: 4,
-    season: 2,
-    lost: 2,
-    streakLost: 7,
-    folgasSinceLastCheckin: 0,
-  };
-
-  it('is empty unless the check-in counted', () => {
-    expect(buildPrivateContent({ ...broken, counted: false }, DEFAULTS)).toBe('');
-  });
-
   it('gives the penalty line after a break that cost points', () => {
-    expect(buildPrivateContent(broken, DEFAULTS)).toBe(
+    expect(buildPrivateContent({ lost: 2, streakLost: 7 })).toBe(
       '🔁 Nova sequência começando. A de 7 treinos seguidos terminou (-2).',
     );
   });
 
-  it('gives nothing for a break that cost no points', () => {
-    expect(buildPrivateContent({ ...broken, lost: 0 }, DEFAULTS)).toBe('');
-  });
-
-  it('gives the rest line for folga days, when the operator wrote one', () => {
-    const facts = { ...broken, lost: 0, streakLost: 0, folgasSinceLastCheckin: 2 };
-    expect(buildPrivateContent(facts, DEFAULTS)).toBe('');
-    expect(buildPrivateContent(facts, { ...DEFAULTS, restMessage: 'Descanso conta.' })).toBe(
-      'Descanso conta.',
+  it('says "1 treino seguido" when the run that ended was one check-in', () => {
+    expect(buildPrivateContent({ lost: 1, streakLost: 1 })).toBe(
+      '🔁 Nova sequência começando. A de 1 treino seguido terminou (-1).',
     );
   });
 
-  it('fills {user}, {total} and {season} in the penalty line', () => {
-    const settings = {
-      ...DEFAULTS,
-      penaltyMessage: '{user} perdeu {lost} de {total} na temporada {season}; a de {streakLost}.',
-    };
-    expect(buildPrivateContent(broken, settings)).toBe(
-      '<@111> perdeu 2 de 4 pontos na temporada 2; a de 7.',
-    );
+  it('gives nothing when the break cost no points, so no follow-up is sent', () => {
+    expect(buildPrivateContent({ lost: 0, streakLost: 7 })).toBe('');
+    expect(buildPrivateContent({ lost: 0, streakLost: 0 })).toBe('');
   });
 
-  it('fills {user}, {total} and {season} in the rest line', () => {
-    const settings = {
-      ...DEFAULTS,
-      restMessage: '{user}: folga conta, {total} na {season}.',
-    };
-    const facts = { ...broken, lost: 0, streakLost: 0, folgasSinceLastCheckin: 1 };
-    expect(buildPrivateContent(facts, settings)).toBe('<@111>: folga conta, 4 pontos na 2.');
-  });
-});
-
-describe('the embed defaults', () => {
-  // A nested object's default is the defaults of its keys, so the two cannot drift.
-  function defaultOf(node: SchemaNode): unknown {
-    if (node.properties === undefined) return node.default;
-    return Object.fromEntries(
-      Object.entries(node.properties).map(([key, child]) => [key, defaultOf(child)]),
-    );
-  }
-
-  it('equal the values of each key, and the defaults the code starts from', () => {
-    const embed = file.configSchema.properties['embed'];
-    expect(embed).toBeDefined();
-    expect(defaultOf(embed ?? {})).toEqual(embed?.default);
-    expect(DEFAULTS.embed).toEqual(embed?.default);
+  it('leaves no placeholder in the penalty line', () => {
+    for (const facts of [
+      { lost: 1, streakLost: 1 },
+      { lost: 5, streakLost: 60 },
+    ]) {
+      expect(buildPrivateContent(facts)).not.toContain('{');
+    }
   });
 });

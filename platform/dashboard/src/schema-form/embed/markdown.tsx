@@ -37,8 +37,23 @@ const ESCAPABLE: ReadonlySet<string> = new Set([
 /** Longest delimiters first, so `**` is tried before `*`. */
 const EMPHASIS_DELIMS = ['**', '__', '~~', '||', '*', '_'] as const;
 
-export function renderMarkdown(text: string, options: { block: boolean }): ReactNode {
-  return options.block ? parseBlocks(text) : parseInline(text);
+/**
+ * What a text part of an embed shows. `full`: everything Discord renders in a description or a
+ * field value. `emphasis`: bold, italic, underline and strike only (titles and field names); the
+ * rest stays raw text. `plain`: the text as written (author names and footers).
+ */
+export type MarkdownMode = 'full' | 'emphasis' | 'plain';
+
+/** Block mode is always `full`: its lines hold whole messages, where `mode` does not apply. */
+export function renderMarkdown(
+  text: string,
+  options: { block: boolean; mode?: MarkdownMode },
+): ReactNode {
+  const mode = options.mode ?? 'full';
+  if (mode === 'plain' && !options.block) {
+    return text;
+  }
+  return options.block ? parseBlocks(text) : parseInline(text, mode);
 }
 
 function isHttpUrl(url: string): boolean {
@@ -95,7 +110,7 @@ function wrapEmphasis(delim: string, children: ReactNode[]): ReactNode {
  * itself, so `*a **b** c*` closes at the last `*`. A `_` closer must not be followed by a word
  * character.
  */
-function findClosing(text: string, delim: string, from: number): number {
+function findClosing(text: string, delim: string, from: number, mode: MarkdownMode): number {
   let j = from;
   while (j < text.length) {
     const ch = text.charAt(j);
@@ -103,7 +118,8 @@ function findClosing(text: string, delim: string, from: number): number {
       j += 2;
       continue;
     }
-    if (ch === '`') {
+    // Code spans are markup of the full mode only; in the other modes a backtick is plain text.
+    if (ch === '`' && mode === 'full') {
       const end = text.indexOf('`', j + 1);
       if (end === -1) {
         return -1;
@@ -129,9 +145,13 @@ function closerFits(text: string, delim: string, j: number): boolean {
   return delim !== '_' || !/\w/.test(text.charAt(j + 1));
 }
 
-function emphasis(text: string, i: number): Match | null {
+function emphasis(text: string, i: number, mode: MarkdownMode): Match | null {
   for (const delim of EMPHASIS_DELIMS) {
     if (!text.startsWith(delim, i)) {
+      continue;
+    }
+    // Spoilers are markup of the full mode only.
+    if (delim === '||' && mode !== 'full') {
       continue;
     }
     const start = i + delim.length;
@@ -145,11 +165,11 @@ function emphasis(text: string, i: number): Match | null {
     if (delim === '_' && /\w/.test(text.charAt(i - 1))) {
       continue;
     }
-    const close = findClosing(text, delim, start);
+    const close = findClosing(text, delim, start, mode);
     if (close === -1) {
       continue;
     }
-    const inner = parseInline(text.slice(start, close));
+    const inner = parseInline(text.slice(start, close), mode);
     return { node: wrapEmphasis(delim, inner), length: close + delim.length - i };
   }
   return null;
@@ -163,7 +183,7 @@ function codeSpan(text: string, i: number): Match | null {
   return { node: <code className="md-code">{text.slice(i + 1, end)}</code>, length: end - i + 1 };
 }
 
-function maskedLink(text: string, i: number): Match | null {
+function maskedLink(text: string, i: number, mode: MarkdownMode): Match | null {
   const close = text.indexOf(']', i + 1);
   if (close <= i + 1 || text.charAt(close + 1) !== '(') {
     return null;
@@ -181,7 +201,7 @@ function maskedLink(text: string, i: number): Match | null {
     // Not a link: the whole source stays as plain text.
     return { node: text.slice(i, end + 1), length };
   }
-  return { node: linkNode(url, parseInline(text.slice(i + 1, close))), length };
+  return { node: linkNode(url, parseInline(text.slice(i + 1, close), mode)), length };
 }
 
 function bareLink(text: string, i: number): Match | null {
@@ -223,6 +243,20 @@ function timestampNode(text: string, i: number): Match | null {
   };
 }
 
+/** A custom emoji, `<:name:id>` or `<a:name:id>`. Only a numeric id is an emoji; anything else is text. */
+function emojiNode(text: string, i: number): Match | null {
+  const match = /^<(a?):(\w+):(\d+)>/.exec(text.slice(i, i + 80));
+  if (match === null) {
+    return null;
+  }
+  const animated = groupText(match, 1) === 'a';
+  const src = `https://cdn.discordapp.com/emojis/${groupText(match, 3)}.${animated ? 'gif' : 'png'}`;
+  return {
+    node: <img className="md-emoji" src={src} alt={`:${groupText(match, 2)}:`} />,
+    length: groupText(match, 0).length,
+  };
+}
+
 function angle(text: string, i: number): Match | null {
   const window = text.slice(i, i + 40);
   const user = /^<@!?\d+>/.exec(window);
@@ -240,31 +274,33 @@ function angle(text: string, i: number): Match | null {
       length: groupText(channel, 0).length,
     };
   }
-  return timestampNode(text, i);
+  return emojiNode(text, i) ?? timestampNode(text, i);
 }
 
-function matchMarkup(text: string, i: number): Match | null {
-  switch (text.charAt(i)) {
+function matchMarkup(text: string, i: number, mode: MarkdownMode): Match | null {
+  const ch = text.charAt(i);
+  if (ch === '*' || ch === '_' || ch === '~' || ch === '|') {
+    return emphasis(text, i, mode);
+  }
+  if (mode !== 'full') {
+    return null;
+  }
+  switch (ch) {
     case '`':
       return codeSpan(text, i);
     case '[':
-      return maskedLink(text, i);
+      return maskedLink(text, i, mode);
     case '<':
       return angle(text, i);
     case 'h':
       return bareLink(text, i);
-    case '*':
-    case '_':
-    case '~':
-    case '|':
-      return emphasis(text, i);
     default:
       return null;
   }
 }
 
-/** Inline markup only. Newlines become line breaks. */
-function parseInline(text: string): ReactNode[] {
+/** Inline markup, in the given mode. Newlines become line breaks. */
+function parseInline(text: string, mode: MarkdownMode = 'full'): ReactNode[] {
   const nodes: ReactNode[] = [];
   let buffer = '';
   const flush = (): void => {
@@ -290,7 +326,7 @@ function parseInline(text: string): ReactNode[] {
       i++;
       continue;
     }
-    const match = matchMarkup(text, i);
+    const match = matchMarkup(text, i, mode);
     if (match !== null) {
       flush();
       push(match.node);
@@ -313,6 +349,16 @@ function formatTimestamp(seconds: number, style: string): { text: string; iso: s
   switch (style) {
     case 't':
       return { text: date.toLocaleTimeString(undefined, { timeStyle: 'short' }), iso };
+    case 's':
+      return {
+        text: date.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }),
+        iso,
+      };
+    case 'S':
+      return {
+        text: date.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' }),
+        iso,
+      };
     case 'T':
       return { text: date.toLocaleTimeString(undefined, { timeStyle: 'medium' }), iso };
     case 'd':

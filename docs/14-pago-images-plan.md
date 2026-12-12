@@ -659,6 +659,8 @@ What is not an embed:
 
 E2 and E3 are fallbacks, not features: they keep a member from getting an English error or an endless "thinking…". They are logged at `warn` with a reason, so the operator can tell from logs how often they happen. When the fallback runs, the operator's embed customisation (title, colour, footer) applies to it as it does to `/pago`.
 
+**Note, 2026-12-12 (D-53, pago 0.6.0).** The table above is the 0.5.0 design and stays as written. Since D-53, E1 is the `/pago` reply with `pagoEmbed` (`buildPagoEmbed`, `docs/16-pago-embed-plan.md`), not the configured `embed` with `countedMessage` or `repeatMessage`, and a repeated `/pago` gets private plain text. E2 and E3 use the frozen look of `buildRankingEmbed` (D-53), so they no longer read any embed configuration. The `{…}` strings in sections 4 and 5 are copy patterns of the image text, filled by the code; they are not the embed placeholders that D-53 removed.
+
 ## 4. /stats
 
 ### 4.1 Command definition

@@ -178,3 +178,80 @@ describe('block markup', () => {
     expect(screen.getByText(/no close/)).toBeInTheDocument();
   });
 });
+
+function viewMode(text: string, mode: 'full' | 'emphasis' | 'plain'): ReturnType<typeof render> {
+  return render(<div>{renderMarkdown(text, { block: false, mode })}</div>);
+}
+
+describe('timestamp styles s and S', () => {
+  const seconds = 1700000000;
+  const iso = new Date(seconds * 1000).toISOString();
+
+  it('shows s as a short date and a short time', () => {
+    const { container } = view(`<t:${String(seconds)}:s>`);
+    expect(container.querySelector('time')?.getAttribute('datetime')).toBe(iso);
+    expect(container.querySelector('time')?.textContent).toBe(
+      new Date(seconds * 1000).toLocaleString(undefined, {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      }),
+    );
+  });
+
+  it('shows S as a short date and a medium time', () => {
+    const { container } = view(`<t:${String(seconds)}:S>`);
+    expect(container.querySelector('time')?.textContent).toBe(
+      new Date(seconds * 1000).toLocaleString(undefined, {
+        dateStyle: 'short',
+        timeStyle: 'medium',
+      }),
+    );
+  });
+});
+
+describe('custom emoji', () => {
+  it('renders a static emoji as a png image, sized as an emoji', () => {
+    const { container } = view('hi <:wave:123456> there');
+    const img = container.querySelector('img');
+    expect(img).toHaveClass('md-emoji');
+    expect(img).toHaveAttribute('src', 'https://cdn.discordapp.com/emojis/123456.png');
+    expect(img).toHaveAttribute('alt', ':wave:');
+  });
+
+  it('renders an animated emoji as a gif image', () => {
+    const { container } = view('<a:spin:987654>');
+    const img = container.querySelector('img');
+    expect(img).toHaveAttribute('src', 'https://cdn.discordapp.com/emojis/987654.gif');
+    expect(img).toHaveAttribute('alt', ':spin:');
+  });
+
+  it('leaves an emoji whose id is not digits as raw text', () => {
+    const { container } = view('<:e:abc>');
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('<:e:abc>')).toBeInTheDocument();
+  });
+});
+
+describe('per-part modes', () => {
+  const raw = '<@1>, <@&2>, <#3>, <t:1700000000:R>, [a](https://x.y), <:e:4>';
+
+  it('emphasis mode leaves mentions, timestamps, links and emoji raw and keeps bold', () => {
+    const { container } = viewMode(`${raw} **b**`, 'emphasis');
+    expect(container.querySelector('.md-mention, .md-time, .md-link, img')).toBeNull();
+    expect(container.textContent).toBe(`${raw} b`);
+    expect(screen.getByText('b').tagName).toBe('STRONG');
+  });
+
+  it('emphasis mode keeps italic, underline and strike', () => {
+    const { container } = viewMode('*i* __u__ ~~s~~', 'emphasis');
+    expect(container.querySelector('em')?.textContent).toBe('i');
+    expect(container.querySelector('u')?.textContent).toBe('u');
+    expect(container.querySelector('s')?.textContent).toBe('s');
+  });
+
+  it('plain mode leaves every markup as written', () => {
+    const { container } = viewMode(`${raw} **b**`, 'plain');
+    expect(container.querySelector('strong, em, u, s, img, a, time')).toBeNull();
+    expect(container.textContent).toBe(`${raw} **b**`);
+  });
+});

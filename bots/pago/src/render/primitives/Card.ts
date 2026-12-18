@@ -3,7 +3,7 @@
  * the top right. The polygon is written in px for the known box, because the
  * Satori clip-path support is only verified for px (section 2.9).
  */
-import { type Child, h, type Node, type Style } from '../h.js';
+import { type Child, h, type Node, type Style } from '@platform/render';
 import { type ColorTokens, RADIUS } from '../tokens.js';
 
 export interface CardProps {

@@ -8,9 +8,8 @@ import { performance } from 'node:perf_hooks';
 import { resolve } from 'node:path';
 
 const dist = new URL('../dist/', import.meta.url);
-const { renderPng, rasterise, setStyleErrorHandler } = await import(
-  new URL('render/render.js', dist).href
-);
+const { rasterise, renderPng, setStyleErrorHandler, h } = await import('@platform/render');
+const { getFonts } = await import(new URL('render/fonts.js', dist).href);
 const { THEMES } = await import(new URL('render/tokens.js', dist).href);
 const { ProfileBanner, bannerSize } = await import(
   new URL('render/components/ProfileBanner.js', dist).href
@@ -21,10 +20,8 @@ const { RankingTable, rankingHeight } = await import(
 const { AchievementBadge } = await import(
   new URL('render/primitives/AchievementBadge.js', dist).href
 );
-const { h } = await import(new URL('render/h.js', dist).href);
 // The figure sample set: an original placeholder and its two baked shadows (import-figures.mjs).
 const { shadowPng } = await import('./import-figures.mjs');
-const { Resvg } = await import('@resvg/resvg-js');
 
 const outDir = process.argv[2];
 if (outDir === undefined) {
@@ -282,7 +279,7 @@ const avatarFile = (png) => AVATAR_FILES.get(png) ?? null;
 
 async function write(name, theme, tree, size) {
   const start = performance.now();
-  const { png, satoriMs, resvgMs } = await renderPng(tree, size);
+  const { png, satoriMs, resvgMs } = await renderPng(tree, size, getFonts());
   const file = resolve(outDir, `${theme}-${name}.png`);
   writeFileSync(file, png);
   const ms = performance.now() - start;
@@ -362,12 +359,9 @@ function lockedSheet(t) {
 
 /** A figure's art as the components take it: the PNG and its two shadows as data URIs. */
 // An original placeholder: flat greys, a coloured band, cropped at the bottom (D-50).
-const figureBytes = new Resvg(
+const figureBytes = rasterise(
   `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="384" viewBox="0 0 512 384"><circle cx="290" cy="34" r="26" fill="#9a9a9a"/><path d="M180 384 L180 150 Q180 92 240 86 L340 86 Q400 92 400 150 L400 384 Z" fill="#5c5c62"/><rect x="180" y="200" width="220" height="24" fill="#2b59c3"/></svg>`,
-  { fitTo: { mode: 'original' }, font: { loadSystemFonts: false } },
-)
-  .render()
-  .asPng();
+).png;
 const dataUri = (png) => `data:image/png;base64,${png.toString('base64')}`;
 const FIGURE_ART = {
   figure: dataUri(figureBytes),

@@ -78,7 +78,7 @@ class DiscordSettingsTest(unittest.TestCase):
         settings.update(DISCORD_TOKEN="platform-fixture", DISCORD_APPLICATION_ID="123")
         hello = dict(HELLO_DISCORD_TOKEN="hello-fixture", HELLO_DISCORD_APPLICATION_ID="456")
         pago = dict(PAGO_DISCORD_TOKEN="pago-fixture", PAGO_DISCORD_APPLICATION_ID="789")
-        self.assertEqual(MANAGED_BOTS, ("hello", "pago"))
+        self.assertEqual(MANAGED_BOTS, ("hello", "pago", "bebu"))
         self.assertLessEqual({*hello, *pago}, set(KEYS))
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -105,6 +105,42 @@ class DiscordSettingsTest(unittest.TestCase):
                 with self.subTest(token=token, app_id=app_id), self.assertRaises(ValueError):
                     install(root, {**settings, **hello, "PAGO_DISCORD_TOKEN": token,
                                    "PAGO_DISCORD_APPLICATION_ID": app_id})
+                self.assertEqual(list(root.iterdir()), [])
+
+    def test_bebu_gets_its_own_env_file_and_identity(self):
+        settings = dict.fromkeys(KEYS, "")
+        settings.update(DISCORD_TOKEN="platform-fixture", DISCORD_APPLICATION_ID="123")
+        hello = dict(HELLO_DISCORD_TOKEN="hello-fixture", HELLO_DISCORD_APPLICATION_ID="456")
+        pago = dict(PAGO_DISCORD_TOKEN="pago-fixture", PAGO_DISCORD_APPLICATION_ID="789")
+        bebu = dict(BEBU_DISCORD_TOKEN="bebu-fixture", BEBU_DISCORD_APPLICATION_ID="1011")
+        self.assertLessEqual({*bebu}, set(KEYS))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # bebu alone: hello and pago stay out of the stack.
+            install(root, {**settings, **bebu})
+            self.assertFalse((root / "hello.env").exists())
+            self.assertFalse((root / "pago.env").exists())
+            path = root / "bebu.env"
+            self.assertEqual(path.read_text(), "DISCORD_TOKEN=bebu-fixture\nDISCORD_APPLICATION_ID=1011\n")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            # Provisioned values survive a rotation, and bebu keeps its own identity.
+            path.write_text("DATABASE_URL=local-db\n" + path.read_text())
+            install(root, {**settings, **hello, **pago, **bebu, "BEBU_DISCORD_TOKEN": "rotated-fixture"})
+            self.assertEqual(path.read_text(), "DATABASE_URL=local-db\nDISCORD_TOKEN=rotated-fixture\n"
+                                               "DISCORD_APPLICATION_ID=1011\n")
+            self.assertEqual((root / "pago.env").read_text(),
+                             "DISCORD_TOKEN=pago-fixture\nDISCORD_APPLICATION_ID=789\n")
+            for name in ("platform.discord.env", "platform-bot.discord.env", "hello.env", "pago.env"):
+                self.assertNotIn("rotated-fixture", (root / name).read_text())
+        invalid = [("", "1011"), ("bebu-fixture", ""), ("bebu-fixture", "abc"), ("bebu-fixture", "123"),
+                   ("bebu-fixture", "456"), ("bebu-fixture", "789"), ("platform-fixture", "1011"),
+                   ("hello-fixture", "1011"), ("pago-fixture", "1011")]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for token, app_id in invalid:
+                with self.subTest(token=token, app_id=app_id), self.assertRaises(ValueError):
+                    install(root, {**settings, **hello, **pago, "BEBU_DISCORD_TOKEN": token,
+                                   "BEBU_DISCORD_APPLICATION_ID": app_id})
                 self.assertEqual(list(root.iterdir()), [])
 
     def test_rejects_invalid_input_before_writing(self):

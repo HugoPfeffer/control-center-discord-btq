@@ -6,7 +6,7 @@
 import type { RankingModel, RankingModelRow } from '../../profile.js';
 import { footerLabel, formatNumber, seasonLabel } from '../format.js';
 import type { FigureArt } from '../figure-pick.js';
-import { h, type Node, type Style } from '../h.js';
+import { h, type Node, type Style } from '@platform/render';
 import { Avatar } from '../primitives/Avatar.js';
 import { Card } from '../primitives/Card.js';
 import { Figure } from '../primitives/Figure.js';

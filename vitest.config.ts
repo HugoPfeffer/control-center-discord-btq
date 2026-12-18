@@ -5,6 +5,7 @@ export default defineConfig({
     projects: [
       'platform/*/vitest.config.ts',
       'sdks/typescript',
+      'sdks/render',
       'tools/new-bot',
       'templates/bot-typescript',
       'bots/*/vitest.config.ts',

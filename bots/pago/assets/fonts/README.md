@@ -1,6 +1,6 @@
 # Fonts
 
-The three font files pago's images are drawn with (`src/render/fonts.ts`). The renderer reads them from here and nothing else: Satori gets no URL and resvg loads no system fonts.
+The three font files pago's images are drawn with (`src/render/fonts.ts` names them; `loadFonts` in `@platform/render` reads them). The renderer reads them from here and nothing else: Satori gets no URL and resvg loads no system fonts.
 
 | File                                          | Family, weight      | Used for                                                                           |
 | --------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------- |

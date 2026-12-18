@@ -277,12 +277,8 @@ describe('import-figures', () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('not a PNG file');
 
-    const { Resvg } = await import('@resvg/resvg-js');
-    const small = new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>', {
-      fitTo: { mode: 'original' },
-    })
-      .render()
-      .asPng();
+    const { rasterise } = await import('@platform/render');
+    const small = rasterise('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>').png;
     const smallPath = join(inputs, 'small.png');
     writeFileSync(smallPath, small);
     const sized = await importFigures(dir, [smallPath]);
@@ -320,12 +316,13 @@ describe('import-figures', () => {
     expect(size(join(dir, 'shadow-512', 'indexed.png'))).toMatchObject({ width: 656, height: 528 });
 
     // The shadow follows the transparency: clear in a corner, dark under the block.
-    const { Resvg } = await import('@resvg/resvg-js');
+    const { rasterise } = await import('@platform/render');
     const shadow = readFileSync(join(dir, 'shadow-512', 'indexed.png')).toString('base64');
-    const pixels = new Resvg(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="656" height="528"><image width="656" height="528" href="data:image/png;base64,${shadow}"/></svg>`,
-      { fitTo: { mode: 'original' } },
-    ).render().pixels;
+    const pixels =
+      rasterise(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="656" height="528"><image width="656" height="528" href="data:image/png;base64,${shadow}"/></svg>`,
+        { keepPixels: true },
+      ).pixels ?? Buffer.alloc(0);
     const alpha = (x: number, y: number): number => pixels[(y * 656 + x) * 4 + 3] ?? 0;
     expect(alpha(2, 2)).toBe(0);
     expect(alpha(72 + 290, 72 + 300)).toBeGreaterThan(200);

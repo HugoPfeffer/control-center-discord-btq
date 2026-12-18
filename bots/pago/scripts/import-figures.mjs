@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateSync, crc32 } from 'node:zlib';
-import { Resvg } from '@resvg/resvg-js';
+import { rasterise } from '@platform/render';
 
 const DEFAULT_DIR = fileURLToPath(new URL('../assets/figures/', import.meta.url));
 const WIDTH = 512;
@@ -132,9 +132,7 @@ export function shadowPng(figure, width) {
 </filter></defs>
 <image x="${String(PAD)}" y="${String(PAD)}" width="${String(width)}" height="${String(height)}" preserveAspectRatio="none" href="${href}" xlink:href="${href}" filter="url(#s)"/>
 </svg>`;
-  return new Resvg(svg, { fitTo: { mode: 'original' }, font: { loadSystemFonts: false } })
-    .render()
-    .asPng();
+  return rasterise(svg).png;
 }
 
 function readIndex(indexPath) {

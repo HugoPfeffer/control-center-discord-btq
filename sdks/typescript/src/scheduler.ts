@@ -14,7 +14,8 @@ export interface ScheduledJob {
 
 export class Scheduler {
   private readonly timers = new Map<string, NodeJS.Timeout>();
-  private readonly running = new Set<string>();
+  /** The promise of each job currently running. Never rejects: failures are logged inside. */
+  private readonly running = new Map<string, Promise<void>>();
   private readonly jobs = new Map<string, ScheduledJob>();
 
   constructor(
@@ -45,9 +46,14 @@ export class Scheduler {
     }
   }
 
-  stop(): void {
+  /**
+   * Clears the timers, then resolves once every job already running has
+   * finished. Jobs are not cancelled.
+   */
+  async stop(): Promise<void> {
     for (const timer of this.timers.values()) this.clearIntervalImpl(timer);
     this.timers.clear();
+    await Promise.all(this.running.values());
   }
 
   /** Runs one job now. Overlapping runs of the same job are skipped, not queued. */
@@ -56,15 +62,22 @@ export class Scheduler {
       this.logger.warn('scheduled job still running, skipping this run', { job: job.name });
       return;
     }
-    this.running.add(job.name);
+    const run = this.runJob(job);
+    this.running.set(job.name, run);
+    try {
+      await run;
+    } finally {
+      this.running.delete(job.name);
+    }
+  }
+
+  private async runJob(job: ScheduledJob): Promise<void> {
     const startedAt = Date.now();
     try {
       await job.run();
       this.logger.debug('scheduled job finished', { job: job.name, ms: Date.now() - startedAt });
     } catch (err) {
       this.logger.error('scheduled job failed', { job: job.name, err });
-    } finally {
-      this.running.delete(job.name);
     }
   }
 }

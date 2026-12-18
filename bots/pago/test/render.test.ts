@@ -5,6 +5,16 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@platform/sdk';
+import {
+  h,
+  type Node,
+  rasterise,
+  renderPng as renderPngWithFonts,
+  renderSvg as renderSvgWithFonts,
+  type RenderResult,
+  setStyleErrorHandler,
+  type Size,
+} from '@platform/render';
 
 import type { RankingModel, RankingModelRow, StatsModel } from '../src/profile.js';
 import { placeholderArt } from './helpers.js';
@@ -15,9 +25,6 @@ import { RankingTable, rankingHeight } from '../src/render/components/RankingTab
 import { getFonts } from '../src/render/fonts.js';
 import { Label } from '../src/render/primitives/Label.js';
 import { labelWidth } from '../src/render/primitives/labelMetrics.js';
-import { h, type Node } from '../src/render/h.js';
-import { QueueFullError, RenderQueue } from '../src/render/queue.js';
-import { rasterise, renderPng, renderSvg, setStyleErrorHandler } from '../src/render/render.js';
 import { warmElement, warmRenderer } from '../src/render/warm.js';
 import {
   THEMES,
@@ -28,6 +35,12 @@ import {
 } from '../src/render/tokens.js';
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+// Pago's fonts are passed to every render; the generic renderer takes them as an argument.
+const renderSvg = (tree: Node, size: Size): Promise<string> =>
+  renderSvgWithFonts(tree, size, getFonts());
+const renderPng = (tree: Node, size: Size): Promise<RenderResult> =>
+  renderPngWithFonts(tree, size, getFonts());
 
 // Component tests must fail on a style error, so the test default throws. The
 // handler is re-installed after each test, so a test that sets its own is undone.
@@ -128,44 +141,6 @@ describe('fonts', () => {
       'Saira Condensed 800',
       'Barlow 700',
     ]);
-  });
-});
-
-describe('RenderQueue', () => {
-  it('runs jobs one at a time, in arrival order', async () => {
-    const queue = new RenderQueue(8);
-    const log: string[] = [];
-    const job =
-      (name: string): (() => Promise<void>) =>
-      async () => {
-        log.push(`start ${name}`);
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        log.push(`end ${name}`);
-      };
-    await Promise.all([queue.run(job('a')), queue.run(job('b')), queue.run(job('c'))]);
-    expect(log).toEqual(['start a', 'end a', 'start b', 'end b', 'start c', 'end c']);
-  });
-
-  it('rejects with QueueFullError beyond maxWaiting', async () => {
-    const queue = new RenderQueue(1);
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const running = queue.run(() => gate); // running
-    const waiting = queue.run(() => Promise.resolve('b')); // waiting, fills the line
-    await expect(queue.run(() => Promise.resolve('c'))).rejects.toBeInstanceOf(QueueFullError);
-    release();
-    await expect(running).resolves.toBeUndefined();
-    await expect(waiting).resolves.toBe('b');
-  });
-
-  it('keeps running after a failing job', async () => {
-    const queue = new RenderQueue(4);
-    const failing = queue.run(() => Promise.reject(new Error('boom')));
-    const next = queue.run(() => Promise.resolve('ok'));
-    await expect(failing).rejects.toThrow('boom');
-    await expect(next).resolves.toBe('ok');
   });
 });
 

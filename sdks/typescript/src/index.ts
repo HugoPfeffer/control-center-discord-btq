@@ -4,7 +4,14 @@
  * discord.js builders; everything else is exported for tests and tooling.
  */
 export { defineBot } from './bot.js';
-export type { Bot, BotContext, BotJob, CommandHandler, DefineBotOptions } from './bot.js';
+export type {
+  Bot,
+  BotContext,
+  BotJob,
+  CommandHandler,
+  DefineBotOptions,
+  GatewayEvents,
+} from './bot.js';
 
 export { ConfigStore } from './config.js';
 export type {
@@ -56,7 +63,7 @@ export type {
   ConfigScope,
   Health,
   HealthStatus,
-  Guild,
+  Guild as ProtocolGuild,
   GuildList,
   GatewayIntentName,
 } from './protocol.js';
@@ -76,10 +83,19 @@ export {
   PermissionFlagsBits,
   MessageFlags,
   ChannelType,
+  Events,
 } from 'discord.js';
 export type {
   ChatInputCommandInteraction,
   ButtonInteraction,
+  Client,
+  ClientEvents,
+  Guild,
+  GuildMember,
   Interaction,
+  Message,
   RESTPostAPIApplicationCommandsJSONBody,
+  Snowflake,
+  User,
+  VoiceState,
 } from 'discord.js';

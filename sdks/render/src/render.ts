@@ -1,12 +1,12 @@
 /**
  * The only module that imports satori and @resvg/resvg-js. Text is converted
  * to paths by Satori and resvg gets no URL to fetch, so a render reads and
- * writes nothing outside memory.
+ * writes nothing outside memory. The fonts are an argument: the caller loads
+ * them once (loadFonts) and passes the same array to every render.
  */
 import { Resvg } from '@resvg/resvg-js';
-import satori from 'satori';
+import satori, { type Font } from 'satori';
 import { performance } from 'node:perf_hooks';
-import { getFonts } from './fonts.js';
 import type { Node } from './h.js';
 
 export interface Size {
@@ -29,6 +29,18 @@ export interface RenderResult {
   resvgMs: number;
 }
 
+export interface RasteriseOptions {
+  /** Keep the RGBA pixels in the result (tests). */
+  keepPixels?: boolean;
+  /** Output scale. Default 1 draws the SVG at its own size; 2 doubles it. */
+  scale?: number;
+}
+
+export interface RenderOptions {
+  /** Output scale, see RasteriseOptions. */
+  scale?: number;
+}
+
 type StyleErrorHandler = (error: Error) => void;
 
 // Satori drops an invalid style declaration and keeps going unless told
@@ -40,22 +52,28 @@ export function setStyleErrorHandler(handler: StyleErrorHandler): void {
   styleErrorHandler = handler;
 }
 
-export function renderSvg(tree: Node, size: Size): Promise<string> {
+export function renderSvg(tree: Node, size: Size, fonts: readonly Font[]): Promise<string> {
   return satori(tree, {
     width: size.width,
     height: size.height,
-    fonts: getFonts(),
+    // A copy of the array: Satori caches each font by its Buffer, which is shared, not copied.
+    fonts: [...fonts],
     onStyleError: (error) => {
       styleErrorHandler(error);
     },
   });
 }
 
-export function rasterise(svg: string, opts: { keepPixels?: boolean } = {}): Raster {
+function fitTo(scale: number): { mode: 'original' } | { mode: 'zoom'; value: number } {
+  if (!(scale > 0)) throw new RangeError(`scale must be a positive number, got ${String(scale)}`);
+  return scale === 1 ? { mode: 'original' } : { mode: 'zoom', value: scale };
+}
+
+export function rasterise(svg: string, opts: RasteriseOptions = {}): Raster {
   const start = performance.now();
   // loadSystemFonts is off: the text is already paths, and Alpine has no fonts.
   const rendered = new Resvg(svg, {
-    fitTo: { mode: 'original' },
+    fitTo: fitTo(opts.scale ?? 1),
     font: { loadSystemFonts: false },
   }).render();
   const png = rendered.asPng();
@@ -69,10 +87,15 @@ export function rasterise(svg: string, opts: { keepPixels?: boolean } = {}): Ras
   };
 }
 
-export async function renderPng(tree: Node, size: Size): Promise<RenderResult> {
+export async function renderPng(
+  tree: Node,
+  size: Size,
+  fonts: readonly Font[],
+  opts: RenderOptions = {},
+): Promise<RenderResult> {
   const satoriStart = performance.now();
-  const svg = await renderSvg(tree, size);
+  const svg = await renderSvg(tree, size, fonts);
   const satoriMs = performance.now() - satoriStart;
-  const { png, resvgMs } = rasterise(svg);
+  const { png, resvgMs } = rasterise(svg, opts.scale === undefined ? {} : { scale: opts.scale });
   return { png, satoriMs, resvgMs };
 }

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { Resvg } from '@resvg/resvg-js';
+import { rasterise } from '@platform/render';
 import { ConfigStore, loadManifest } from '@platform/sdk';
 import type { BotConfig } from '../src/config.generated.js';
 import type { FigureArt } from '../src/render/figure-pick.js';
@@ -29,9 +29,7 @@ export function placeholderFigurePng({
   band = '#2b59c3',
 }: PlaceholderColours = {}): Buffer {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="384" viewBox="0 0 512 384"><circle cx="290" cy="34" r="26" fill="${head}"/><path d="M180 384 L180 150 Q180 92 240 86 L340 86 Q400 92 400 150 L400 384 Z" fill="${torso}"/><rect x="180" y="200" width="220" height="24" fill="${band}"/></svg>`;
-  return new Resvg(svg, { fitTo: { mode: 'original' }, font: { loadSystemFonts: false } })
-    .render()
-    .asPng();
+  return rasterise(svg).png;
 }
 
 const IMPORT_SCRIPT = fileURLToPath(new URL('../scripts/import-figures.mjs', import.meta.url));

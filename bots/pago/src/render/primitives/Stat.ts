@@ -4,7 +4,7 @@
  * sections 2.9 and 2.10). The delta chip was removed from the design system on
  * 2026-12-10 and is not built.
  */
-import { h, type Node } from '../h.js';
+import { h, type Node } from '@platform/render';
 import { SPACE, TYPE, type ColorTokens } from '../tokens.js';
 import { Flaps, flapsWidth } from './Flaps.js';
 

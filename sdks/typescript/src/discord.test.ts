@@ -4,8 +4,10 @@ import {
   Routes,
   SlashCommandBuilder,
   Status,
+  type Client,
   type ClientEvents,
   type Interaction,
+  type Message,
 } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
 import { captureLogger } from './fixtures.test-helper.js';
@@ -570,5 +572,112 @@ describe('DiscordRuntime lifecycle and interactions', () => {
     expect(
       h.lines.some((l) => l['msg'] === 'interaction handler failed' && l['level'] === 'error'),
     ).toBe(true);
+  });
+});
+
+describe('DiscordRuntime gateway event listeners', () => {
+  it('attaches before connect, so a listener sees clientReady emitted during login', async () => {
+    const h = harness();
+    const ready = vi.fn((_client: unknown): void => undefined);
+    h.runtime.on(Events.ClientReady, ready);
+    await connected(h);
+    expect(ready).toHaveBeenCalledOnce();
+  });
+
+  it('is a no-op when offline and never builds a client', () => {
+    const factory = vi.fn();
+    const { write } = captureLogger();
+    const logger = createLogger({ botId: 'discord-test', level: 'debug', write });
+    const runtime = new DiscordRuntime({
+      token: 'contract-test',
+      applicationId: APP_ID,
+      intents: ['Guilds'],
+      logger,
+      offline: true,
+      clientFactory: factory,
+    });
+    expect(() => {
+      runtime.on(Events.MessageCreate, () => undefined);
+    }).not.toThrow();
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('logs a throwing listener and still runs the other listeners on the same event', async () => {
+    const h = harness();
+    const second = vi.fn((_message: Message): void => undefined);
+    h.runtime.on(Events.MessageCreate, () => {
+      throw new Error('sync boom');
+    });
+    h.runtime.on(Events.MessageCreate, () => Promise.reject(new Error('async boom')));
+    h.runtime.on(Events.MessageCreate, second);
+    await connected(h);
+
+    h.client.emit(Events.MessageCreate, { id: 'm1' });
+    await flush();
+
+    expect(second).toHaveBeenCalledOnce();
+    const failures = h.lines.filter((l) => l['msg'] === 'gateway event handler failed');
+    expect(failures).toHaveLength(2);
+    expect(failures[0]).toMatchObject({ level: 'error', event: Events.MessageCreate });
+    expect(JSON.stringify(h.lines)).not.toContain(TOKEN);
+  });
+
+  it('ignores events that arrive after shutdown has begun', async () => {
+    const h = harness();
+    const listener = vi.fn((_message: Message): void => undefined);
+    h.runtime.on(Events.MessageCreate, listener);
+    await connected(h);
+    await h.runtime.destroy();
+
+    h.client.emit(Events.MessageCreate, { id: 'late' });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('destroy waits for a running listener before it destroys the client', async () => {
+    const h = harness();
+    const release = Promise.withResolvers<undefined>();
+    const listener = vi.fn((_message: Message) => release.promise);
+    h.runtime.on(Events.MessageCreate, listener);
+    await connected(h);
+
+    h.client.emit(Events.MessageCreate, { id: 'slow' });
+    const stopping = h.runtime.destroy();
+    await flush();
+    expect(listener).toHaveBeenCalledOnce();
+    expect(h.client.destroy).not.toHaveBeenCalled();
+
+    release.resolve(undefined);
+    await stopping;
+    expect(h.client.destroy).toHaveBeenCalledOnce();
+  });
+});
+
+describe('DiscordRuntime client options', () => {
+  it('builds the default client with the message cache disabled and other caches unchanged', async () => {
+    const { write } = captureLogger();
+    const logger = createLogger({ botId: 'discord-test', level: 'debug', write });
+    const runtime = new DiscordRuntime({
+      token: TOKEN,
+      applicationId: APP_ID,
+      intents: ['Guilds'],
+      logger,
+      offline: false,
+    });
+    const client = (runtime as unknown as { client: Client }).client;
+    try {
+      const makeCache = client.options.makeCache as unknown as (
+        managerType: { name: string },
+        holds: unknown,
+        manager: { name: string },
+      ) => { maxSize?: number };
+      const messages = makeCache({ name: 'MessageManager' }, undefined, { name: 'MessageManager' });
+      expect(messages.maxSize).toBe(0);
+      const members = makeCache({ name: 'GuildMemberManager' }, undefined, {
+        name: 'GuildMemberManager',
+      });
+      expect(members.maxSize).not.toBe(0);
+    } finally {
+      await runtime.destroy();
+    }
   });
 });

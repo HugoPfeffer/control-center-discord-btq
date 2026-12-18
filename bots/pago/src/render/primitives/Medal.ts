@@ -3,7 +3,7 @@
  * `tier`), and a `#N` chip from 4th down. The numeral is HTML text over the
  * SVG, because Satori cannot draw text inside <svg> (resvg finds no fonts).
  */
-import { h, type Node, type Style } from '../h.js';
+import { h, type Node, type Style } from '@platform/render';
 import { type ColorTokens, RADIUS, TYPE, type Tier, tierColors } from '../tokens.js';
 
 export interface MedalProps {

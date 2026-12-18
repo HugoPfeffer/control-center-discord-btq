@@ -4,7 +4,7 @@
  * day is a dashed outline, so the state is not carried by colour alone.
  */
 import type { DayState } from '../../profile.js';
-import { h, type Node, type Style } from '../h.js';
+import { h, type Node, type Style } from '@platform/render';
 import { RADIUS, SIZE, SPACE, TYPE, type ColorTokens } from '../tokens.js';
 
 const DAY_LETTERS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'] as const;

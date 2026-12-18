@@ -21,10 +21,10 @@ import {
 } from '../src/images.js';
 import { runPago } from '../src/pago.js';
 import type { Settings } from '../src/profile.js';
-import { RenderQueue } from '../src/render/queue.js';
+import { RenderQueue } from '@platform/render';
 import { rankingHeight } from '../src/render/components/RankingTable.js';
-import type { Node } from '../src/render/h.js';
-import type { RenderResult, Size } from '../src/render/render.js';
+import type { Node } from '@platform/render';
+import type { RenderResult, Size } from '@platform/render';
 import {
   ALT_LIMIT,
   clipAlt,

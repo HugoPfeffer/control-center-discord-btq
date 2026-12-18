@@ -3,7 +3,7 @@
  * hairlines in `line`, no fill. Plain inline SVG, which Satori lays out as a
  * shape (section 2.9).
  */
-import { h, type Node, type Style } from '../h.js';
+import { h, type Node, type Style } from '@platform/render';
 import type { ColorTokens } from '../tokens.js';
 
 export interface MotifProps {

@@ -19,7 +19,7 @@ import { Panel, ShadowStrip } from '../primitives/Panel.js';
 import { StreakWeek } from '../primitives/StreakWeek.js';
 import { BANNER_STAT_SIZE, Stat } from '../primitives/Stat.js';
 import { Target } from '../primitives/Target.js';
-import { h, type Node } from '../h.js';
+import { h, type Node } from '@platform/render';
 import { SIZE, SPACE, TYPE, type ColorTokens } from '../tokens.js';
 
 export const BANNER_SIZE = { width: 960, height: 416 } as const;

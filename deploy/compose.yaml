@@ -139,6 +139,24 @@ services:
     mem_limit: 256m
     networks: [platform]
 
+  'bebu':
+    image: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/bebu:${TAG:-main}
+    restart: unless-stopped
+    labels:
+      platform.bot.id: 'bebu'
+    env_file:
+      - path: ./env/bebu.env
+        required: false
+    environment:
+      BOT_ID: 'bebu'
+      PLATFORM_URL: http://control-plane:8080
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
+    networks: [platform]
+
 networks:
   platform:
     name: platform

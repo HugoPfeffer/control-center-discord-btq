@@ -5,8 +5,7 @@
  * Ring and gap default to the design system's formula, which gives 8 and 4 at
  * 176 px (the banner) and 3 and 2 at 56 px (the rows).
  */
-import { graphemes } from '../text.js';
-import { h, type Node, type Style } from '../h.js';
+import { graphemes, h, type Node, type Style } from '@platform/render';
 import { type ColorTokens, TYPE, type Tier, tierColors } from '../tokens.js';
 
 export interface AvatarProps {

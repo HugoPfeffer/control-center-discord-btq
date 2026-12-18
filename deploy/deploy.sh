@@ -53,7 +53,7 @@ compose() (
 
 # Bots whose Discord application comes from GitHub settings. Keep in step with
 # MANAGED_BOTS in discord_env.py.
-managed_bots=(hello pago)
+managed_bots=(hello pago bebu)
 
 select_services() {
   local services service

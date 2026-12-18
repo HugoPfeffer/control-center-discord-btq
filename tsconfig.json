@@ -4,10 +4,12 @@
     { "path": "platform/control-plane" },
     { "path": "platform/contract-tests" },
     { "path": "sdks/typescript" },
+    { "path": "sdks/render" },
     { "path": "tools/new-bot" },
     { "path": "templates/bot-typescript" },
     { "path": "bots/hello" },
     { "path": "bots/platform-bot" },
-    { "path": "bots/pago" }
+    { "path": "bots/pago" },
+    { "path": "bots/bebu" }
   ]
 }

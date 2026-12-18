@@ -56,6 +56,10 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-50 | pago figures are operator-imported and on by default; the images always draw check-ins.                                                               |
 | D-51 | pago scores points from streaks: x2 from the 3rd check-in, x3 cap, weekend folga, bonus penalty, floor at 0.                                          |
 | D-52 | pago target and diamond badges count across all seasons and are never revoked.                                                                        |
+| D-53 | `/pago` replies with one embed in native Discord markup; the Control Center groups pago's settings by command.                                        |
+| D-54 | pago's generic render core becomes the shared workspace package `@platform/render`.                                                                   |
+| D-55 | The TypeScript SDK passes gateway events to bot code and calls an `onShutdown` hook; no contract change.                                              |
+| D-56 | bebu records voice time and message counts per member per day and draws them with Botequeiros.                                                        |
 
 ---
 
@@ -386,3 +390,54 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 **Considered:** keeping the points templates next to the builder; dropping the points feedback from `/pago` (seen only in `/stats`); keeping `{user}` with a one-line substitution (the operator ruled it out: native markup only); a second embed builder for the repeat case; re-sending the same embed publicly on a repeat; keeping the old embed configuration as a configurable fallback for `/stats` and `/ranking`; reusing the `embed` key; listing the markup through a new `x-ui` key (a protocol change for content that is the same for every bot).
 
 **Why:** The operator wants `/pago` configured with one builder and no bot-specific placeholder rules to learn, while members keep the points feedback D-51 and D-52 gave them, now as fixed text. Discord's markup is documented and renders without bot code; the reference in the builder saves a trip to the docs. Freezing the fallback removes the last reader of the old configuration without changing what `/stats` and `/ranking` show by default. Grouping by command, behind collapsible sections, shows which setting changes which command.
+
+### D-54. pago's generic render core becomes the shared package `@platform/render`
+
+**Decided 2026-12-18.** Closes the deferred row "A shared render package" of `docs/14-pago-images-plan.md` (out of scope until a second bot needed it). Plan: `docs/17-bebu-plan.md`.
+
+**Decision:**
+
+- `sdks/render` is the workspace package `@platform/render`. It pins `satori@0.64.3` and `@resvg/resvg-js@2.6.2` exactly and exports the element factory `h`, `renderSvg`, `rasterise`, `renderPng`, `setStyleErrorHandler`, `RenderQueue`, `QueueFullError`, the font-table reader (`readFont`, `coveredRanges`, `advanceFractions`), `graphemes`, `createGlyphFilter`, `loadFonts`, `warmRenderer` and `generateGlyphTable`.
+- Fonts are an argument, not a constant. Each bot ships its own font files and its generated glyph table, and resolves them from its own `import.meta.url`.
+- `rasterise` and `renderPng` take an optional `scale`; 1 (the default) keeps resvg's `fitTo: original`, so pago's output is unchanged.
+- Tokens, primitives, components, copy, figures, avatars and identity lookup stay in each bot. Every D-49 rule still holds for every consumer: no blur, serial queue, `gc()` after each render with `--expose-gc`, no network at render time, fonts in the image, `mem_limit` 256m.
+- The Python SDK has no equivalent; OD-25 records it.
+
+**Considered:** importing from `bots/pago` (pulls pago's whole package and figures into another image, and pago's visual changes would move the other bot); copying the files into bebu (two copies of the same Satori and resvg handling to keep in step); a render feature in `@platform/sdk` (every bot would carry satori and resvg).
+
+**Why:** bebu is the second bot to draw images. One package keeps one pinned stack, one memory discipline and one set of renderer tests, while each bot keeps its own look.
+
+### D-55. The TypeScript SDK passes gateway events to bot code and calls an `onShutdown` hook
+
+**Decided 2026-12-18.** SDK only; `contractVersion` stays `1`. Plan: `docs/17-bebu-plan.md`.
+
+**Decision:**
+
+- `defineBot` accepts `events`, a map from discord.js client event names to `(ctx, ...args)` listeners. They are attached before the gateway connects, so `clientReady` and early events are not missed. They are ignored while offline (contract-test mode) and after shutdown starts. A listener that fails is logged and never crashes the bot. Shutdown waits for listeners already running.
+- `defineBot` accepts `onShutdown(ctx)`. `stop()` calls it after the gateway is closed and before the database is, for at most 5 s.
+- Stopping the scheduler waits for a job already running.
+- The client caches no messages (`MessageManager: 0`).
+- The SDK re-exports `Events` and the discord.js types bots need for events, so bots still import discord.js only through the SDK.
+- The Python SDK gap is OD-25.
+
+**Considered:** exposing the client on the context and attaching listeners in `onReady` (events between connect and `onReady` would be lost); a bot-level `process.on('SIGTERM')` (misses `POST /v1/shutdown` and races `database.close()`); declaring events in the manifest (a protocol change for something only the bot's own code consumes).
+
+**Why:** bebu has to see voice state changes and messages, and to save open voice sessions before it stops. The contract describes what the control plane sees; gateway events and shutdown order are inside the bot, so they belong to the SDK.
+
+### D-56. bebu records voice time and message counts per member per day and draws them with Botequeiros
+
+**Decided 2026-12-18.** bebu 0.1.0. Plan: `docs/17-bebu-plan.md`.
+
+**Decision:**
+
+- Bot id `bebu` (Discord application "bebu-bot"). Intents `Guilds`, `GuildVoiceStates`, `GuildMessages`; no privileged intent, no `MessageContent`.
+- It stores counts and durations only, per guild, user and day, in `bot_bebu`: no message content, no channel ids, no names. The data is kept with no expiry (rule 5).
+- Voice time counts in every voice or stage channel except the AFK channel, muted, deafened or alone. Messages count once each in server channels and threads; bots, webhooks, system messages and edits do not count. Bots are never tracked.
+- Open voice sessions are saved every 60 s and at shutdown. After a crash, time up to the last save is kept and downtime is not counted.
+- "Último mês" is the rolling 30 days ending yesterday in the guild's timezone. The ranking key defaults to total voice time and is a guild setting (`rankBy`).
+- Commands `/btq-leaderboard` (public Leaderboard image), `/btq-profile [membro]` (public RankBadge card) and `/btq-help` (ephemeral embed with the Control Center link from the global `controlCenterUrl` field). Text fallback on any image failure.
+- Images follow the Botequeiros design system, with two adaptations: the Leaderboard sits on a filled foam plate (`#fbf1df`) so it reads on Discord's dark theme, and `shadow-plate`'s blur is dropped (D-49's no-blur rule). Output is 2×.
+
+**Considered:** storing raw events or sessions instead of daily totals (more rows, more personal detail, no question they answer); the previous closed month for "último mês"; ranking by messages; a transparent Leaderboard as the design system draws it (unreadable on the dark theme); counting the AFK channel.
+
+**Why:** These are the operator's answers to the bebu questions of 2026-12-18. Daily totals answer every number the design system shows, including any 30-day window, with the least data about members.

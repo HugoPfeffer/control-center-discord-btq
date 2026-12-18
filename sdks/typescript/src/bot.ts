@@ -7,7 +7,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import type { ChatInputCommandInteraction, Interaction } from 'discord.js';
+import type { ChatInputCommandInteraction, ClientEvents, Interaction } from 'discord.js';
 import {
   ConfigStore,
   type ConfigAccessor,
@@ -51,6 +51,18 @@ export interface BotJob<C extends object> {
   run: (ctx: BotContext<C>) => Promise<void> | void;
 }
 
+/**
+ * Gateway event listeners, keyed by discord.js event name. Each receives the
+ * bot context before the event's own arguments. Attached before connect(), so
+ * clientReady and early events are not missed.
+ */
+export type GatewayEvents<C extends object> = {
+  [E in keyof ClientEvents]?: (
+    ctx: BotContext<C>,
+    ...args: ClientEvents[E]
+  ) => Promise<void> | void;
+};
+
 export interface DefineBotOptions<C extends object> {
   /** Folder holding bot.manifest.json and migrations/. Usually `new URL('..', import.meta.url)`. */
   rootDir: string | URL;
@@ -59,7 +71,13 @@ export interface DefineBotOptions<C extends object> {
   /** Keyed by command name. */
   handlers?: Record<string, CommandHandler<C>>;
   jobs?: readonly BotJob<C>[];
+  events?: GatewayEvents<C>;
   onReady?: (ctx: BotContext<C>) => Promise<void> | void;
+  /**
+   * Runs during stop(), after the gateway is closed (no more events) and
+   * before the database closes, so the bot can flush state. Waits at most 5 s.
+   */
+  onShutdown?: (ctx: BotContext<C>) => Promise<void> | void;
   onConfigChange?: (
     previous: ConfigSnapshot<C>,
     next: ConfigSnapshot<C>,
@@ -81,6 +99,7 @@ const CONFIG_FETCH_WINDOW_MS = 60_000;
 const CONTRACT_TEST_FETCH_WINDOW_MS = 3_000;
 const SHUTDOWN_DEADLINE_MS = 8_000;
 const DB_PING_INTERVAL_MS = 15_000;
+const ON_SHUTDOWN_TIMEOUT_MS = 5_000;
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -115,6 +134,32 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
       latencyMs: discord.latencyMs,
       guildCount: discord.guilds().length,
     });
+  }
+
+  /** Runs the onShutdown hook, logging failures and giving up after ON_SHUTDOWN_TIMEOUT_MS. */
+  async function runOnShutdown(): Promise<void> {
+    const hook = options.onShutdown;
+    if (!hook) return;
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => {
+        resolve('timeout');
+      }, ON_SHUTDOWN_TIMEOUT_MS);
+    });
+    const finished = Promise.resolve()
+      .then(() => hook(ctx))
+      .then(
+        () => 'done' as const,
+        (err: unknown) => {
+          logger.error('onShutdown failed', { err });
+          return 'done' as const;
+        },
+      );
+    const outcome = await Promise.race([finished, timeout]);
+    clearTimeout(timer);
+    if (outcome === 'timeout') {
+      logger.warn('onShutdown timed out', { timeoutMs: ON_SHUTDOWN_TIMEOUT_MS });
+    }
   }
 
   async function registerCommands(): Promise<void> {
@@ -181,11 +226,12 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
       // SIGTERM during cleanup reaches shutdownAndExit and is ignored there
       // (exitRequested) instead of killing the process by signal.
       logger.info('shutting down');
-      scheduler.stop();
+      await scheduler.stop();
       if (dbTimer) clearInterval(dbTimer);
       await discord.destroy().catch((err: unknown) => {
         logger.warn('gateway disconnect failed', { err });
       });
+      await runOnShutdown();
       await database?.close().catch((err: unknown) => {
         logger.warn('database close failed', { err });
       });
@@ -226,6 +272,18 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
         exit(pendingExitCode);
       },
     );
+  }
+
+  function attachGatewayEvents(): void {
+    const events = options.events ?? {};
+    for (const name of Object.keys(events) as (keyof ClientEvents)[]) {
+      // Object.keys loses the per-event listener type; the GatewayEvents type
+      // guarantees each value matches its event's arguments.
+      const listener = events[name] as
+        ((ctx: BotContext<C>, ...args: unknown[]) => Promise<void> | void) | undefined;
+      if (listener === undefined) continue;
+      discord.on(name, (...args: unknown[]) => listener(ctx, ...args));
+    }
   }
 
   function onFatal(error: Error): void {
@@ -366,9 +424,11 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
       }
     });
 
-    // 5. Gateway, then commands.
+    // 5. Gateway listeners, then the gateway, then commands. Listeners go in
+    // before connect() so that clientReady and early events reach them.
     discord.onInteraction(handleInteraction);
     discord.onFatal(onFatal);
+    attachGatewayEvents();
     await discord.connect();
     await registerCommands();
 

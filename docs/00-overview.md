@@ -58,22 +58,25 @@ Stage 1 closed with these items partly carried over. Item 2 (`hello` answers in 
 
 ## Document map
 
-| File                                               | Contents                                                                                         |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [01-architecture.md](01-architecture.md)           | Components, runtime topology, networking, process model.                                         |
-| [02-bot-contract.md](02-bot-contract.md)           | The protocol every bot implements, the SDK's responsibilities, the template, the contract tests. |
-| [03-config-model.md](03-config-model.md)           | Schema-driven two-tier configuration and live reload.                                            |
-| [04-data-model.md](04-data-model.md)               | Postgres layout, roles, migrations.                                                              |
-| [05-dashboard.md](05-dashboard.md)                 | Auth, features, API surface.                                                                     |
-| [06-operations.md](06-operations.md)               | VM, compose, logs, alerts, secrets, the manual touchpoints around deploys, runbook.              |
-| [07-repository-layout.md](07-repository-layout.md) | Monorepo structure, tooling, CI.                                                                 |
-| [08-stage-1-plan.md](08-stage-1-plan.md)           | Milestones and acceptance checklist.                                                             |
-| [09-decision-log.md](09-decision-log.md)           | Every decision taken so far, with alternatives and reasons.                                      |
-| [10-open-decisions.md](10-open-decisions.md)       | What is still undecided, the recommendation, and when it must be decided.                        |
-| [11-coding-assistants.md](11-coding-assistants.md) | AGENTS.md policy, skills, subagents, rules.                                                      |
-| [12-infrastructure.md](12-infrastructure.md)       | Terraform modules, bootstrap, bring-up.                                                          |
-| [13-deploy-pipeline.md](13-deploy-pipeline.md)     | Image build, deploy over IAP, smoke test, rollback.                                              |
-| [14-pago-images-plan.md](14-pago-images-plan.md)   | pago /stats and /ranking images: plan and results.                                               |
+| File                                               | Contents                                                                                              |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [01-architecture.md](01-architecture.md)           | Components, runtime topology, networking, process model.                                              |
+| [02-bot-contract.md](02-bot-contract.md)           | The protocol every bot implements, the SDK's responsibilities, the template, the contract tests.      |
+| [03-config-model.md](03-config-model.md)           | Schema-driven two-tier configuration and live reload.                                                 |
+| [04-data-model.md](04-data-model.md)               | Postgres layout, roles, migrations.                                                                   |
+| [05-dashboard.md](05-dashboard.md)                 | Auth, features, API surface.                                                                          |
+| [06-operations.md](06-operations.md)               | VM, compose, logs, alerts, secrets, the manual touchpoints around deploys, runbook.                   |
+| [07-repository-layout.md](07-repository-layout.md) | Monorepo structure, tooling, CI.                                                                      |
+| [08-stage-1-plan.md](08-stage-1-plan.md)           | Milestones and acceptance checklist.                                                                  |
+| [09-decision-log.md](09-decision-log.md)           | Every decision taken so far, with alternatives and reasons.                                           |
+| [10-open-decisions.md](10-open-decisions.md)       | What is still undecided, the recommendation, and when it must be decided.                             |
+| [11-coding-assistants.md](11-coding-assistants.md) | AGENTS.md policy, skills, subagents, rules.                                                           |
+| [12-infrastructure.md](12-infrastructure.md)       | Terraform modules, bootstrap, bring-up.                                                               |
+| [13-deploy-pipeline.md](13-deploy-pipeline.md)     | Image build, deploy over IAP, smoke test, rollback.                                                   |
+| [14-pago-images-plan.md](14-pago-images-plan.md)   | pago /stats and /ranking images: plan and results.                                                    |
+| [15-pago-points-plan.md](15-pago-points-plan.md)   | pago points from streaks and career badges (D-51, D-52).                                              |
+| [16-pago-embed-plan.md](16-pago-embed-plan.md)     | pago native /pago embed and settings grouped by command (D-53).                                       |
+| [17-bebu-plan.md](17-bebu-plan.md)                 | bebu voice and message activity, the shared render package and the SDK gateway events (D-54 to D-56). |
 
 ## Glossary
 

@@ -14,6 +14,7 @@ import {
   Client,
   Events,
   GatewayIntentBits,
+  Options,
   Routes,
   Status,
   type ChatInputCommandInteraction,
@@ -94,7 +95,14 @@ export interface DiscordRuntimeOptions {
 
 function defaultClientFactory(intents: GatewayIntentBits[]): DiscordClientLike {
   // Client satisfies DiscordClientLike structurally, so no cast is needed.
-  return new Client({ intents });
+  // No bot reads the message cache; interactions carry their own data.
+  return new Client({
+    intents,
+    makeCache: Options.cacheWithLimits({
+      ...Options.DefaultMakeCacheSettings,
+      MessageManager: 0,
+    }),
+  });
 }
 
 export type InteractionHandler = (interaction: Interaction) => Promise<void>;
@@ -113,6 +121,7 @@ export class DiscordRuntime {
   private readonly token: string;
   private readonly registered = new Map<string, string>();
   private readonly inFlightInteractions = new Set<Promise<void>>();
+  private readonly inFlightListeners = new Set<Promise<void>>();
   private readonly fatalListeners: FatalListener[] = [];
   private currentCommands: RESTPostAPIApplicationCommandsJSONBody[] = [];
   /** False until setCommands is first called; nothing is registered before that. */
@@ -174,6 +183,28 @@ export class DiscordRuntime {
       });
       this.inFlightInteractions.add(work);
       void work.then(() => this.inFlightInteractions.delete(work));
+    });
+  }
+
+  /**
+   * Attaches a gateway event listener. A no-op when offline. Events arriving
+   * after shutdown has begun are ignored. A listener that throws or rejects is
+   * logged and never reaches the process. destroy() waits for listeners still
+   * running, the same way it waits for interactions.
+   */
+  on<Event extends keyof ClientEvents>(
+    event: Event,
+    listener: (...args: ClientEvents[Event]) => Promise<void> | void,
+  ): void {
+    this.client?.on(event, (...args: ClientEvents[Event]) => {
+      if (this.closing) return;
+      const work = (async (): Promise<void> => {
+        await listener(...args);
+      })().catch((err: unknown) => {
+        this.logger.error('gateway event handler failed', { event, err });
+      });
+      this.inFlightListeners.add(work);
+      void work.then(() => this.inFlightListeners.delete(work));
     });
   }
 
@@ -267,7 +298,7 @@ export class DiscordRuntime {
   async destroy(): Promise<void> {
     if (this.client === null) return;
     this.closing = true;
-    await Promise.all(this.inFlightInteractions);
+    await Promise.all([...this.inFlightInteractions, ...this.inFlightListeners]);
     this.ready = false;
     await this.client.destroy();
   }

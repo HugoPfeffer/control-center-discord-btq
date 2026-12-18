@@ -19,7 +19,7 @@ describe('Scheduler', () => {
     scheduler.start();
     await vi.advanceTimersByTimeAsync(3500);
     expect(run).toHaveBeenCalledTimes(3);
-    scheduler.stop();
+    await scheduler.stop();
     await vi.advanceTimersByTimeAsync(5000);
     expect(run).toHaveBeenCalledTimes(3);
   });
@@ -66,5 +66,31 @@ describe('Scheduler', () => {
     expect(() => {
       scheduler.add({ name: 'b', everyMs: 10, run: () => undefined });
     }).toThrow(/once per second/);
+  });
+
+  it('stop clears the timers and resolves only once a running job has finished', async () => {
+    const { write } = captureLogger();
+    const scheduler = new Scheduler(createLogger({ botId: 'x', write }));
+    const release = Promise.withResolvers<undefined>();
+    const run = vi.fn(() => release.promise);
+    scheduler.add({ name: 'checkpoint', everyMs: 1000, run });
+    scheduler.start();
+    const job = scheduler.tick({ name: 'checkpoint', everyMs: 1000, run });
+    expect(run).toHaveBeenCalledOnce();
+
+    let stopped = false;
+    const stopping = scheduler.stop().then(() => {
+      stopped = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stopped).toBe(false);
+
+    release.resolve(undefined);
+    await job;
+    await stopping;
+    expect(stopped).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(run).toHaveBeenCalledOnce();
   });
 });

@@ -21,11 +21,13 @@ Last updated 2026-12-09. One monorepo on GitHub.
 │   └── contract-tests/            # runs against any bot image
 ├── sdks/
 │   ├── typescript/                # @platform/sdk
+│   ├── render/                    # @platform/render, shared image renderer (D-54)
 │   └── python/                    # stage 2
 ├── bots/
 │   ├── platform-bot/
 │   ├── hello/
-│   └── pago/                      # daily training check-in and ranking
+│   ├── pago/                      # daily training check-in and ranking
+│   └── bebu/                      # voice and message activity, leaderboard and profile images (docs/17-bebu-plan.md)
 ├── templates/
 │   ├── bot-typescript/
 │   └── bot-python/                # stage 2
@@ -53,7 +55,7 @@ Last updated 2026-12-09. One monorepo on GitHub.
 
 | Concern                                | Choice                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Package manager, TS                    | pnpm workspaces. Workspace packages: `platform/*`, `sdks/typescript`, `bots/*` with a TS manifest, `templates/bot-typescript`, `tools/*`.                                                                                                                                                                                              |
+| Package manager, TS                    | pnpm workspaces. Workspace packages: `platform/*`, `sdks/typescript`, `sdks/render`, `bots/*` with a TS manifest, `templates/bot-typescript`, `tools/*`.                                                                                                                                                                               |
 | TypeScript                             | Strict mode, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, ESM only, Node 26 (`.node-version`), engines `>=24`. TypeScript pinned to 6.0.x until typescript-eslint supports 7.                                                                                                                                             |
 | Lint and format, TS                    | ESLint 10 flat config, typescript-eslint `strictTypeChecked` + `stylisticTypeChecked`, Prettier. `--max-warnings 0`.                                                                                                                                                                                                                   |
 | Tests, TS                              | Vitest.                                                                                                                                                                                                                                                                                                                                |

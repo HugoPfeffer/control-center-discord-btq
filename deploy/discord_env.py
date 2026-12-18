@@ -13,7 +13,7 @@ PLATFORM_KEYS = ("DISCORD_TOKEN", "DISCORD_APPLICATION_ID", "DISCORD_CLIENT_SECR
 # Bots whose own Discord application is supplied from GitHub as
 # <ID>_DISCORD_TOKEN and <ID>_DISCORD_APPLICATION_ID. Keep in step with
 # managed_bots in deploy.sh and the env blocks in ci.yml.
-MANAGED_BOTS = ("hello", "pago")
+MANAGED_BOTS = ("hello", "pago", "bebu")
 
 
 def bot_keys(bot):

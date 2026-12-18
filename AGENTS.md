@@ -21,6 +21,7 @@ Status: **stage 1 is done and deployed** to the GCP VM from `main` (release `ae6
 | `platform/dashboard/`              | React + Vite SPA. Contains no bot-specific code, ever.                                                                                |
 | `platform/contract-tests/`         | Test suite run against any bot image. Gate for merging.                                                                               |
 | `sdks/typescript/`, `sdks/python/` | SDKs. Python is stage 2.                                                                                                              |
+| `sdks/render/`                     | `@platform/render`: the shared Satori and resvg image renderer for TypeScript bots (D-54).                                            |
 | `bots/<id>/`                       | One folder per bot. Each has its own `AGENTS.md`.                                                                                     |
 | `templates/`                       | What the generator copies. Keep in sync with the contract.                                                                            |
 | `tools/new-bot/`                   | The generator.                                                                                                                        |
@@ -79,6 +80,6 @@ tflint --config "$PWD/.tflint.hcl" --chdir infra/main
 
 See the [bot development playbooks](docs/playbooks/README.md) for scaffolding, configuration fields, commands, migrations and protocol changes.
 
-Workspace packages: `platform/protocol` (files only), `platform/control-plane`, `platform/dashboard` (React + Vite; its README is the UI spec), `platform/contract-tests`, `sdks/typescript`, `tools/new-bot`, `templates/bot-typescript`, `bots/*`. Each code package has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.
+Workspace packages: `platform/protocol` (files only), `platform/control-plane`, `platform/dashboard` (React + Vite; its README is the UI spec), `platform/contract-tests`, `sdks/typescript`, `sdks/render`, `tools/new-bot`, `templates/bot-typescript`, `bots/*`. Each code package has `src/index.ts`, colocated `*.test.ts`, its own `tsconfig.json` extending `tsconfig.base.json`, and a `vitest.config.ts` picked up by the root `projects` list.
 
 TypeScript is pinned to the 6.0 line because typescript-eslint does not yet accept 7.x. Lift the pin when `pnpm peers check` is clean on 7.

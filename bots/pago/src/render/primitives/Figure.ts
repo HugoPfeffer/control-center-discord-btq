@@ -7,7 +7,7 @@
  * (left − 72, top − 72 + 12), which puts it 12 px below the figure. Its opacity
  * comes from the theme.
  */
-import { h, type Node } from '../h.js';
+import { h, type Node } from '@platform/render';
 import type { FigureArt } from '../figure-pick.js';
 import { type ColorTokens } from '../tokens.js';
 

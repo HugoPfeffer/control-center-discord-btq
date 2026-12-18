@@ -4,7 +4,7 @@
  * Separators `.` and `,` sit between flaps, not on one.
  */
 import { ADVANCES } from '../glyphs.generated.js';
-import { h, type Node, type Style } from '../h.js';
+import { h, type Node, type Style } from '@platform/render';
 import { TYPE, type ColorTokens } from '../tokens.js';
 
 export interface FlapsProps {

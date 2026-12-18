@@ -1,12 +1,12 @@
 /**
- * Startup self-render. It runs from onReady, before the bot reports itself
- * running, so a missing font or a broken native binary stops start() instead
- * of failing every /stats later (docs/14-pago-images-plan.md, section 2.8).
+ * Pago's startup self-render. The generic render check runs first (it stops
+ * the start on a missing font or a broken binary); the figure index check
+ * stops it too (D-50). Both run from onReady, before the bot reports itself running.
  */
 import type { Logger } from '@platform/sdk';
+import { h, type Node, renderPng, warmRenderer as warmRender } from '@platform/render';
 import { FIGURES_DIR, figureArt, loadFigureIndex } from './figures.js';
-import { h, type Node } from './h.js';
-import { renderPng, setStyleErrorHandler } from './render.js';
+import { getFonts } from './fonts.js';
 import { THEMES } from './tokens.js';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -39,24 +39,10 @@ export function warmElement(): Node {
   );
 }
 
-const ms = (value: number): number => Math.round(value * 10) / 10;
-
 /** `figuresDir` is the index to check; the bot passes nothing, the tests a temporary folder. */
 export async function warmRenderer(logger: Logger, figuresDir: URL = FIGURES_DIR): Promise<void> {
-  // Runs once from onReady, before the first real render. Satori drops an
-  // invalid style and carries on, so this warning is the only trace it leaves.
-  setStyleErrorHandler((error) => {
-    logger.warn('style error', { err: error.message });
-  });
-  const { png, satoriMs, resvgMs } = await renderPng(warmElement(), { width: 96, height: 96 });
-  if (!png.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
-    throw new Error('startup render did not produce a PNG');
-  }
-  logger.info('renderer ready', {
-    satoriMs: ms(satoriMs),
-    resvgMs: ms(resvgMs),
-    pngBytes: png.length,
-  });
+  const fonts = getFonts();
+  await warmRender(logger, fonts, warmElement());
 
   // A broken figure index stops the start like a missing font (D-50). The
   // index is empty until the operator imports figures, and then nothing draws.
@@ -65,7 +51,7 @@ export async function warmRenderer(logger: Logger, figuresDir: URL = FIGURES_DIR
   const [first] = figures;
   if (first !== undefined) {
     const art = figureArt(first, figuresDir);
-    const figure = await renderPng(figureWarmElement(art.figure), { width: 96, height: 96 });
+    const figure = await renderPng(figureWarmElement(art.figure), { width: 96, height: 96 }, fonts);
     if (!figure.png.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
       throw new Error('startup figure render did not produce a PNG');
     }

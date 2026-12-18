@@ -4,7 +4,7 @@
  * Satori draws. Used to size the Stat so the banner's name column keeps its
  * floor (docs/14-pago-images-plan.md, section 2.9).
  */
-import { readFont, type FontMap } from '../cmap.js';
+import { readFont, type FontMap } from '@platform/render';
 import { getFonts } from '../fonts.js';
 
 /** CSS letter-spacing of every label: 0.08em. */

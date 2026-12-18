@@ -3,7 +3,7 @@
  * three rings and a crosshair cut out in `ground`. The caller places it
  * (absolute, in the ranking and the banner); this only draws it.
  */
-import { h, type Node, type Style } from '../h.js';
+import { h, type Node, type Style } from '@platform/render';
 import type { ColorTokens } from '../tokens.js';
 
 export interface TargetProps {

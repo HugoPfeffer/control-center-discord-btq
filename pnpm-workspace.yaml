@@ -3,6 +3,7 @@ packages:
   - platform/control-plane
   - platform/contract-tests
   - sdks/typescript
+  - sdks/render
   - tools/new-bot
   - bots/*
   - platform/dashboard

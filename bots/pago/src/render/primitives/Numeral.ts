@@ -6,7 +6,7 @@
  * wider than a right-aligned box to the left, so a column that may overflow
  * (the ranking's numbers) places the run with an auto margin instead (`style`).
  */
-import { h, type Node, type Style } from '../h.js';
+import { h, type Node, type Style } from '@platform/render';
 import { type ColorTokens, TYPE } from '../tokens.js';
 
 export type NumeralFont = 'saira-700' | 'saira-800';

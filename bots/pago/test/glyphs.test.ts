@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { advanceFractions, coveredRanges, readFont } from '../src/render/cmap.js';
+import { advanceFractions, coveredRanges, graphemes, readFont } from '@platform/render';
 import { ADVANCES, COVERED } from '../src/render/glyphs.generated.js';
-import { displayName, graphemes, isCovered, stripUncovered } from '../src/render/text.js';
+import { displayName, isCovered, stripUncovered } from '../src/render/text.js';
 
 const fontFiles = {
   'saira-700': new URL('../assets/fonts/SairaCondensed/SairaCondensed-Bold.ttf', import.meta.url),

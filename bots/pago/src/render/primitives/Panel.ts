@@ -3,7 +3,7 @@
  * 20. Its shadow is not a box-shadow (no blur allowed, section 2.8): the
  * ShadowStrip is a separate 24 px gradient the caller places just above it.
  */
-import { h, type Child, type Node, type Style } from '../h.js';
+import { h, type Child, type Node, type Style } from '@platform/render';
 import { type ColorTokens, RADIUS } from '../tokens.js';
 
 export interface PanelProps {

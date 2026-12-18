@@ -1,0 +1,27 @@
+{
+  "name": "@platform/render",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Shared image renderer for bots: Satori to SVG, resvg to PNG, fonts and glyph tables (D-54).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "satori": "0.64.3"
+  }
+}

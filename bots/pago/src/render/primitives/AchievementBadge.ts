@@ -5,7 +5,7 @@
  */
 import type { Achievement } from '../../profile.js';
 import { numeralSize } from '../format.js';
-import { h, type Node, type Style } from '../h.js';
+import { h, type Node, type Style } from '@platform/render';
 import { SIZE, TYPE, tierColors, type ColorTokens, type Tier } from '../tokens.js';
 
 export interface AchievementBadgeProps {

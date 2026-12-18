@@ -227,15 +227,12 @@ importers:
 
   bots/pago:
     dependencies:
+      '@platform/render':
+        specifier: workspace:*
+        version: link:../../sdks/render
       '@platform/sdk':
         specifier: workspace:*
         version: link:../../sdks/typescript
-      '@resvg/resvg-js':
-        specifier: 2.6.2
-        version: 2.6.2
-      satori:
-        specifier: 0.64.3
-        version: 0.64.3
 
   bots/platform-bot:
     dependencies:
@@ -327,6 +324,15 @@ importers:
         version: 8.4.1(@types/node@26.6.11)(yaml@2.9.1)
 
   platform/protocol: {}
+
+  sdks/render:
+    dependencies:
+      '@resvg/resvg-js':
+        specifier: 2.6.2
+        version: 2.6.2
+      satori:
+        specifier: 0.64.3
+        version: 0.64.3
 
   sdks/typescript:
     dependencies:

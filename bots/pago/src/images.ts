@@ -44,9 +44,8 @@ import {
 import { buildRankingEmbed, dayKey, type RankingEmbed, type RankingRow } from './ranking.js';
 import type { FigureArt } from './render/figure-pick.js';
 import { figureArt, loadFigureIndex } from './render/figures.js';
-import { RenderQueue } from './render/queue.js';
-import { renderPng, type RenderResult, type Size } from './render/render.js';
-import type { Node } from './render/h.js';
+import { type Node, type RenderResult, RenderQueue, renderPng, type Size } from '@platform/render';
+import { getFonts } from './render/fonts.js';
 import { bannerSize, ProfileBanner } from './render/components/ProfileBanner.js';
 import { RANKING_WIDTH, RankingTable, rankingHeight } from './render/components/RankingTable.js';
 import { THEMES } from './render/tokens.js';
@@ -152,7 +151,7 @@ export function createImageDeps(): ImageDeps {
     queue: new RenderQueue(QUEUE_WAITING),
     profileStore: createProfileStore,
     now: () => Date.now(),
-    render: renderPng,
+    render: (tree, size) => renderPng(tree, size, getFonts()),
     memberLookups: new Map(),
     rankingRenders: new Map(),
     figures: () => loadFigureIndex(),

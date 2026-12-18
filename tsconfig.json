@@ -9,6 +9,7 @@
     { "path": "templates/bot-typescript" },
     { "path": "bots/hello" },
     { "path": "bots/platform-bot" },
-    { "path": "bots/pago" }
+    { "path": "bots/pago" },
+    { "path": "bots/bebu" }
   ]
 }

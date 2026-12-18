@@ -1,0 +1,82 @@
+{
+  "contractVersion": "1",
+  "id": "bebu",
+  "name": "bebu",
+  "description": "Records each member’s voice time and messages; /btq-leaderboard and /btq-profile show them as Botequeiros images.",
+  "version": "0.1.0",
+  "runtime": {
+    "language": "typescript",
+    "sdkVersion": "0.1.0"
+  },
+  "discord": {
+    "intents": ["Guilds", "GuildVoiceStates", "GuildMessages"],
+    "installScope": "private"
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "rankBy": {
+        "x-scope": "guild",
+        "type": "string",
+        "enum": ["voiceTotal", "messagesTotal", "voiceMonth", "messagesMonth"],
+        "default": "voiceTotal",
+        "description": "Number that orders /btq-leaderboard and the position on /btq-profile.",
+        "x-ui": {
+          "group": "Leaderboard",
+          "order": 1,
+          "help": "voiceTotal: total voice time. messagesTotal: total messages. voiceMonth and messagesMonth: the last 30 days, ending yesterday."
+        }
+      },
+      "cooldownSeconds": {
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 300,
+        "default": 10,
+        "description": "Seconds a member waits between two /btq-leaderboard, or two /btq-profile.",
+        "x-ui": {
+          "group": "Leaderboard",
+          "order": 2,
+          "help": "0 turns the wait off."
+        }
+      },
+      "timezone": {
+        "x-scope": "guild",
+        "type": "string",
+        "enum": [
+          "America/Sao_Paulo",
+          "America/Manaus",
+          "America/Rio_Branco",
+          "America/Noronha",
+          "Europe/Lisbon",
+          "UTC"
+        ],
+        "default": "America/Sao_Paulo",
+        "description": "Timezone days are counted in. Each server can pick its own.",
+        "x-ui": {
+          "group": "Leaderboard",
+          "order": 3,
+          "help": "Activity is stored per day in this timezone. Changing it moves the day boundary from then on; stored days stay as they are."
+        }
+      },
+      "controlCenterUrl": {
+        "x-scope": "global",
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^(https://\\S+)?$",
+        "default": "",
+        "description": "Control Center address shown by /btq-help.",
+        "x-ui": {
+          "group": "/btq-help",
+          "order": 1,
+          "help": "For example https://203.0.113.10. Leave empty to show no link."
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "scheduler": true,
+    "guildOverrides": true
+  }
+}

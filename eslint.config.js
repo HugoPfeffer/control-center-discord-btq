@@ -38,7 +38,10 @@ export default tseslint.config(
             'tools/dev-stack/*.mjs',
             'tools/dev-stack/demo-bot/*.mjs',
             'bots/pago/scripts/*.mjs',
+            'bots/bebu/scripts/*.mjs',
           ],
+          // The default cap is 8 files; the bot scripts above take it past that.
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 24,
         },
         tsconfigRootDir: import.meta.dirname,
       },
@@ -70,6 +73,7 @@ export default tseslint.config(
       'deploy/test/*.mjs',
       'tools/dev-stack/**/*.mjs',
       'bots/pago/scripts/*.mjs',
+      'bots/bebu/scripts/*.mjs',
     ],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: { globals: globals.node },

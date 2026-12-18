@@ -149,6 +149,8 @@ Reconcile has two modes:
 - **Startup** (`clientReady`): for every session in the database, delete it without folding anything after `counted_until`, because the process was down and the time is unknown. Then open a session at now for every member counting in `guild.voiceStates.cache`.
 - **Live** (`shardReady`, `shardResume`, each checkpoint): only when the client is ready. For each guild: fold every open session up to now; close sessions whose member is no longer counting; open sessions for counting members without one.
 
+Nothing before the process started is ever folded. The service keeps its start time (`bootAt`) and passes it as `notBefore` to every fold and close, so a session left over from the last run cannot count the downtime, even if the startup cleanup fails and a leave event, a checkpoint or a shutdown reaches the row first. A leftover session whose member is no longer in voice is closed at `bootAt`, counting nothing. While the gateway is down (`shardDisconnect`, `shardReconnecting`), the checkpoint folds nothing; the reconcile on `shardReady` or `shardResume` catches up.
+
 `tracker.ts` holds these decisions as pure functions over plain data (`{ guildId, userId, channelId, afkChannelId, isBot }`), so they are unit-tested without discord.js. `store.ts` executes them. A memory store with the same semantics backs the unit tests; `test/store.integration.test.ts` runs the SQL against a real Postgres when `TEST_DATABASE_URL` is set, as pago's does.
 
 ### Reading
@@ -312,5 +314,5 @@ None block the build. These are for later:
 2. **Excluded channels or roles.** Ignoring a channel would be a plain id field until pickers exist (OD-14).
 3. **Banner and social card.** TitleBanner and the illustrations are ready in Botequeiros, but no command uses them.
 4. **Backups.** Activity history lives only on the VM disk until OD-10 is done.
-5. **VM headroom.** bebu is the fourth bot on the e2-small (D-46). Measure memory after the first deploy (`docker stats`) before adding a fifth.
+5. **Memory and VM headroom.** Measured 2026-12-18 in the Alpine image under `--memory 256m`: the renderer alone settles at about 165 MB RSS after 40 mixed 2× renders (the JS heap stays near 15 MB; the rest is resvg native memory that musl keeps), with no growth. With the gateway client and the database pool the bot should sit near 200 to 215 MB, inside the 256m limit but with little headroom. Check `docker stats` after the first deploy. If it runs close, set bebu's `mem_limit` to 320m or drop `SCALE` to 1 (1× settles about 25 MB lower). bebu is also the fourth bot on the e2-small (D-46): measure before adding a fifth.
 6. **Python SDK.** OD-25.

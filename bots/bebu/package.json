@@ -1,0 +1,25 @@
+{
+  "name": "@platform/bot-bebu",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Records voice time and message counts per member and draws a leaderboard and a profile with the Botequeiros design system.",
+  "type": "module",
+  "files": [
+    "assets",
+    "bot.manifest.json",
+    "dist",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "generate": "platform-sdk generate-config bot.manifest.json src/config.generated.ts && prettier --write src/config.generated.ts",
+    "start": "node --expose-gc dist/index.js",
+    "glyphs": "node scripts/glyph-coverage.mjs && prettier --write src/render/glyphs.generated.ts"
+  },
+  "dependencies": {
+    "@platform/render": "workspace:*",
+    "@platform/sdk": "workspace:*"
+  }
+}

@@ -9,6 +9,7 @@ import type { ControlPlaneEnv } from './env.js';
 import { buildApp } from './http/app.js';
 import type { Logger } from './logger.js';
 import { MediaSweeper } from './media/sweeper.js';
+import { onPath, removeLeftoverTranscoders, selectTranscoder } from './media/transcoder.js';
 import { HealthPoller } from './supervisor/health-poller.js';
 import { Retention } from './supervisor/retention.js';
 import { Supervisor } from './supervisor/supervisor.js';
@@ -24,6 +25,13 @@ export async function serve(env: ControlPlaneEnv, logger: Logger): Promise<void>
   logger.info('migrations checked', { applied: applied.length });
 
   const docker = new SocketDockerClient(DOCKER_SOCKET);
+  await removeLeftoverTranscoders(docker, logger);
+  const { transcoder } = selectTranscoder({
+    image: env.transcoderImage,
+    docker,
+    logger,
+    ffmpegAvailable: onPath('ffmpeg'),
+  });
   const alerter = new Alerter({ webhookUrl: env.alertWebhookUrl, logger });
   const supervisor = new Supervisor({
     store,
@@ -59,6 +67,7 @@ export async function serve(env: ControlPlaneEnv, logger: Logger): Promise<void>
     sessions,
     oauth,
     logger,
+    transcoder,
   });
   await app.listen({ port: env.port, host: env.host });
   logger.info('control plane listening', { port: env.port, version: env.version });

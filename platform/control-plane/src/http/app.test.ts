@@ -5,7 +5,14 @@ import { Sessions, SESSION_COOKIE } from '../auth/sessions.js';
 import { readEnv } from '../env.js';
 import { memoryLogger } from '../logger.js';
 import { GUILD, harness, helloManifest, TOKEN, type Harness } from '../test-helpers.js';
-import { MEDIA_MAX_BYTES } from '../media/media.js';
+import { readFileSync } from 'node:fs';
+import { MEDIA_MAX_BYTES, MEDIA_MAX_BYTES_AUDIO, readOggOpus } from '../media/media.js';
+import {
+  TranscodeError,
+  type TranscodeErrorCode,
+  type TranscodeResult,
+  type Transcoder,
+} from '../media/transcoder.js';
 import { buildApp } from './app.js';
 
 const ENV = {
@@ -18,6 +25,7 @@ const ENV = {
 async function appFor(
   h: Harness,
   now?: () => Date,
+  options: { transcoder?: Transcoder; logger?: ReturnType<typeof memoryLogger>['logger'] } = {},
 ): Promise<{ app: FastifyInstance; cookie: string }> {
   const sessions = new Sessions(h.store);
   const session = await sessions.create({ id: '42', username: 'hugo' });
@@ -30,8 +38,9 @@ async function appFor(
     alerter: h.alerter,
     sessions,
     oauth: null,
-    logger: memoryLogger().logger,
+    logger: options.logger ?? memoryLogger().logger,
     ...(now ? { now } : {}),
+    ...(options.transcoder ? { transcoder: options.transcoder } : {}),
   });
   await app.ready();
   return { app, cookie: `${SESSION_COOKIE}=${session.id}` };
@@ -662,7 +671,7 @@ describe('uploaded images (D-48)', () => {
       const res = await upload(built.cookie, payload, contentType);
       expect(res.statusCode, String(contentType)).toBe(415);
       expect(res.json<{ error: string }>().error).toBe(
-        'the body must be a PNG, JPEG, GIF or WebP image',
+        'the body must be a PNG, JPEG, GIF, WebP, MP3, Ogg or WAV file',
       );
     }
     expect(h.store.media.size).toBe(0);
@@ -827,5 +836,211 @@ describe('uploaded images (D-48)', () => {
     expect(res.statusCode).toBe(200);
     expect(h.logs.some((l) => l['msg'] === 'media sweep failed')).toBe(true);
     await h.config.settled('hello');
+  });
+});
+
+/** A transcoder stub: records each input and answers what the test set. */
+class StubTranscoder implements Transcoder {
+  readonly inputs: Buffer[] = [];
+  next: () => Promise<TranscodeResult>;
+  constructor() {
+    this.next = () => Promise.resolve({ bytes: OPUS, durationSeconds: 1 });
+  }
+  transcode(input: Buffer): Promise<TranscodeResult> {
+    this.inputs.push(input);
+    return this.next();
+  }
+  failWith(code: TranscodeErrorCode): void {
+    this.next = () => Promise.reject(new TranscodeError(code, code));
+  }
+}
+
+const audio = (name: string): Buffer =>
+  readFileSync(new URL(`../media/fixtures/${name}`, import.meta.url));
+const OPUS = audio('sine-1s-opus.ogg');
+const MP3 = audio('sine-1s.mp3');
+const WAV = audio('sine-1s.wav');
+const ID3_BYTES = Buffer.concat([
+  Buffer.from('ID3\x04\x00\x00\x00\x00\x00\x00', 'latin1'),
+  Buffer.alloc(16),
+]);
+
+describe('uploaded audio (D-57)', () => {
+  const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  const AUDIO_TOO_LARGE = 'the audio file is larger than 10 MiB (10485760 bytes)';
+  const IMAGE_TOO_LARGE = 'the image is larger than 5 MiB (5242880 bytes)';
+
+  async function upload(
+    cookie: string,
+    payload: Buffer,
+    contentType: string,
+  ): Promise<Awaited<ReturnType<FastifyInstance['inject']>>> {
+    if (!app) throw new Error('app not built');
+    return app.inject({
+      method: 'POST',
+      url: '/api/v1/media',
+      headers: { cookie, 'content-type': contentType },
+      payload,
+    });
+  }
+
+  it('converts an mp3 and answers the Ogg Opus clip with its duration', async () => {
+    const h = await harness();
+    const stub = new StubTranscoder();
+    const built = await appFor(h, undefined, { transcoder: stub });
+    app = built.app;
+    const res = await upload(built.cookie, MP3, 'audio/mpeg');
+    expect(res.statusCode).toBe(201);
+    const id = sha(OPUS);
+    expect(res.json()).toEqual({
+      id,
+      url: `http://localhost:8080/media/${id}.ogg`,
+      contentType: 'audio/ogg',
+      size: OPUS.length,
+      durationSeconds: 1,
+    });
+    expect(stub.inputs[0]?.equals(MP3)).toBe(true);
+    const row = await h.store.getMedia(id);
+    expect(row?.contentType).toBe('audio/ogg');
+    expect(row?.bytes.equals(OPUS)).toBe(true);
+    const event = (await h.store.listEvents(null, 10)).find((e) => e.kind === 'media.uploaded');
+    expect(event?.payload).toMatchObject({ id, contentType: 'audio/ogg', durationSeconds: 1 });
+  });
+
+  it('serves the stored clip at a .ogg url with the D-48 headers and audio/ogg', async () => {
+    const h = await harness();
+    const built = await appFor(h, undefined, { transcoder: new StubTranscoder() });
+    app = built.app;
+    const { url } = (await upload(built.cookie, MP3, 'audio/mpeg')).json<{ url: string }>();
+    const res = await app.inject({ method: 'GET', url: new URL(url).pathname });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers).toMatchObject({
+      'content-type': 'audio/ogg',
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+    });
+    expect(res.rawPayload.equals(OPUS)).toBe(true);
+    expect(readOggOpus(res.rawPayload)?.durationSeconds).toBeCloseTo(1, 1);
+  });
+
+  it('reads the type from the bytes for wav, ogg and video/mpeg headers', async () => {
+    const h = await harness();
+    const stub = new StubTranscoder();
+    const built = await appFor(h, undefined, { transcoder: stub });
+    app = built.app;
+    expect((await upload(built.cookie, WAV, 'audio/wav')).statusCode).toBe(201);
+    expect((await upload(built.cookie, OPUS, 'application/octet-stream')).statusCode).toBe(201);
+    expect((await upload(built.cookie, MP3, 'video/mpeg')).statusCode).toBe(201);
+    expect(stub.inputs).toHaveLength(3);
+  });
+
+  it('answers 413 with the audio message for a body over 10 MiB, without converting it', async () => {
+    const h = await harness();
+    const stub = new StubTranscoder();
+    const built = await appFor(h, undefined, { transcoder: stub });
+    app = built.app;
+    const over = Buffer.concat([ID3_BYTES, Buffer.alloc(MEDIA_MAX_BYTES_AUDIO)]);
+    const res = await upload(built.cookie, over, 'audio/mpeg');
+    expect(res.statusCode).toBe(413);
+    expect(res.json()).toEqual({ error: AUDIO_TOO_LARGE });
+    expect(stub.inputs).toHaveLength(0);
+  });
+
+  it('answers 413 with the image message for an image between 5 and 10 MiB', async () => {
+    const h = await harness();
+    const built = await appFor(h, undefined, { transcoder: new StubTranscoder() });
+    app = built.app;
+    const big = Buffer.concat([PNG, Buffer.alloc(MEDIA_MAX_BYTES - PNG.length + 1)]);
+    const res = await upload(built.cookie, big, 'image/png');
+    expect(res.statusCode).toBe(413);
+    expect(res.json()).toEqual({ error: IMAGE_TOO_LARGE });
+    expect(h.store.media.size).toBe(0);
+  });
+
+  it('answers 422 for a clip longer than five minutes, and stores nothing', async () => {
+    const h = await harness();
+    const stub = new StubTranscoder();
+    stub.failWith('too_long');
+    const built = await appFor(h, undefined, { transcoder: stub });
+    app = built.app;
+    const res = await upload(built.cookie, MP3, 'audio/mpeg');
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toEqual({ error: 'Clip is longer than 5 minutes.' });
+    expect(h.store.media.size).toBe(0);
+  });
+
+  it('answers 422 for audio that cannot be converted', async () => {
+    const h = await harness();
+    const stub = new StubTranscoder();
+    stub.failWith('invalid');
+    const built = await appFor(h, undefined, { transcoder: stub });
+    app = built.app;
+    const res = await upload(built.cookie, ID3_BYTES, 'audio/mpeg');
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toEqual({ error: 'Could not convert this audio file.' });
+  });
+
+  it('answers 503 when the transcoder is unavailable or times out', async () => {
+    const h = await harness();
+    const stub = new StubTranscoder();
+    const built = await appFor(h, undefined, { transcoder: stub });
+    app = built.app;
+    for (const code of ['unavailable', 'timeout'] as const) {
+      stub.failWith(code);
+      const res = await upload(built.cookie, MP3, 'audio/mpeg');
+      expect(res.statusCode, code).toBe(503);
+      expect(res.json()).toEqual({ error: 'Audio conversion is unavailable.' });
+    }
+    expect(h.store.media.size).toBe(0);
+  });
+
+  it('passes an error that is not a TranscodeError to the app error handler', async () => {
+    const h = await harness();
+    const stub = new StubTranscoder();
+    stub.next = () => Promise.reject(new Error('bug'));
+    const built = await appFor(h, undefined, { transcoder: stub });
+    app = built.app;
+    const res = await upload(built.cookie, MP3, 'audio/mpeg');
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error: 'internal error' });
+  });
+
+  it('logs a failed conversion by name and code, never with the file bytes', async () => {
+    const h = await harness();
+    const stub = new StubTranscoder();
+    stub.failWith('too_long');
+    const logger = memoryLogger();
+    const built = await appFor(h, undefined, { transcoder: stub, logger: logger.logger });
+    app = built.app;
+    await upload(built.cookie, MP3, 'audio/mpeg');
+    const line = logger.lines.find((l) => l['msg'] === 'audio conversion failed');
+    expect(line).toMatchObject({ code: 'too_long', err: 'TranscodeError' });
+    expect(JSON.stringify(logger.lines)).not.toContain(MP3.subarray(0, 16).toString('base64'));
+  });
+
+  it('answers 415 for a body that is none of the accepted types, whatever the header', async () => {
+    const h = await harness();
+    const stub = new StubTranscoder();
+    const built = await appFor(h, undefined, { transcoder: stub });
+    app = built.app;
+    const res = await upload(built.cookie, Buffer.from('plain text, not audio'), 'audio/mpeg');
+    expect(res.statusCode).toBe(415);
+    expect(stub.inputs).toHaveLength(0);
+  });
+
+  it('keeps a clip while a configuration references it, and deletes it once none does', async () => {
+    const h = await harness();
+    const built = await appFor(h, undefined, { transcoder: new StubTranscoder() });
+    app = built.app;
+    const { url } = (await upload(built.cookie, MP3, 'audio/mpeg')).json<{ url: string }>();
+    const id = sha(OPUS);
+    await h.store.writeConfig('hello', GUILD, { clip: url }, 'op');
+    expect(await h.media.sweep()).toBe(0);
+    expect(h.store.media.get(id)?.used).toBe(true);
+    await h.store.writeConfig('hello', GUILD, {}, 'op');
+    expect(await h.media.sweep()).toBe(1);
+    expect(h.store.media.has(id)).toBe(false);
   });
 });

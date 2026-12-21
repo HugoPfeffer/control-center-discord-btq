@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BotConfig } from '../src/config.generated.js';
 import { foldSeconds, type ActivityStore, type SessionRow } from '../src/store.js';
-import type { ActivityTotals, PeriodWindow } from '../src/types.js';
+import type { ActivityTotals, FechandoRun, PeriodWindow } from '../src/types.js';
 import type { BotContext, Client, Message, Sql, VoiceState } from '@platform/sdk';
 
 // ---------------------------------------------------------------- memory store
@@ -17,10 +17,18 @@ interface DayRow {
   messages: number;
 }
 
+const emptyRun = (): FechandoRun => ({
+  lastScheduledDate: null,
+  lastRunAt: null,
+  lastOutcome: null,
+  lastClip: null,
+});
+
 /** An in-memory ActivityStore with the same semantics as createPgStore. */
 export function memoryActivityStore(): ActivityStore {
   const days = new Map<string, Map<string, DayRow>>(); // guild:user -> day -> counts
   const sessions = new Map<string, SessionRow>(); // guild:user -> session
+  const runs = new Map<string, FechandoRun>(); // guild -> last Fechando Bar state
   const key = (guildId: string, userId: string): string => `${guildId}\u0000${userId}`;
 
   const dayRow = (guildId: string, userId: string, day: string): DayRow => {
@@ -99,6 +107,31 @@ export function memoryActivityStore(): ActivityStore {
           : a.guildId.localeCompare(b.guildId),
       );
       return Promise.resolve(out);
+    },
+
+    claimScheduledRun(guildId, localDate) {
+      const run = runs.get(guildId) ?? emptyRun();
+      if (run.lastScheduledDate === localDate) return Promise.resolve(false);
+      runs.set(guildId, { ...run, lastScheduledDate: localDate });
+      return Promise.resolve(true);
+    },
+
+    recordOutcome(guildId, record) {
+      const run = runs.get(guildId) ?? emptyRun();
+      runs.set(guildId, {
+        ...run,
+        lastRunAt: new Date(record.at),
+        lastOutcome: record.outcome,
+        lastClip: record.clipName,
+      });
+      return Promise.resolve();
+    },
+
+    readFechandoRun(guildId) {
+      const run = runs.get(guildId);
+      return Promise.resolve(
+        run ? { ...run, lastRunAt: run.lastRunAt && new Date(run.lastRunAt) } : undefined,
+      );
     },
 
     loadGuildActivity(guildId, window: PeriodWindow) {
@@ -295,6 +328,70 @@ export function activityStoreContract(
       await store.dropStaleSessions();
       expect(await store.listSessions('c-drop-all')).toEqual([]);
       expect(await store.listSessions()).toEqual([]);
+    });
+
+    it('claims a scheduled date once per guild, and a new date again', async () => {
+      const store = await makeStore();
+      expect(await store.claimScheduledRun('f-claim', '2026-12-03')).toBe(true);
+      expect(await store.claimScheduledRun('f-claim', '2026-12-03')).toBe(false);
+      expect(await store.claimScheduledRun('f-claim', '2026-12-04')).toBe(true);
+      expect(await store.claimScheduledRun('f-claim-other', '2026-12-04')).toBe(true);
+      expect(await store.readFechandoRun('f-claim')).toMatchObject({
+        lastScheduledDate: '2026-12-04',
+      });
+    });
+
+    it('records the outcome and keeps the claimed date', async () => {
+      const store = await makeStore();
+      await store.claimScheduledRun('f-outcome', '2026-12-03');
+      await store.recordOutcome('f-outcome', {
+        at: at('2026-12-03T05:00:00Z'),
+        outcome: 'played',
+        clipName: 'fechando-porta',
+      });
+      expect(await store.readFechandoRun('f-outcome')).toEqual({
+        lastScheduledDate: '2026-12-03',
+        lastRunAt: at('2026-12-03T05:00:00Z'),
+        lastOutcome: 'played',
+        lastClip: 'fechando-porta',
+      });
+      expect(await store.claimScheduledRun('f-outcome', '2026-12-03')).toBe(false);
+    });
+
+    it('a test outcome claims nothing, and the last outcome wins', async () => {
+      const store = await makeStore();
+      await store.recordOutcome('f-test', {
+        at: at('2026-12-03T12:00:00Z'),
+        outcome: 'skipped_no_watched_in_voice',
+        clipName: null,
+      });
+      await store.recordOutcome('f-test', {
+        at: at('2026-12-03T12:05:00Z'),
+        outcome: 'stopped_cap',
+        clipName: 'fechando-porta',
+      });
+      expect(await store.claimScheduledRun('f-test', '2026-12-03')).toBe(true);
+      expect(await store.readFechandoRun('f-test')).toEqual({
+        lastScheduledDate: '2026-12-03',
+        lastRunAt: at('2026-12-03T12:05:00Z'),
+        lastOutcome: 'stopped_cap',
+        lastClip: 'fechando-porta',
+      });
+    });
+
+    it('stores a missing clip name as null and reads an unknown guild as undefined', async () => {
+      const store = await makeStore();
+      await store.recordOutcome('f-null', {
+        at: at('2026-12-03T12:00:00Z'),
+        outcome: 'skipped_no_audio',
+        clipName: null,
+      });
+      expect(await store.readFechandoRun('f-null')).toMatchObject({
+        lastOutcome: 'skipped_no_audio',
+        lastClip: null,
+        lastScheduledDate: null,
+      });
+      expect(await store.readFechandoRun('f-unknown')).toBeUndefined();
     });
   });
 }

@@ -83,3 +83,25 @@ export interface ProfileModel {
   /** "Último mês = dd/mm a dd/mm · Atualizado em dd/mm". */
   note: string;
 }
+
+/** How a Fechando Bar run ended. Stored in fechando_bar_runs.last_outcome and in the run's log line. */
+export type FechandoOutcome =
+  | 'played'
+  | 'stopped_empty_channel'
+  | 'stopped_cap'
+  | 'stopped_shutdown'
+  | 'failed_voice'
+  | 'failed_clip_missing'
+  | 'skipped_busy'
+  | 'skipped_no_watched_configured'
+  | 'skipped_bot_in_voice'
+  | 'skipped_no_watched_in_voice'
+  | 'skipped_no_audio';
+
+/** The last Fechando Bar state of one guild, as the store keeps it. Dates are YYYY-MM-DD. */
+export interface FechandoRun {
+  lastScheduledDate: string | null;
+  lastRunAt: Date | null;
+  lastOutcome: FechandoOutcome | null;
+  lastClip: string | null;
+}

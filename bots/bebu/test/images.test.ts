@@ -157,6 +157,12 @@ function fakeContext(options: ContextOptions = {}) {
     cooldownSeconds: options.cooldownSeconds ?? 10,
     timezone: 'America/Sao_Paulo',
     controlCenterUrl: '',
+    fechandoBarEnabled: false,
+    fechandoBarTime: '02:00',
+    fechandoBarWatched: [],
+    fechandoBarTestRun: 0,
+    fechandoBarSelection: 'random',
+    fechandoBarClips: [],
   };
   const ctx: ImageContext = {
     sql: options.sql === false ? null : ({} as Sql),

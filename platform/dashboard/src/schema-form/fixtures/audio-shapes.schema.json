@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "startsAt": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+      "default": "02:00",
+      "x-ui": { "group": "Schedule", "order": 1 }
+    },
+    "drops": {
+      "type": "array",
+      "maxItems": 30,
+      "default": [],
+      "x-ui": { "group": "Schedule", "order": 2 },
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "enabled", "audio", "weekdays", "weeksOfMonth"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "enabled": { "type": "boolean" },
+          "audio": {
+            "type": "string",
+            "pattern": "^(https?://[^/\\s]+)?/media/[0-9a-f]{64}\\.ogg$",
+            "default": "",
+            "x-ui": { "widget": "audio" }
+          },
+          "weekdays": {
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "type": "string",
+              "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+            }
+          },
+          "weeksOfMonth": {
+            "type": "array",
+            "maxItems": 5,
+            "items": { "type": "integer", "minimum": 1, "maximum": 5 }
+          }
+        }
+      }
+    },
+    "tags": {
+      "type": "array",
+      "default": [],
+      "items": { "type": "string", "pattern": "^[a-z]+$" }
+    }
+  }
+}

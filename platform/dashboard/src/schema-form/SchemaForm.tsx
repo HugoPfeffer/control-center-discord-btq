@@ -11,7 +11,7 @@ import {
   defaultFor,
   deepEqual,
   groupFields,
-  labelFor,
+  fieldLabel,
   pointerFor,
   unmatchedErrors,
   valueAt,
@@ -53,7 +53,7 @@ export function SchemaForm(props: SchemaFormProps): React.JSX.Element {
         name,
         schema: fieldSchema,
         pointer,
-        label: labelFor(name),
+        label: fieldLabel(name, fieldSchema),
         shown,
         overridden,
       };

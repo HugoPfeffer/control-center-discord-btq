@@ -104,3 +104,44 @@ describe('generateConfigType with an embed-shaped property', () => {
     expect(out).toContain('timestamp?: boolean;');
   });
 });
+
+describe('generateConfigType with an audio property', () => {
+  it('tells the reader that an audio value is fetched with ctx.media.fetch', () => {
+    const out = generateConfigType({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        clips: {
+          'x-scope': 'global',
+          type: 'array',
+          maxItems: 30,
+          default: [],
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['audio'],
+            properties: {
+              audio: {
+                type: 'string',
+                pattern: '^(https?://[^/\\s]+)?/media/[0-9a-f]{64}\\.ogg$',
+                'x-ui': { widget: 'audio' },
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(out).toContain('Audio clip URL from a Control Center upload (widget audio, D-58)');
+    expect(out).toContain('ctx.media.fetch(url)');
+    expect(out).toContain('audio: string;');
+  });
+
+  it('adds no audio note to a plain string property', () => {
+    const out = generateConfigType({
+      type: 'object',
+      additionalProperties: false,
+      properties: { label: { 'x-scope': 'global', type: 'string', default: '' } },
+    });
+    expect(out).not.toContain('D-58');
+  });
+});

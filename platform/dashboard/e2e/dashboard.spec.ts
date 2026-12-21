@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
 
 // Every test runs against the one dev stack, and each builds on the state the earlier ones left
 // (stored configuration, a restarted bot, a guild override), so the file runs in order.
@@ -249,6 +250,34 @@ test('renders a rich schema and flags restart-required changes', async ({ page }
   await expect(
     globalTab.getByText('Restart required for some of the saved changes.', { exact: true }),
   ).toBeHidden();
+});
+
+test('uploads an audio clip into an audio field and sees its duration', async ({ page }) => {
+  await login(page);
+  await page.goto('/bots/demo-tracker/config');
+
+  const globalTab = page.getByRole('tabpanel', { name: 'Global', exact: true });
+  await globalTab.getByRole('button', { name: /^Sound\b/ }).click();
+  const upload = globalTab.getByRole('button', {
+    name: 'Upload audio for Intro audio',
+    exact: true,
+  });
+  await expect(upload).toBeEnabled();
+
+  // An Ogg Opus sample from the control plane's fixtures. Without ffmpeg on PATH the dev stack's
+  // transcoder passes Opus through; with it, ffmpeg converts it. Either way the answer carries the duration.
+  const clip = fileURLToPath(
+    new URL('../../control-plane/src/media/fixtures/sine-1s-opus.ogg', import.meta.url),
+  );
+  await globalTab.getByLabel('Audio file for Intro audio', { exact: true }).setInputFiles(clip);
+
+  // The URL fills in and the duration follows the answer, about one second. No preview is fetched
+  // until the operator asks for one, so the duration comes from the upload's answer alone.
+  await expect(globalTab.getByLabel('Intro audio', { exact: true })).toHaveValue(
+    /\/media\/[0-9a-f]{64}\.ogg$/,
+  );
+  await expect(globalTab.getByText(/^Duration: 0:0[12]$/)).toBeVisible();
+  // Nothing is saved: the clip stays a draft, so the stored configuration is not changed.
 });
 
 test("configures the platform bot's help", async ({ page }) => {

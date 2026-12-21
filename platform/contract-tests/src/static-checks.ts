@@ -44,6 +44,7 @@ interface EmbedRule {
 }
 
 const embedRules = rules.widgets.embed;
+const audioRules = rules.widgets.audio;
 
 function isObject(v: unknown): v is Schema {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -135,6 +136,23 @@ function checkEmbedObject(
       continue;
     }
     checkEmbedValue(child, rule, childPath, ctx);
+  }
+}
+
+/**
+ * x-ui.widget "audio" (D-58): a string whose pattern is the upload URL shape, or its optional form.
+ * Anything else would let a config hold a value the dashboard cannot have produced.
+ */
+function checkAudioValue(node: Schema, path: string, ctx: CheckContext): void {
+  if (node['type'] !== 'string') {
+    ctx.fail(`${path} must be type "string" for widget "audio"`);
+    return;
+  }
+  const pattern = node['pattern'];
+  if (pattern !== audioRules.audioPattern && pattern !== audioRules.optionalAudioPattern) {
+    ctx.fail(
+      `${path} must have pattern ${JSON.stringify(audioRules.audioPattern)} or ${JSON.stringify(audioRules.optionalAudioPattern)} for widget "audio"`,
+    );
   }
 }
 
@@ -370,6 +388,7 @@ export function checkConfigSchemaRules(schema: Schema, ctx: CheckContext): void 
         if (ui['widget'] === 'embed') {
           checkEmbedValue(prop, { type: 'object', properties: embedRules.properties }, path, ctx);
         }
+        if (ui['widget'] === 'audio') checkAudioValue(prop, path, ctx);
       }
     }
     const nested = prop['properties'];

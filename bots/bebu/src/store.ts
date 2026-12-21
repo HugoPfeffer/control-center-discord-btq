@@ -4,7 +4,13 @@
  * transaction, so no row is read, changed and written back by the bot.
  */
 import type { Sql } from '@platform/sdk';
-import type { ActivityReader, ActivityTotals, PeriodWindow } from './types.js';
+import type {
+  ActivityReader,
+  ActivityTotals,
+  FechandoOutcome,
+  FechandoRun,
+  PeriodWindow,
+} from './types.js';
 import { splitByDay } from './period.js';
 
 export interface SessionRow {
@@ -44,6 +50,22 @@ export interface ActivityStore extends ActivityReader {
   dropStaleSessions(guildId?: string): Promise<void>;
   /** Open sessions, for one guild or all of them. */
   listSessions(guildId?: string): Promise<SessionRow[]>;
+  /**
+   * Claims the scheduled run for `localDate` in one guild. True when this caller
+   * owns it (the date was not claimed yet); false when it already ran. Claimed
+   * before the routine starts, so a crash mid-play never replays that date.
+   */
+  claimScheduledRun(guildId: string, localDate: string): Promise<boolean>;
+  /**
+   * Records how the last Fechando Bar run of the guild ended. Keeps the claimed
+   * date as it is: a test run records its outcome without claiming anything.
+   */
+  recordOutcome(
+    guildId: string,
+    record: { at: Date; outcome: FechandoOutcome; clipName: string | null },
+  ): Promise<void>;
+  /** The Fechando Bar state of one guild, or undefined when it never ran. */
+  readFechandoRun(guildId: string): Promise<FechandoRun | undefined>;
 }
 
 /** A session row as Postgres returns it, with `counted_until` as a timestamp. */
@@ -53,6 +75,14 @@ interface SessionDbRow {
   counted_until: Date | string;
 }
 
+/** A fechando_bar_runs row. last_scheduled_date is cast to text in SQL, so no Date stands for a day. */
+interface FechandoDbRow {
+  last_scheduled_date: string | null;
+  last_run_at: Date | string | null;
+  last_outcome: FechandoOutcome | null;
+  last_clip: string | null;
+}
+
 /** Totals as the aggregate query returns them; sums come back as floats so they stay numbers. */
 interface TotalsRow {
   user_id: string;
@@ -60,6 +90,15 @@ interface TotalsRow {
   messages_total: number;
   voice_month: number;
   messages_month: number;
+}
+
+function fechandoRun(row: FechandoDbRow): FechandoRun {
+  return {
+    lastScheduledDate: row.last_scheduled_date,
+    lastRunAt: row.last_run_at === null ? null : new Date(row.last_run_at),
+    lastOutcome: row.last_outcome,
+    lastClip: row.last_clip,
+  };
 }
 
 function sessionRow(row: SessionDbRow): SessionRow {
@@ -172,6 +211,39 @@ export function createPgStore(sql: Sql): ActivityStore {
               where guild_id = ${guildId}
               order by user_id`;
       return rows.map(sessionRow);
+    },
+
+    async claimScheduledRun(guildId, localDate) {
+      // One row back means this statement changed the date, so this caller claimed it.
+      const rows = await sql<{ claimed: number }[]>`
+        insert into fechando_bar_runs (guild_id, last_scheduled_date, updated_at)
+        values (${guildId}, ${localDate}::date, now())
+        on conflict (guild_id)
+        do update set last_scheduled_date = excluded.last_scheduled_date, updated_at = now()
+        where fechando_bar_runs.last_scheduled_date is distinct from excluded.last_scheduled_date
+        returning 1 as claimed`;
+      return rows.length === 1;
+    },
+
+    async recordOutcome(guildId, record) {
+      const iso = record.at.toISOString();
+      await sql`
+        insert into fechando_bar_runs (guild_id, last_run_at, last_outcome, last_clip, updated_at)
+        values (${guildId}, ${iso}::timestamptz, ${record.outcome}, ${record.clipName}, now())
+        on conflict (guild_id)
+        do update set last_run_at = excluded.last_run_at,
+                      last_outcome = excluded.last_outcome,
+                      last_clip = excluded.last_clip,
+                      updated_at = now()`;
+    },
+
+    async readFechandoRun(guildId) {
+      const rows = await sql<FechandoDbRow[]>`
+        select to_char(last_scheduled_date, 'YYYY-MM-DD') as last_scheduled_date,
+               last_run_at, last_outcome, last_clip
+        from fechando_bar_runs where guild_id = ${guildId}`;
+      const row = rows[0];
+      return row ? fechandoRun(row) : undefined;
     },
 
     async loadGuildActivity(guildId, window: PeriodWindow): Promise<ActivityTotals[]> {

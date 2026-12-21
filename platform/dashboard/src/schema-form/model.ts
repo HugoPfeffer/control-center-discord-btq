@@ -48,6 +48,13 @@ export function fieldId(pointer: string): string {
   return out;
 }
 
+/** A property's label: its JSON Schema `title` when it has a non-empty one, else {@link labelFor}. */
+export function fieldLabel(name: string, schema: { title?: unknown }): string {
+  return typeof schema.title === 'string' && schema.title.trim() !== ''
+    ? schema.title.trim()
+    : labelFor(name);
+}
+
 /** "announceChannelId" -> "Announce channel id"; snake and kebab case split on `_` and `-`. */
 export function labelFor(name: string): string {
   const words = name
@@ -239,11 +246,27 @@ export function assertRenderable(schema: ConfigSchema): void {
   }
 }
 
+/**
+ * `audio` (D-58) stores the URL of an uploaded clip, so it is a plain string: not an enum and not
+ * nullable, since the control has no "none" box and empty is a pattern matter (`optionalAudioPattern`).
+ */
+function assertAudioShape(info: TypeInfo, pointer: string): void {
+  if (info.base !== 'string' || info.nullable) {
+    throw new UnsupportedSchemaError(
+      pointer,
+      'widget "audio" needs a string property that is not nullable',
+    );
+  }
+}
+
 function assertPropertyRenderable(schema: PropertySchema, pointer: string): void {
   assertAllowedKeywords(schema, pointer);
   const info = typeInfo(schema, pointer);
   if (schema['x-ui']?.widget === 'embed') {
     assertEmbedShape(schema, pointer);
+  }
+  if (schema['x-ui']?.widget === 'audio') {
+    assertAudioShape(info, pointer);
   }
   if (info.base === 'object') {
     for (const [name, child] of Object.entries(schema.properties ?? {})) {

@@ -353,10 +353,19 @@ const config = new cp.ConfigService({
 const sessions = new cp.Sessions(store);
 const poller = new cp.HealthPoller({ store, supervisor, alerter, logger, intervalMs: 3000 });
 
+// Audio uploads (D-57): a local ffmpeg when one is on PATH, else Ogg Opus passed through as is.
+const { transcoder } = cp.selectTranscoder({
+  image: null,
+  docker,
+  logger,
+  ffmpegAvailable: cp.onPath('ffmpeg'),
+});
+
 const app = cp.buildApp({
   env,
   store,
   docker,
+  transcoder,
   supervisor,
   config,
   alerter,

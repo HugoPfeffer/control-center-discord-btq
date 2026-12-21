@@ -1,6 +1,7 @@
 import type * as React from 'react';
-import { useEffect, useRef, useState } from 'react';
-import { ApiError, MEDIA_MAX_BYTES, isMediaType, uploadMedia } from '../../api/client';
+import { useState } from 'react';
+import { MEDIA_MAX_BYTES, isMediaType } from '../../api/client';
+import { MediaUpload } from '../MediaUpload';
 import type { FieldError, PropertySchema } from '../types';
 import { codePoints, safeUrl } from './discordJson';
 
@@ -105,7 +106,21 @@ export function TextControl(props: TextControlProps): React.JSX.Element {
         />
       )}
       {upload === true ? (
-        <ImageUpload id={id} label={label} disabled={disabled} onUploaded={onChange} />
+        <MediaUpload
+          id={id}
+          label={label}
+          buttonText="Upload image"
+          pickerText="Image file"
+          accept={IMAGE_ACCEPT}
+          busyText="Uploading…"
+          disabled={disabled}
+          refuse={imageRefusal}
+          refusedStatuses={[413, 415]}
+          failedText={IMAGE_UPLOAD_FAILED}
+          onUploaded={(stored) => {
+            onChange(stored.url);
+          }}
+        />
       ) : null}
       {badUrl ? (
         <div id={warningId} className="field-error" role="status">
@@ -132,113 +147,15 @@ export const IMAGE_WRONG_TYPE = 'Choose a PNG, JPEG, GIF or WebP image.';
  */
 export const IMAGE_UPLOAD_FAILED = 'The upload failed. Try again.';
 
-interface ImageUploadProps {
-  /** The id of the URL input this button fills. */
-  id: string;
-  /** The label of that input; the button's accessible name ends with it. */
-  label: string;
-  disabled: boolean;
-  /** Called with the uploaded image's URL, as if it had been typed. */
-  onUploaded: (url: string) => void;
-}
-
-/**
- * The "Upload image" button under an image URL input and its hidden file picker (D-48). A file
- * over 5 MiB or of another type is refused here and not sent. Otherwise it goes to
- * `POST /api/v1/media` and the returned URL is written through `onUploaded`, so it is an ordinary
- * edit. The write uses the latest `onUploaded`, so edits made during the upload are kept, and is
- * dropped when the control has gone or been disabled meanwhile.
- */
-function ImageUpload(props: ImageUploadProps): React.JSX.Element {
-  const { id, label, disabled, onUploaded } = props;
-  const fileId = `${id}-file`;
-  const errorId = `${id}-upload-error`;
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const latest = useRef({ disabled, onUploaded });
-  const mounted = useRef(false);
-  useEffect(() => {
-    latest.current = { disabled, onUploaded };
-  });
-  useEffect(() => {
-    mounted.current = true;
-    return (): void => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const choose = async (file: File): Promise<void> => {
-    setError(undefined);
-    if (!isMediaType(file.type)) {
-      setError(IMAGE_WRONG_TYPE);
-      return;
-    }
-    if (file.size > MEDIA_MAX_BYTES) {
-      setError(IMAGE_TOO_LARGE);
-      return;
-    }
-    setUploading(true);
-    try {
-      const stored = await uploadMedia(file);
-      if (mounted.current && !latest.current.disabled) {
-        latest.current.onUploaded(stored.url);
-      }
-    } catch (caught: unknown) {
-      // 413 and 415 carry the control plane's own reason; anything else gets the generic text.
-      const refused =
-        caught instanceof ApiError && (caught.status === 413 || caught.status === 415);
-      setError(refused ? caught.message : IMAGE_UPLOAD_FAILED);
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  return (
-    <>
-      <div className="row">
-        <button
-          type="button"
-          className="btn btn-small"
-          disabled={disabled || uploading}
-          aria-busy={uploading ? true : undefined}
-          aria-describedby={error === undefined ? undefined : errorId}
-          onClick={() => {
-            fileRef.current?.click();
-          }}
-        >
-          Upload image <span className="sr">{`for ${label}`}</span>
-        </button>
-        {uploading ? (
-          <span className="field-help" role="status">
-            Uploading…
-          </span>
-        ) : null}
-        <input
-          ref={fileRef}
-          id={fileId}
-          type="file"
-          accept={IMAGE_ACCEPT}
-          hidden
-          aria-label={`Image file for ${label}`}
-          disabled={disabled || uploading}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            // Cleared so that choosing the same file again fires a change.
-            event.target.value = '';
-            if (file !== undefined) {
-              void choose(file);
-            }
-          }}
-        />
-      </div>
-      {error === undefined ? null : (
-        <div id={errorId} className="field-error" role="alert">
-          {error}
-        </div>
-      )}
-    </>
-  );
+/** The client check for an image: its type first, then its size. Refused files are not sent. */
+export function imageRefusal(file: File): string | undefined {
+  if (!isMediaType(file.type)) {
+    return IMAGE_WRONG_TYPE;
+  }
+  if (file.size > MEDIA_MAX_BYTES) {
+    return IMAGE_TOO_LARGE;
+  }
+  return undefined;
 }
 
 interface ColorControlProps {

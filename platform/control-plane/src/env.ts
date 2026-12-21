@@ -18,6 +18,8 @@ export interface ControlPlaneEnv {
   /** Where `provision` writes <id>.env. The compose file mounts ./env here. */
   envDir: string;
   logLevel: LogLevel;
+  /** The transcoder image (D-57). Null means no image: ffmpeg from PATH, or the passthrough. */
+  transcoderImage: string | null;
 }
 
 export class EnvError extends Error {
@@ -25,6 +27,8 @@ export class EnvError extends Error {
 }
 
 const LEVELS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
+/** A Docker image reference: no spaces, nothing a shell or a URL would read as more. */
+const IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/;
 
 export function readEnv(env: NodeJS.ProcessEnv = process.env): ControlPlaneEnv {
   const databaseUrl = env['PLATFORM_DB_URL'];
@@ -44,6 +48,14 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): ControlPlaneEnv {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new EnvError('PORT is not a port');
 
   const webhook = env['ALERT_WEBHOOK_URL'];
+  const transcoderImage = env['TRANSCODER_IMAGE'];
+  if (
+    transcoderImage !== undefined &&
+    transcoderImage.length > 0 &&
+    !IMAGE_REFERENCE.test(transcoderImage)
+  ) {
+    throw new EnvError('TRANSCODER_IMAGE is not an image reference');
+  }
   return {
     databaseUrl,
     publicUrl,
@@ -68,5 +80,7 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): ControlPlaneEnv {
     host: env['HOST'] ?? '0.0.0.0',
     envDir: env['ENV_DIR'] ?? '/opt/platform/env',
     logLevel: level as LogLevel,
+    transcoderImage:
+      transcoderImage !== undefined && transcoderImage.length > 0 ? transcoderImage : null,
   };
 }

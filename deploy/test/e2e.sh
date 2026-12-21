@@ -62,6 +62,8 @@ ENV
 
 echo "=== build and start postgres + control plane"
 docker compose build --quiet
+# The transcoder sits behind a profile, so the plain build skips it (D-57).
+docker compose --profile tools build --quiet transcoder
 docker compose up -d postgres control-plane dashboard caddy
 wait_for 60 "control plane /healthz" curl -fsS "$API/healthz"
 curl -fsS "$API/healthz" | grep -q '"status":"ok"' || fail "/healthz not ok: $(curl -s "$API/healthz")"
@@ -235,5 +237,24 @@ api -X PUT -H 'content-type: application/json' -d '{"dashboardUrl":"https://cc.e
 media_gone() { [[ "$(curl -s -o /dev/null -w '%{http_code}' "$WEB/media/$PNG_ID.png")" == 404 ]]; }
 wait_for 10 "the unreferenced image deleted after the configuration write" media_gone
 curl -fsS -o /dev/null "$WEB/media/$GIF_ID.gif" || fail "an unsaved upload younger than 24 hours must survive the sweep"
+
+echo "=== audio upload through the one-shot transcoder (D-57)"
+# Synthetic sine tones (platform/control-plane/src/media/fixtures). The control plane runs
+# the real platform/transcoder:dev image through the Docker socket and stores Ogg Opus only.
+FIXTURES=../platform/control-plane/src/media/fixtures
+UPLOAD="$(api -X POST -H 'content-type: audio/mpeg' --data-binary "@$FIXTURES/sine-1s.mp3" -w '\n%{http_code}' "$WEB/api/v1/media")"
+[[ "$(tail -1 <<<"$UPLOAD")" == 201 ]] || fail "POST an mp3 to /api/v1/media: $UPLOAD"
+sed '$d' <<<"$UPLOAD" | jq -e --arg web "$WEB" '
+  .contentType == "audio/ogg" and (.url | startswith($web + "/media/") and endswith(".ogg"))
+  and .durationSeconds > 0.9 and .durationSeconds < 1.1' >/dev/null \
+  || fail "audio upload response is not an Ogg Opus clip of about one second: $UPLOAD"
+CLIP_URL="$(sed '$d' <<<"$UPLOAD" | jq -r .url)"
+curl -fsS -D /tmp/e2e-audio-headers.txt -o /tmp/e2e-audio.ogg "$CLIP_URL" || fail "GET the converted clip through caddy"
+grep -qi '^content-type: audio/ogg' /tmp/e2e-audio-headers.txt || fail "/media did not answer Content-Type audio/ogg"
+[[ "$(head -c 4 /tmp/e2e-audio.ogg)" == OggS ]] || fail "the converted clip is not an Ogg stream"
+[[ "$(sha256sum /tmp/e2e-audio.ogg | cut -d' ' -f1).ogg" == "${CLIP_URL##*/}" ]] || fail "the clip's name is not the SHA-256 of its bytes"
+[[ "$(api -o /dev/null -w '%{http_code}' -X POST -H 'content-type: audio/wav' --data-binary "@$FIXTURES/sine-1s.wav" "$WEB/api/v1/media")" == 201 ]] || fail "POST a wav"
+[[ "$(api -o /dev/null -w '%{http_code}' -X POST -H 'content-type: audio/mpeg' --data-binary "@$FIXTURES/sine-302s.mp3" "$WEB/api/v1/media")" == 422 ]] || fail "a clip over 5 minutes must be 422"
+[[ -z "$(docker ps -aq --filter label=platform.transcoder)" ]] || fail "a transcoder container was left behind"
 
 echo "E2E OK"

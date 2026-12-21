@@ -16,12 +16,20 @@ import type { HealthStatus, SessionRow, Store } from '../db/types.js';
 import type { ControlPlaneEnv } from '../env.js';
 import type { Logger } from '../logger.js';
 import {
+  isImageType,
   MEDIA_FILE,
   MEDIA_MAX_BYTES,
+  MEDIA_MAX_BYTES_AUDIO,
   MEDIA_UPLOAD_CONTENT_TYPES,
   mediaExtension,
   sniffMedia,
 } from '../media/media.js';
+import {
+  OpusPassthroughTranscoder,
+  TranscodeError,
+  type TranscodeResult,
+  type Transcoder,
+} from '../media/transcoder.js';
 import { SupervisorError, type Supervisor } from '../supervisor/supervisor.js';
 import { botView } from './views.js';
 
@@ -38,6 +46,8 @@ export interface AppDeps {
   startedAt?: Date;
   /** The clock for time-windowed answers. Tests pass a fixed one. */
   now?: () => Date;
+  /** Converts audio uploads (D-57). Defaults to the passthrough, which needs no Docker or ffmpeg. */
+  transcoder?: Transcoder;
 }
 
 declare module 'fastify' {
@@ -50,7 +60,11 @@ const STATE_COOKIE = 'platform_oauth';
 const BOT_ID = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const BUCKET_MINUTES = [5, 15, 30, 60] as const;
 const MEDIA_TOO_LARGE = `the image is larger than 5 MiB (${String(MEDIA_MAX_BYTES)} bytes)`;
-const MEDIA_UNSUPPORTED = 'the body must be a PNG, JPEG, GIF or WebP image';
+const AUDIO_TOO_LARGE = `the audio file is larger than 10 MiB (${String(MEDIA_MAX_BYTES_AUDIO)} bytes)`;
+const MEDIA_UNSUPPORTED = 'the body must be a PNG, JPEG, GIF, WebP, MP3, Ogg or WAV file';
+const AUDIO_TOO_LONG = 'Clip is longer than 5 minutes.';
+const AUDIO_INVALID = 'Could not convert this audio file.';
+const AUDIO_UNAVAILABLE = 'Audio conversion is unavailable.';
 /** Headers on every served image (D-48). The bytes never change for a name. */
 const MEDIA_HEADERS = {
   'cache-control': 'public, max-age=31536000, immutable',
@@ -79,6 +93,7 @@ function isLocalOrPrivate(ip: string): boolean {
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const { env, store, supervisor, config, alerter, sessions, logger } = deps;
+  const transcoder = deps.transcoder ?? new OpusPassthroughTranscoder();
   const startedAt = deps.startedAt ?? new Date();
   const now = deps.now ?? ((): Date => new Date());
   const secure = env.publicUrl.startsWith('https://');
@@ -497,47 +512,84 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         },
       );
 
-      // The raw image is the body (D-48). Only this route reads one, so the parsers are scoped
-      // to it: the accepted types become a Buffer and every other type answers 415.
+      // The raw file is the body (D-48, D-57). Only this route reads one, so the parsers are
+      // scoped to it: the accepted types become a Buffer and every other type answers 415.
       api.register(
         // eslint-disable-next-line @typescript-eslint/require-await -- fastify plugins are async by convention
         async (upload) => {
           upload.removeAllContentTypeParsers();
           upload.addContentTypeParser(
             [...MEDIA_UPLOAD_CONTENT_TYPES],
-            { parseAs: 'buffer', bodyLimit: MEDIA_MAX_BYTES },
+            { parseAs: 'buffer', bodyLimit: MEDIA_MAX_BYTES_AUDIO },
             (_request, body, done) => {
               done(null, body);
             },
           );
           // Fastify rejects a body over the limit or of another type before the handler runs.
           // Answer those in the words of this route; anything else goes to the app's handler.
-          upload.setErrorHandler(async (error: Error & { code?: string }, _request, reply) => {
-            if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE')
-              return reply.code(413).send({ error: MEDIA_TOO_LARGE });
+          // The limit is the larger one, so the words follow the header: an image says so.
+          upload.setErrorHandler(async (error: Error & { code?: string }, request, reply) => {
+            if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+              const image = (request.headers['content-type'] ?? '').startsWith('image/');
+              return reply.code(413).send({ error: image ? MEDIA_TOO_LARGE : AUDIO_TOO_LARGE });
+            }
             if (error.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE')
               return reply.code(415).send({ error: MEDIA_UNSUPPORTED });
             throw error;
           });
-          upload.post('/media', async (request, reply) => {
-            const body = request.body;
-            const contentType = Buffer.isBuffer(body) ? sniffMedia(body) : null;
-            const ext = contentType ? mediaExtension(contentType) : null;
-            if (!Buffer.isBuffer(body) || !contentType || !ext)
-              return reply.code(415).send({ error: MEDIA_UNSUPPORTED });
-            const id = createHash('sha256').update(body).digest('hex');
-            await store.insertMedia({ id, contentType, bytes: body }, now());
+          // Stores one file by the SHA-256 of its bytes and answers 201 with its public URL.
+          const storeMedia = async (
+            request: FastifyRequest,
+            reply: FastifyReply,
+            bytes: Buffer,
+            contentType: string,
+            ext: string,
+            extra: { durationSeconds?: number },
+          ): Promise<FastifyReply> => {
+            const id = createHash('sha256').update(bytes).digest('hex');
+            await store.insertMedia({ id, contentType, bytes }, now());
             await store.insertEvent(null, 'media.uploaded', {
               id,
               contentType,
-              size: body.length,
+              size: bytes.length,
               actor: actor(request),
+              ...extra,
             });
             return reply.code(201).send({
               id,
               url: `${env.publicUrl}/media/${id}.${ext}`,
               contentType,
-              size: body.length,
+              size: bytes.length,
+              ...extra,
+            });
+          };
+
+          upload.post('/media', async (request, reply) => {
+            const body = request.body;
+            const sniffed = Buffer.isBuffer(body) ? sniffMedia(body) : null;
+            if (!Buffer.isBuffer(body) || !sniffed) {
+              return reply.code(415).send({ error: MEDIA_UNSUPPORTED });
+            }
+            if (isImageType(sniffed)) {
+              if (body.length > MEDIA_MAX_BYTES)
+                return reply.code(413).send({ error: MEDIA_TOO_LARGE });
+              const ext = mediaExtension(sniffed);
+              if (!ext) return reply.code(415).send({ error: MEDIA_UNSUPPORTED });
+              return storeMedia(request, reply, body, sniffed, ext, {});
+            }
+            let converted: TranscodeResult;
+            try {
+              converted = await transcoder.transcode(body);
+            } catch (err) {
+              if (!(err instanceof TranscodeError)) throw err;
+              // Logged by name and code only; the file bytes never reach the log.
+              logger.warn('audio conversion failed', { code: err.code, err: err.name });
+              if (err.code === 'too_long') return reply.code(422).send({ error: AUDIO_TOO_LONG });
+              if (err.code === 'invalid') return reply.code(422).send({ error: AUDIO_INVALID });
+              return reply.code(503).send({ error: AUDIO_UNAVAILABLE });
+            }
+            return storeMedia(request, reply, converted.bytes, 'audio/ogg', 'ogg', {
+              durationSeconds: converted.durationSeconds,
             });
           });
         },

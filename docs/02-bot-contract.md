@@ -41,6 +41,7 @@ Rules:
 
 - `id` is the single identifier. Folder name, compose service name, container label `platform.bot.id`, Postgres schema `bot_<id with - replaced by _>`, and Postgres role must all derive from it.
 - `configSchema` must be a valid JSON Schema 2020-12 object schema with `additionalProperties: false` at the top level, and every top-level property must carry `x-scope`. See [03-config-model.md](03-config-model.md).
+- A string property with `x-ui.widget: "audio"` (`widgets.audio` in `config-schema.rules.json`, D-58) holds a `/media/<sha256>.ogg` URL from the Control Center: an uploaded clip, converted to Ogg Opus (D-57). A bot reads it with its SDK's `media.fetch`, which takes only the path, fetches it from `PLATFORM_URL`, checks the SHA-256 against the name and caches by hash; never from the stored host. `/media` is outside this protocol, which lists only what the control plane sees. The Python SDK gap is OD-26.
 - No secrets in the schema. A property named like a secret, or carrying `format: password`, fails the contract test. Secrets come from the env file, never from config.
 - Privileged intents (`GuildMembers`, `GuildPresences`, `MessageContent`) are allowed but the contract test prints a warning, and the dashboard shows a badge, because they must also be enabled in the Discord developer portal.
 

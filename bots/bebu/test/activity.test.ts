@@ -417,7 +417,9 @@ describe('gateway outages', () => {
     await h.svc.onReady(h.ctx, h.world.client);
     await voice(h, 'alice', 'voice-1'); // 10:00
     h.clock.set('2026-12-03T10:01:00Z');
+    expect(h.svc.isGatewayDown()).toBe(false);
     h.svc.onGatewayDown();
+    expect(h.svc.isGatewayDown()).toBe(true);
     h.clock.set('2026-12-03T10:05:00Z');
     await h.svc.checkpoint(h.ctx);
     expect((await h.totals()).has('alice')).toBe(false);
@@ -426,6 +428,7 @@ describe('gateway outages', () => {
     ]);
 
     await h.svc.reconcileLive(h.ctx); // shardResume: the gap is folded for members still counting
+    expect(h.svc.isGatewayDown()).toBe(false);
     expect((await h.totals()).get('alice')?.voice).toBe(300);
   });
 });

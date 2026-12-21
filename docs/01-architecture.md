@@ -51,7 +51,7 @@ Responsibilities:
 - **Supervision.** Start, stop, restart. Listens to Docker events to detect crashes and restart loops. Docker's own restart policy performs the restart; the control plane observes and alerts (D-12).
 - **Health.** Polls every bot's health endpoint on an interval and records the result.
 - **Configuration.** Stores global and per-guild values, validates them against the bot's schema, versions every change, pushes the effective config to the bot and records whether the bot acknowledged it (D-08, D-09).
-- **Uploaded images.** Stores images uploaded for embed image fields, serves them publicly at `/media/<sha256>.<ext>` for Discord to fetch, and deletes each one once no current configuration references it (D-48).
+- **Uploaded media.** Stores images uploaded for embed image fields and audio clips uploaded for `audio` fields, serves them publicly at `/media/<sha256>.<ext>`, and deletes each one once no current configuration references it (D-48). Each audio upload is converted once to Ogg Opus in a short-lived `transcoder` container that the control plane creates from one fixed image, with no network and a read-only root, and removes when it exits. It is the only container the control plane creates (D-57).
 - **Logs.** Streams container logs through the Docker API to the dashboard. No log storage of its own (D-14).
 - **Alerts.** Posts to a Discord webhook on crash, restart loop, health failure and config push failure (D-15).
 - **Auth and API.** Discord OAuth2 login with a user ID allowlist, session cookies, and the JSON API the dashboard consumes (D-11).

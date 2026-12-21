@@ -34,6 +34,8 @@ export interface ActivityService {
   reconcileLive(ctx: BotContext<BotConfig>): Promise<void>;
   /** shardDisconnect and shardReconnecting: the gateway is down, so the checkpoint folds nothing. */
   onGatewayDown(): void;
+  /** Whether the gateway is down: set by onGatewayDown, cleared by reconcileLive. */
+  isGatewayDown(): boolean;
   /** The 60 s job: folds open sessions and reconciles against the cache. Does nothing while the gateway is down. */
   checkpoint(ctx: BotContext<BotConfig>): Promise<void>;
   /** onShutdown: folds every open session up to now, so a restart loses nothing. */
@@ -280,6 +282,10 @@ export function createActivityService(deps: ActivityDeps = {}): ActivityService 
 
     onGatewayDown() {
       gatewayDown = true;
+    },
+
+    isGatewayDown() {
+      return gatewayDown;
     },
 
     async checkpoint(ctx) {

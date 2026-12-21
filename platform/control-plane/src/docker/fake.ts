@@ -1,10 +1,25 @@
 /** In-memory Docker for unit tests: containers, log lines, and an event bus. */
-import type { ContainerSummary, DockerClient, DockerEvent, DockerInfo, LogLine } from './client.js';
+import {
+  DockerError,
+  type AttachOptions,
+  type AttachResult,
+  type ContainerSummary,
+  type DockerClient,
+  type DockerEvent,
+  type DockerInfo,
+  type LogLine,
+} from './client.js';
 
 export class FakeDockerClient implements DockerClient {
   readonly containers = new Map<string, ContainerSummary>();
   readonly logLines = new Map<string, LogLine[]>();
   readonly calls: string[] = [];
+  /** What the next one-shot container writes to stdout, and its exit code. Tests set these. */
+  transcoderStdout: Buffer = Buffer.alloc(0);
+  transcoderExitCode = 0;
+  /** Images that answer 404 on create, as a missing image does. */
+  readonly missingImages = new Set<string>();
+  private transcoderCount = 0;
   private readonly listeners = new Set<(e: DockerEvent) => void>();
 
   add(botId: string, state: ContainerSummary['state'] = 'running'): ContainerSummary {
@@ -96,6 +111,39 @@ export class FakeDockerClient implements DockerClient {
   }
   info(): Promise<DockerInfo> {
     return Promise.resolve({ serverVersion: 'fake', containersRunning: this.containers.size });
+  }
+  createContainer(body: Record<string, unknown>): Promise<string> {
+    const image = String(body['Image']);
+    this.calls.push(`create:${image}`);
+    if (this.missingImages.has(image)) {
+      return Promise.reject(new DockerError('No such image', 404));
+    }
+    this.transcoderCount += 1;
+    return Promise.resolve(`transcoder-${String(this.transcoderCount)}`);
+  }
+  attachAndStart(
+    containerId: string,
+    input: Buffer,
+    _options: AttachOptions,
+  ): Promise<AttachResult> {
+    this.calls.push(`attach:${containerId}:${String(input.length)}`);
+    return Promise.resolve({ stdout: this.transcoderStdout, stderr: '' });
+  }
+  waitContainer(containerId: string): Promise<number> {
+    this.calls.push(`wait:${containerId}`);
+    return Promise.resolve(this.transcoderExitCode);
+  }
+  killContainer(containerId: string): Promise<void> {
+    this.calls.push(`kill:${containerId}`);
+    return Promise.resolve();
+  }
+  removeContainer(containerId: string): Promise<void> {
+    this.calls.push(`remove:${containerId}`);
+    return Promise.resolve();
+  }
+  removeContainersWithLabel(label: string): Promise<number> {
+    this.calls.push(`remove-label:${label}`);
+    return Promise.resolve(0);
   }
 }
 

@@ -64,6 +64,7 @@ select_services() {
   while IFS= read -r service; do
     case "$service" in
       postgres|control-plane|dashboard|caddy) selected+=("$service");;
+      transcoder) ;; # pulled by pull_tools, never started (D-57)
       *) declared+=("$service")
          if [[ -f "$root/env/$service.env" || ( "$service" == platform-bot && -f "$root/env/platform-bot.discord.env" ) ]]; then
            selected+=("$service")
@@ -71,6 +72,21 @@ select_services() {
          fi;;
     esac
   done <<< "$services"
+}
+
+# Images the control plane runs itself rather than compose: today only the audio
+# transcoder (D-57). A release whose compose does not declare it pulls nothing.
+# A failed pull does not fail the release: bots run without it, and only audio
+# uploads answer 503 until the image is there (for example a new GHCR package
+# that is still private).
+pull_tools() {
+  local release=$1
+  shift
+  if compose "$release" --profile tools config --no-env-resolution --services | grep -qx transcoder; then
+    if ! compose "$release" --profile tools pull "$@" transcoder; then
+      notify "Transcoder image pull failed for $release; audio uploads are unavailable"
+    fi
+  fi
 }
 
 smoke() {
@@ -118,6 +134,7 @@ restore_release() {
   # A bot enabled during this rollout might never have run on the previous SHA.
   select_services "$1" || return 1
   compose "$1" pull --policy missing "${selected[@]}" || return 1
+  pull_tools "$1" --policy missing
   activate "$1"
 }
 
@@ -161,6 +178,7 @@ if [[ "$previous" == "$tag" ]]; then
   # A retry can carry rotated GitHub secrets even at the same image SHA.
   if [[ ${DISCORD_SETTINGS_STDIN:-} == 1 ]]; then
     compose "$tag" pull --policy missing "${selected[@]}" || exit 1
+    pull_tools "$tag" --policy missing
     if activate "$tag"; then exit 0; fi
   elif smoke "$tag"; then exit 0; fi
   notify "Health check failed for the current release $tag"
@@ -170,6 +188,8 @@ if ! compose "$tag" pull "${selected[@]}"; then
   notify "Deploy $tag failed during image pull"
   exit 1
 fi
+
+pull_tools "$tag"
 
 # Keep current pointing to the last healthy release until the candidate passes.
 printf '%s\n' "$tag" > "$root/.deploying.new"

@@ -45,6 +45,8 @@ platform/dashboard/
       idScope.ts            # the per-instance id prefix that every control's id starts with
       UnsupportedSchemaError.ts
       embed/                # the embed widget, see "Embed widget"
+      MediaUpload.tsx       # the shared upload button and picker for images and audio (D-48, D-57)
+      AudioControl.tsx      # the audio widget: URL, upload, preview and duration, see "Audio widget"
       fixtures/cs2-tracker.schema.json
       SchemaForm.test.tsx
       all-manifests.test.tsx  # snapshot test over every bot manifest, see rule 8
@@ -83,7 +85,7 @@ Auth gate (`App.tsx`): on mount call `GET /api/v1/me`. While loading show a spin
 - Every function returns the parsed JSON typed with the aliases in `src/api/types.ts`; no `any`.
 - Non-2xx throws `ApiError` with `status: number`, `message: string` (the body's `error`), and `details: FieldError[]` (the body's `details`, empty when absent).
 - `credentials: 'same-origin'` on every call; JSON bodies send `content-type: application/json`. A `Blob` body (only `uploadMedia`) is sent raw, not as multipart, with `content-type` set to its own type when that is `image/png`, `image/jpeg`, `image/gif` or `image/webp`, else `application/octet-stream`; the server reads the type from the bytes (D-48).
-- `MEDIA_TYPES` (those four types), `MEDIA_MAX_BYTES` (5242880, 5 MiB) and `isMediaType(type)` are exported for the embed widget's upload check, so the limits live in one place on the dashboard side.
+- `MEDIA_TYPES` (those four image types), `MEDIA_MAX_BYTES` (5242880, 5 MiB) and `isMediaType(type)` are exported for the embed widget's image check. The audio limit (`AUDIO_MAX_BYTES`, 10 MiB) lives with the audio widget. Only `uploadMedia` and `fetchMedia` touch `/media`.
 - `onUnauthorized(listener): () => void` registers a listener called on any 401.
 - `GET /bots/:id/guilds` answers 503 with `{ error, guilds: [] }` when the bot is down: `getGuilds` returns `{ guilds: [], unavailable: true }` in that case instead of throwing.
 
@@ -112,11 +114,12 @@ logStreamUrl(id: string, tail?: number): string
 getPlatformStatus(): Promise<PlatformStatus>
 sendTestAlert(): Promise<boolean>                                                    // resolves to `sent`
 getPlatformEvents(limit?: number): Promise<PlatformEvent[]>
-uploadMedia(file: Blob): Promise<MediaUpload>                                        // POST /api/v1/media, raw body, D-48
+uploadMedia(file: Blob): Promise<StoredMedia>                                        // POST /api/v1/media, raw body, D-48, D-57
+fetchMedia(path: string, signal?: AbortSignal): Promise<Blob>                        // GET a same-origin /media/... path, for the audio preview (D-58)
 onUnauthorized(listener: () => void): () => void
 ```
 
-`src/api/types.ts` exports `Me`, `Bot`, `Version`, `MediaUpload`, `HealthSample`, `HealthSummary`, `HealthBucket`, `Guild`, `PlatformEvent`, `ConfigView`, `Revision`, `PlatformStatus`, all derived from `src/generated/api.ts`, plus `FieldError` re-exported from the schema-form types.
+`src/api/types.ts` exports `Me`, `Bot`, `Version`, `MediaUpload`, `StoredMedia` (an alias of the generated `MediaUpload`, the answer of `POST /api/v1/media`: an image type or `audio/ogg`, with `durationSeconds` for audio), `HealthSample`, `HealthSummary`, `HealthBucket`, `Guild`, `PlatformEvent`, `ConfigView`, `Revision`, `PlatformStatus`, all derived from `src/generated/api.ts`, plus `FieldError` re-exported from the schema-form types.
 
 ## Shared components and hooks
 
@@ -298,28 +301,54 @@ Rules:
 1. **Controlled.** SchemaForm holds no document state. Every edit calls `onChange` with a new document.
 2. **Which fields.** Global mode renders every top-level property. Guild mode renders only properties with `x-scope: "guild"`.
 3. **Order and groups.** Properties are grouped by `x-ui.group` (no group = a first, untitled group), groups in order of first appearance, fields inside a group by `x-ui.order` ascending then declaration order. Each group is a `<fieldset>` with a `<legend>`. The legend holds a disclosure button (`aria-expanded`, `aria-controls`) with the group title and, as its description, the number of settings ("3 settings"). The first group starts open, the others closed; a group that holds a validation error (client or server) opens itself when the error appears, and the user can still close it. A closed group's body stays mounted but `hidden`, so unsaved values and drafts inside it survive collapsing. Collapsing changes no value.
-4. **Labels and help.** Label is the property name turned from camelCase to words ("announceChannelId" -> "Announce channel id"). `description` and `x-ui.help` render as help text under the field. `x-restartRequired: true` renders a "restart required" badge. Every input has an associated `<label>` (use `htmlFor`/`id` built from the JSON pointer) so tests can find fields with `getByLabelText`. Ids are scoped per form instance (`useId`), because several forms over one schema are mounted together.
+4. **Labels and help.** Label is the property's JSON Schema `title` when it has a non-empty one, else the property name turned from camelCase to words ("announceChannelId" -> "Announce channel id"). `description` and `x-ui.help` render as help text under the field. `x-restartRequired: true` renders a "restart required" badge. Every input has an associated `<label>` (use `htmlFor`/`id` built from the JSON pointer) so tests can find fields with `getByLabelText`. Ids are scoped per form instance (`useId`), because several forms over one schema are mounted together.
 5. **Global mode extras.** Each top-level field has a "Reset to default" button, enabled when the value differs from `default`; it sets the field to a deep copy of the default.
 6. **Guild mode extras.** Each field has an "Override for this server" checkbox. Unchecked: the key is absent from `value`, the control shows `inherited[name]` and is disabled. Checking it copies `inherited[name]` (or the schema default) into `value`; unchecking deletes the key.
 7. **Supported shapes** (exactly the subset `platform/protocol/config-schema.rules.json` allows):
 
-   | Schema                                               | Control                                                                                     |
-   | ---------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-   | `enum`                                               | `<select>`                                                                                  |
-   | `type: "boolean"`                                    | checkbox                                                                                    |
-   | `type: "string"`                                     | text input; `x-ui.widget: "textarea"` -> `<textarea>`; `"color"` -> `<input type="color">`  |
-   | `type: "string"` with widget `channel`, `role`       | text input for the Discord id, `inputMode="numeric"`, `data-widget="channel"` or `"role"`   |
-   | `type: "string"` with widget `duration`, or `format` | text input, `data-widget`/`data-format` attribute, placeholder naming the format            |
-   | `type: "integer"` / `"number"`                       | `<input type="number">` with `min`, `max`, `step` from `minimum`, `maximum`, integer -> 1   |
-   | `type: [T, "null"]`                                  | the control for `T` plus a "none" checkbox; checked means the value is `null`               |
-   | `type: "object"` with `properties`                   | nested `<fieldset>`, recursive                                                              |
-   | `type: "array"` of primitives or objects             | list of items, each with "Remove", "Up", "Down"; an "Add" button appending the item default |
-   | `type: "object"` with widget `embed`                 | the embed builder, see [Embed widget](#embed-widget)                                        |
+   | Schema                                               | Control                                                                                      |
+   | ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+   | `enum`                                               | `<select>`                                                                                   |
+   | `type: "boolean"`                                    | checkbox                                                                                     |
+   | `type: "string"`                                     | text input; `x-ui.widget: "textarea"` -> `<textarea>`; `"color"` -> `<input type="color">`   |
+   | `type: "string"` with widget `channel`, `role`       | text input for the Discord id, `inputMode="numeric"`, `data-widget="channel"` or `"role"`    |
+   | `type: "string"` with widget `audio` (not nullable)  | read-only URL, upload button, preview player and duration, see [Audio widget](#audio-widget) |
+   | `type: "string"` with widget `duration`, or `format` | text input, `data-widget`/`data-format` attribute, placeholder naming the format             |
+   | `type: "integer"` / `"number"`                       | `<input type="number">` with `min`, `max`, `step` from `minimum`, `maximum`, integer -> 1    |
+   | `type: [T, "null"]`                                  | the control for `T` plus a "none" checkbox; checked means the value is `null`                |
+   | `type: "object"` with `properties`                   | nested `<fieldset>`, recursive                                                               |
+   | `type: "array"` of primitives or objects             | list of items, each with "Remove", "Up", "Down"; an "Add" button appending the item default  |
+   | `type: "object"` with widget `embed`                 | the embed builder, see [Embed widget](#embed-widget)                                         |
 
    String `minLength`/`maxLength`/`pattern` map to the matching HTML attributes. Array `minItems`/`maxItems` disable Remove/Add at the bounds. A new array item is: the item schema's `default`, else for an object the object built from its properties' defaults (missing default: `""` for string, `0` for number, `false` for boolean, `null` if the type allows null), else the same primitive fallbacks.
 
 8. **No raw JSON fallback.** Any other shape throws `UnsupportedSchemaError` (message names the JSON pointer and the reason) during render. There is no generic JSON textarea and no element with a `data-fallback` attribute may ever be rendered. `all-manifests.test.tsx` renders every `bots/*/bot.manifest.json`, the dev-stack demo bot's manifest (`tools/dev-stack/demo-bot/bot.manifest.json`) and `fixtures/cs2-tracker.schema.json`, in both modes, asserts nothing throws and nothing has `data-fallback`, and snapshots the markup. A bot whose schema the dashboard cannot render fails CI.
 9. **Errors.** A `FieldError` whose `path` equals a field's pointer renders under that field with `role="alert"`. Errors with an empty path or a path that matches no field render in a summary block at the top of the form.
+
+### Audio widget
+
+`x-ui.widget: "audio"` on a non-nullable `type: "string"` property (any depth, array items included) stores the URL of an audio clip the Control Center converted (D-57, D-58). `assertRenderable` throws `UnsupportedSchemaError` for an audio widget on any other shape (an integer, an enum, a nullable string). The pattern is the bot's to declare: `audioPattern`, or `optionalAudioPattern` (`^$|` plus the same body) when the empty string means "no clip". The contract tests check the pattern, not the dashboard.
+
+**Control.** `AudioControl.tsx`, one `div.field` with the label, the restart badge and the header actions, then:
+
+- A read-only `<input type="text">` with the field's id, so the label, help and errors attach to it. It shows the stored URL, or nothing.
+- The upload button, from the shared `MediaUpload` component: a `btn-small` button "Upload audio" whose accessible name is "Upload audio for <label>", and a hidden `<input type="file">` labelled "Audio file for <label>" with `accept=".mp3,.mpeg,.ogg,.oga,.opus,.wav,audio/*"`. The input is cleared after each choice.
+- A preview, on demand. Nothing is fetched when the form renders: a "Load preview" button (accessible name "Load preview of <label>") starts it, so a library of many clips downloads none until the operator plays one. The button comes back when the value changes. The preview is fetched only for a stored clip: a URL whose path is `/media/<sha256>.ogg` (the `isPreviewable` check). Any other value shows "Preview unavailable." and fetches nothing. The fetch is a Blob with `fetchMedia`, played from an object URL, because `/media` has no Range support. It asks for the URL's path on the dashboard's own origin (`/media/<sha256>.ogg`), not the stored host: in development the stored host is `127.0.0.1:8080` and the dashboard runs on Vite's port, and the dashboard proxies `/media`. The object URL is revoked when the value changes or the control unmounts; a fetch that lands after unmount creates none. While the fetch runs the preview says "Loading preview…"; if it fails, or the player cannot decode the bytes (its `error` event), the preview says "Preview unavailable." (not an alert, since the stored value is still valid).
+- The duration, "Duration: m:ss" (rounded to the second), once known: from the upload's `durationSeconds` when the upload has just answered, else from the preview's `loadedmetadata` for a value stored earlier. It is kept only for the URL it came from.
+
+**Upload.** The shared `MediaUpload` component is the one place that POSTs a raw file to `POST /api/v1/media`; the image controls in the embed use it too, with the same behaviour as before.
+
+- The client check is loose on purpose: a file counts as audio when its name ends in `.mp3`, `.mpeg`, `.ogg`, `.oga`, `.opus` or `.wav`, or its type starts with `audio/`. The type alone is not used, since `.mpeg` files arrive as `video/mpeg`. A file that fails it shows "Choose an MP3, OGG, Opus or WAV audio file."; one over 10 MiB (10,485,760 bytes) shows "The audio is larger than 10 MiB."; neither is sent.
+- Otherwise the file goes as the raw body with `content-type: application/octet-stream` (its type is not one the API knows by name); the server reads the bytes. While it works the button is disabled with `aria-busy` and a `role="status"` "Converting…" shows next to it.
+- On success the returned `url` is written through `onChange` as if it had been typed, so the draft is dirty and Save stores it. The write uses the latest `onChange` and is dropped when the control has unmounted or become disabled meanwhile.
+- The server's `error` text is shown under the button with `role="alert"` for 413 (too large), 415 (not audio), 422 (a clip the converter refuses, such as one over five minutes) and 503 (the converter is not available). Anything else shows "The upload failed. Try again.". The field keeps its value on any error, and the next choice clears the error.
+- The button, the file input and the read-only input are disabled whenever the control is (guild mode, not overridden).
+
+**Shape.** Any nesting works: `SchemaField` recurses into array items and objects, so an audio field inside an array of objects renders one control per item. The shapes the bebu schema uses, an array of objects with enum-string and integer arrays, and a string with a pattern, render without an error; `src/schema-form/fixtures/audio-shapes.schema.json` and `AudioControl.test.tsx` pin that.
+
+**Array items keep their uploads.** Each array item has a stable React key (`ItemKeys` in `fields.tsx`), not its index. Remove and Up/Down move the key with the item, so an upload still converting in one item lands in that item after an earlier item is removed or moved, and a removed item's late answer is dropped with its unmounted control. Keys follow the item count: a value replaced from outside keeps the keys of the positions it still has, and new positions get new keys. Only Remove, Up and Down move keys.
+
+**Tests.** `AudioControl.test.tsx` covers the client check, the duration format, the upload (success, "Converting…", each refusal status, the generic failure), the preview on demand (no fetch before "Load preview", no fetch for a value that is not a stored clip, "Preview unavailable." when the player errors), the preview's object URL (created once, revoked on change and on unmount, and not created after unmount), the duration from the preview, the nested array case, and the array items that keep an upload when an earlier item is removed or moved. `model.test.ts` covers the shape rules. `e2e/dashboard.spec.ts` uploads `platform/control-plane/src/media/fixtures/sine-1s-opus.ogg` into the demo bot's `introAudio` field and sees the duration. The dev stack converts with a local ffmpeg when one is on PATH, and otherwise passes Ogg Opus through, so the fixture works either way.
 
 ### Embed widget
 
@@ -342,7 +371,7 @@ Rules:
 - Every control's `id` is built with `fieldId` from its JSON pointer (`/embed/author/name`, `/embed/fields/0/value`), so server errors land under it exactly like any other field (rule 9); `collectPointers` already walks the nested keys.
 - Every string control shows a counter "n / maxLength" next to its label. The counter counts Unicode code points, as the server's `maxLength` does (`Array.from(s).length`, not `.length`), so `🏆 Ranking de treinos` counts 20. No HTML `maxLength` attribute is set on any embed text control, the hex colour box included: the attribute counts UTF-16 units and would stop typing an emoji at half the limit. A value over the limit shows the counter in red (`embed-count-over`), and the server's errors show under the control.
 - A URL control (Title link, Author link, Author icon URL, Thumbnail URL, Image URL, Footer icon URL) with a non-empty value the preview cannot use shows, under the control, a `role="status"` warning with class `field-error`: "Not a valid http(s) URL; the bot leaves it out." A value is unusable when `safeUrl` rejects it: not parsable by `new URL()`, or not http or https. The control is linked to the warning with `aria-describedby` and marked `aria-invalid`.
-- Image upload (D-48). The four image controls (Author icon URL, Thumbnail URL, Image URL, Footer icon URL), and not the two links (Title link, Author link), have a `btn-small` button under the input whose visible text is "Upload image" and whose accessible name is "Upload image for <label>" (the rest in a visually hidden `.sr` span). It opens a hidden `<input type="file" accept="image/png,image/jpeg,image/gif,image/webp">` labelled "Image file for <label>"; the input is cleared after each choice, so the same file can be chosen again. The input keeps its label, value and URL warning as before, and a URL can still be typed or pasted.
+- Image upload (D-48). The shared `MediaUpload` component (see [Audio widget](#audio-widget) for the audio twin). The four image controls (Author icon URL, Thumbnail URL, Image URL, Footer icon URL), and not the two links (Title link, Author link), have a `btn-small` button under the input whose visible text is "Upload image" and whose accessible name is "Upload image for <label>" (the rest in a visually hidden `.sr` span). It opens a hidden `<input type="file" accept="image/png,image/jpeg,image/gif,image/webp">` labelled "Image file for <label>"; the input is cleared after each choice, so the same file can be chosen again. The input keeps its label, value and URL warning as before, and a URL can still be typed or pasted.
   - A file whose type is not one of those four shows "Choose a PNG, JPEG, GIF or WebP image." and one over 5 MiB (5,242,880 bytes) shows "The image is larger than 5 MiB."; neither is sent. The limits come from `MEDIA_TYPES` and `MEDIA_MAX_BYTES` in the API client.
   - Otherwise `uploadMedia` sends it. Meanwhile the button is disabled with `aria-busy` and a `role="status"` "Uploading…" shows next to it. On success the returned `url` is written through the control's `onChange`, exactly as if it had been typed: the draft is dirty, the preview loads it and Save stores it. The write uses the latest `onChange`, so edits made elsewhere in the form during the upload are kept; it is dropped when the control has unmounted or become disabled meanwhile.
   - An error (the client check, the server's `error` message on a 413 or 415, or "The upload failed. Try again." for anything else: a network error, a 5xx or a proxy's answer) shows under the button with `role="alert"` and class `field-error`, and the button is linked to it with `aria-describedby`. The next choice clears it. The field keeps its value on any error.

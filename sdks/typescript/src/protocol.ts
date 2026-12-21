@@ -30,7 +30,7 @@ export interface ConfigPropertySchema {
   'x-scope'?: ConfigScope;
   'x-restartRequired'?: boolean;
   'x-ui'?: {
-    widget?: 'textarea' | 'color' | 'channel' | 'role' | 'duration' | 'embed';
+    widget?: 'textarea' | 'color' | 'channel' | 'role' | 'duration' | 'embed' | 'audio';
     order?: number;
     group?: string;
     help?: string;

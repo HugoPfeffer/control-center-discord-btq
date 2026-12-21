@@ -30,6 +30,8 @@ The form is generated from JSON Schema with the `x-ui` hints described in [03-co
 
 The embed widget's four image fields (author icon, thumbnail, image, footer icon) take a pasted URL or an uploaded file. An upload goes to `POST /api/v1/media`, and the field gets the public `/media` URL it returns, so the stored value is still a URL (D-48).
 
+An `audio` field (D-58) takes an uploaded mp3, ogg or wav file of up to 10 MiB and 5 minutes. The control plane converts it to Ogg Opus with even loudness and the field gets the `/media/<sha256>.ogg` URL. The field shows a preview player and the duration. Conversion takes a few seconds; the field shows the server's message if the file is refused (D-57).
+
 Discord-aware widgets (`channel`, `role`) are text inputs for the id in stage 1. Real pickers need channel and role lists from the bot, which the protocol does not carry yet; see OD-14.
 
 ## API
@@ -66,8 +68,8 @@ POST   /api/v1/platform/alerts/test
 GET    /api/v1/platform/events
 GET    /api/v1/health/summary?hours=&bucketMinutes=  -> { from, bucketMinutes, bots: [{ id, buckets }] } (D-44)
 
-POST   /api/v1/media                -> 201 { id, url, contentType, size }, raw image body, PNG, JPEG, GIF or WebP up to 5 MiB; 413 above, 415 otherwise (D-48)
-GET    /media/:sha256.:ext          -> the image, public, no session; 404 once deleted (D-48)
+POST   /api/v1/media                -> 201 { id, url, contentType, size, durationSeconds? }, raw body: PNG, JPEG, GIF or WebP up to 5 MiB (D-48), or mp3, ogg or wav up to 10 MiB, stored as Ogg Opus (D-57); 413 too large, 415 another type, 422 unconvertible or over 5 minutes, 503 converter unavailable
+GET    /media/:sha256.:ext          -> the image or clip, public, no session; 404 once deleted (D-48)
 ```
 
 For `curl` without a browser, `docker compose run --rm control-plane session create --user <discordId>` prints a session cookie for an allowlisted user; the operator already has database access over SSH, so this adds no new trust.

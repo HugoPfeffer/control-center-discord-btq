@@ -3,7 +3,7 @@
   "id": "bebu",
   "name": "bebu",
   "description": "Records each member’s voice time and messages; /btq-leaderboard and /btq-profile show them as Botequeiros images.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "runtime": {
     "language": "typescript",
     "sdkVersion": "0.1.0"
@@ -16,6 +16,134 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
+      "fechandoBarEnabled": {
+        "title": "Play every day",
+        "x-scope": "guild",
+        "type": "boolean",
+        "default": false,
+        "description": "Play a clip every day at the time below.",
+        "x-ui": {
+          "group": "Fechando Bar",
+          "order": 1,
+          "help": "Off by default. The test run below ignores this switch."
+        }
+      },
+      "fechandoBarTime": {
+        "title": "Time",
+        "x-scope": "guild",
+        "type": "string",
+        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+        "default": "02:00",
+        "description": "Local time of the daily clip, as HH:MM.",
+        "x-ui": {
+          "group": "Fechando Bar",
+          "order": 2,
+          "help": "In this server's timezone (the Timezone field above). The clip plays within 5 minutes from this time, once that day. A missed time is not made up later."
+        }
+      },
+      "fechandoBarWatched": {
+        "title": "Watched members",
+        "x-scope": "guild",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[0-9]{17,20}$"
+        },
+        "maxItems": 50,
+        "default": [],
+        "description": "Discord user ids of the members the clip is for.",
+        "x-ui": {
+          "group": "Fechando Bar",
+          "order": 3,
+          "help": "Discord user ids (Developer Mode, right click, Copy User ID). An empty list never plays."
+        }
+      },
+      "fechandoBarTestRun": {
+        "title": "Test run",
+        "x-scope": "guild",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000,
+        "default": 0,
+        "description": "Change this number and save to play a clip now in this server.",
+        "x-ui": {
+          "group": "Fechando Bar",
+          "order": 4,
+          "help": "Change the number and save to play now, ignoring the switch and the daily limit. Restoring a revision with another number also plays."
+        }
+      },
+      "fechandoBarSelection": {
+        "title": "Clip choice",
+        "x-scope": "global",
+        "type": "string",
+        "enum": ["random", "scheduled"],
+        "default": "random",
+        "description": "How the clip is picked.",
+        "x-ui": {
+          "group": "Fechando Bar",
+          "order": 5,
+          "help": "scheduled picks among clips whose rules match the day, else any enabled clip."
+        }
+      },
+      "fechandoBarClips": {
+        "title": "Clips",
+        "x-scope": "global",
+        "type": "array",
+        "maxItems": 30,
+        "default": [],
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "enabled", "audio", "weekdays", "weeksOfMonth"],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "Name shown in the logs and kept in the run history."
+            },
+            "enabled": {
+              "type": "boolean",
+              "description": "Disabled clips are never played.",
+              "default": true
+            },
+            "audio": {
+              "type": "string",
+              "pattern": "^(https?://[^/\\s]+)?/media/[0-9a-f]{64}\\.ogg$",
+              "x-ui": {
+                "widget": "audio"
+              },
+              "description": "The audio file, uploaded here (mp3, ogg or wav, up to 10 MiB, converted to Ogg Opus)."
+            },
+            "weekdays": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["seg", "ter", "qua", "qui", "sex", "sab", "dom"]
+              },
+              "maxItems": 7,
+              "description": "Days of the week the clip is for. Empty means every day."
+            },
+            "weeksOfMonth": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "maxItems": 5,
+              "description": "Weeks of the month the clip is for (day 1 to 7 is week 1). Empty means every week.",
+              "title": "Weeks of the month"
+            }
+          }
+        },
+        "description": "The library of clips. Each clip can have day and week rules.",
+        "x-ui": {
+          "group": "Fechando Bar",
+          "order": 6,
+          "help": "Upload each clip once. Rules narrow when a clip may play; a clip without rules may play any day."
+        }
+      },
       "rankBy": {
         "x-scope": "guild",
         "type": "string",
@@ -57,7 +185,7 @@
         "x-ui": {
           "group": "Leaderboard",
           "order": 3,
-          "help": "Activity is stored per day in this timezone. Changing it moves the day boundary from then on; stored days stay as they are."
+          "help": "Activity is stored per day in this timezone. Changing it moves the day boundary from then on; stored days stay as they are. Also the timezone of the Fechando Bar time."
         }
       },
       "controlCenterUrl": {

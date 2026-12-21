@@ -3,6 +3,65 @@
 
 export interface BotConfig {
   /**
+   * Play a clip every day at the time below.
+   * Off by default. The test run below ignores this switch.
+   * @scope guild
+   * @default false
+   */
+  fechandoBarEnabled: boolean;
+  /**
+   * Local time of the daily clip, as HH:MM.
+   * In this server's timezone (the Timezone field above). The clip plays within 5 minutes from this time, once that day. A missed time is not made up later.
+   * @scope guild
+   * @default "02:00"
+   */
+  fechandoBarTime: string;
+  /**
+   * Discord user ids of the members the clip is for.
+   * Discord user ids (Developer Mode, right click, Copy User ID). An empty list never plays.
+   * @scope guild
+   * @default []
+   */
+  fechandoBarWatched: string[];
+  /**
+   * Change this number and save to play a clip now in this server.
+   * Change the number and save to play now, ignoring the switch and the daily limit. Restoring a revision with another number also plays.
+   * @scope guild
+   * @default 0
+   */
+  fechandoBarTestRun: number;
+  /**
+   * How the clip is picked.
+   * scheduled picks among clips whose rules match the day, else any enabled clip.
+   * @scope global
+   * @default "random"
+   */
+  fechandoBarSelection: 'random' | 'scheduled';
+  /**
+   * The library of clips. Each clip can have day and week rules.
+   * Upload each clip once. Rules narrow when a clip may play; a clip without rules may play any day.
+   * @scope global
+   * @default []
+   */
+  fechandoBarClips: Array<{
+    /** Name shown in the logs and kept in the run history. */
+    name: string;
+    /**
+     * Disabled clips are never played.
+     * @default true
+     */
+    enabled: boolean;
+    /**
+     * The audio file, uploaded here (mp3, ogg or wav, up to 10 MiB, converted to Ogg Opus).
+     * Audio clip URL from a Control Center upload (widget audio, D-58). Read the bytes with ctx.media.fetch(url).
+     */
+    audio: string;
+    /** Days of the week the clip is for. Empty means every day. */
+    weekdays: Array<'seg' | 'ter' | 'qua' | 'qui' | 'sex' | 'sab' | 'dom'>;
+    /** Weeks of the month the clip is for (day 1 to 7 is week 1). Empty means every week. */
+    weeksOfMonth: number[];
+  }>;
+  /**
    * Number that orders /btq-leaderboard and the position on /btq-profile.
    * voiceTotal: total voice time. messagesTotal: total messages. voiceMonth and messagesMonth: the last 30 days, ending yesterday.
    * @scope guild
@@ -18,7 +77,7 @@ export interface BotConfig {
   cooldownSeconds: number;
   /**
    * Timezone days are counted in. Each server can pick its own.
-   * Activity is stored per day in this timezone. Changing it moves the day boundary from then on; stored days stay as they are.
+   * Activity is stored per day in this timezone. Changing it moves the day boundary from then on; stored days stay as they are. Also the timezone of the Fechando Bar time.
    * @scope guild
    * @default "America/Sao_Paulo"
    */

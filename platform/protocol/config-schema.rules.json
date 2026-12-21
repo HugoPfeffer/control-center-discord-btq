@@ -15,7 +15,9 @@
       "where": "any property",
       "required": false,
       "properties": {
-        "widget": { "enum": ["textarea", "color", "channel", "role", "duration", "embed"] },
+        "widget": {
+          "enum": ["textarea", "color", "channel", "role", "duration", "embed", "audio"]
+        },
         "order": { "type": "integer" },
         "group": { "type": "string" },
         "help": { "type": "string" },
@@ -93,6 +95,12 @@
       },
       "urlPattern": "^(https?://\\S+)?$",
       "note": "A property marked url must carry exactly urlPattern: empty, or an http(s) URL. Discord counts title, description, field names and values, footer text and author name toward totalTextLimit; the schema cannot express that sum, so each bot pins its worst case in a test."
+    },
+    "audio": {
+      "rule": "x-ui.widget \"audio\" goes on a string property whose pattern is exactly audioPattern, or exactly the optional form ^$|<audioPattern body>. The value is a URL the Control Center's upload returned (D-57). Bots fetch it with the SDK's media.fetch.",
+      "audioPattern": "^(https?://[^/\\s]+)?/media/[0-9a-f]{64}\\.ogg$",
+      "optionalAudioPattern": "^$|^(https?://[^/\\s]+)?/media/[0-9a-f]{64}\\.ogg$",
+      "maxDurationSeconds": 300
     }
   },
   "defaults": {

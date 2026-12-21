@@ -39,6 +39,13 @@ function docComment(schema: ConfigPropertySchema, indent: string): string {
   const parts: string[] = [];
   if (typeof schema.description === 'string') parts.push(schema.description);
   if (typeof schema['x-ui']?.help === 'string') parts.push(schema['x-ui'].help);
+  // An audio value is only a pointer: the bytes must come from ctx.media.fetch, which checks
+  // the hash and uses the internal address (D-58). A plain string would look safe to fetch.
+  if (schema['x-ui']?.widget === 'audio') {
+    parts.push(
+      'Audio clip URL from a Control Center upload (widget audio, D-58). Read the bytes with ctx.media.fetch(url).',
+    );
+  }
   if (schema['x-scope']) parts.push(`@scope ${schema['x-scope']}`);
   if (schema['x-restartRequired'] === true) parts.push('@restartRequired');
   if (schema.default !== undefined) parts.push(`@default ${JSON.stringify(schema.default)}`);

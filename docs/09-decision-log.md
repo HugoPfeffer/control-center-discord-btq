@@ -60,6 +60,10 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-54 | pago's generic render core becomes the shared workspace package `@platform/render`.                                                                   |
 | D-55 | The TypeScript SDK passes gateway events to bot code and calls an `onShutdown` hook; no contract change.                                              |
 | D-56 | bebu records voice time and message counts per member per day and draws them with Botequeiros.                                                        |
+| D-57 | Audio uploads: the control plane converts each upload to Ogg Opus in a one-shot `transcoder` container (amends D-13 and D-48).                        |
+| D-58 | An `audio` widget in the config schema and `ctx.media.fetch` in the TypeScript SDK; `contractVersion` stays `1`.                                      |
+| D-59 | bebu Fechando Bar: a daily voice drop for watched members, a test-run config field, `@discordjs/voice` in bebu.                                       |
+| D-60 | The TypeScript SDK calls an `onStopping` hook first in `stop()`, while the gateway still runs; no contract change.                                    |
 
 ---
 
@@ -441,3 +445,65 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 **Considered:** storing raw events or sessions instead of daily totals (more rows, more personal detail, no question they answer); the previous closed month for "último mês"; ranking by messages; a transparent Leaderboard as the design system draws it (unreadable on the dark theme); counting the AFK channel.
 
 **Why:** These are the operator's answers to the bebu questions of 2026-12-18. Daily totals answer every number the design system shows, including any 30-day window, with the least data about members.
+
+### D-57. Audio uploads are converted once, in a one-shot transcoder container
+
+**Decided 2026-12-21.** Amends D-13 and D-48. Plan: `docs/18-bebu-fechando-bar-plan.md`, Part 1.
+
+**Decision:**
+
+- `POST /api/v1/media` also accepts mp3, ogg and wav (read from the bytes) up to 10 MiB. Images keep their 5 MiB limit.
+- Each audio upload is converted by a container the control plane creates from the `transcoder` image (`platform/transcoder`, Alpine plus ffmpeg), with fixed arguments, no network, a read-only root, a non-root user, 256 MiB, 64 processes, all capabilities dropped and a 30 s timeout. The file goes in on stdin and the result comes back on stdout. The container is removed when it exits. Conversions run one at a time.
+- The result is Ogg Opus, 48 kHz stereo, 96 kb/s, loudness normalised to -16 LUFS. Clips over 5 minutes are refused. Only the result is stored, in `platform.media`, named by its SHA-256 and served at `/media/<sha256>.ogg` under D-48's rules: public by hash, kept only while a current configuration references it.
+- This is the one exception to D-13. The control plane creates no other container, and none from any other image. Compose declares the image under a profile that never starts, so the deploy pulls it and a rollback rolls it back.
+- In development, the control plane uses a local `ffmpeg` if one is installed, and otherwise accepts only files already in Ogg Opus.
+
+**Considered:** ffmpeg inside bebu (about +100 MB of image, a process at every play inside the bot's 256 MiB, and the same work again in any later bot); ffmpeg inside the control-plane image (the most privileged container would parse untrusted media); Opus-only uploads converted by hand (friction for every clip); converting in the browser with WebCodecs (uneven browser support, and an Ogg muxer to own); keeping D-13 literal with a long-running converter service (memory used all day for a few uploads a month).
+
+**Why:** The operator proposed it: convert once at upload and stop, so no bot pays for conversion and nothing runs between uploads. Playback then needs no encoder. Bots stay small and only ever receive one format. The control plane already holds the Docker socket, so creating a locked-down container from one pinned image adds a use of that privilege, not a new one. Running ffmpeg outside the control plane, with no network, keeps the parser of uploaded files away from anything it could reach.
+
+### D-58. An `audio` widget in the config schema, and `media.fetch` in the TypeScript SDK
+
+**Decided 2026-12-21.** Plan: `docs/18-bebu-fechando-bar-plan.md`, Part 2.
+
+**Decision:**
+
+- `x-ui.widget` gains `audio`, for a string property whose pattern is the rules file's `audioPattern` (or its optional form). The value is the URL the upload returned. The dashboard renders an upload button, a preview player and the duration, at any depth, array items included. The contract tests check the shape.
+- `contractVersion` stays `1`, as in D-43: an optional, additive hint that no existing manifest uses.
+- The TypeScript SDK adds `ctx.media.fetch(url)`. It takes the `/media/<sha256>.<ext>` path from a configured URL and fetches it from `PLATFORM_URL`, never from the stored host. It checks the SHA-256 of the body against the name and caches by hash. `/media` stays outside the bot protocol, which describes only what the control plane sees.
+- The Python SDK gap is OD-26.
+
+**Considered:** bebu reading `PLATFORM_URL` and fetching on its own (every bot that plays audio would repeat it, and the hash check is easy to forget); fetching the public URL (in development it is `localhost`, which inside a container is the bot itself); a bot-specific clip editor (rule 3).
+
+**Why:** Rule 3 means an uploaded clip has to be a widget any bot can declare. The hash check turns a configured URL into exactly the bytes the operator uploaded.
+
+### D-59. bebu Fechando Bar: a daily voice drop for watched members
+
+**Decided 2026-12-21.** bebu 0.2.0. Plan: `docs/18-bebu-fechando-bar-plan.md`, Part 3, rulings R1 to R18.
+
+**Decision:**
+
+- Every day at a configured local time, bebu joins the voice channel with the most watched members, plays one clip from the Control Center library, and leaves. A job runs every 30 s. A day's run is due for 5 minutes from the first instant at or after the configured time. It is claimed in `bot_bebu.fechando_bar_runs` before it starts, so restarts and DST never run it twice, and nothing catches up after the window.
+- There is no slash command. The test run is the guild field `fechandoBarTestRun`: a change to it that arrives in a live config push plays once in that server, regardless of the switch and the daily limit. This is a value that stands for an action, which D-42 avoided. It is accepted here because a test run has no result to state, and because it does exactly what the operator would otherwise do by waiting for the time. Startup never fires it. Restoring a revision with a different number does.
+- The last outcome is a row and a log line, not a dashboard view. A generic bot status surface is OD-27.
+- bebu depends on `@discordjs/voice` directly. This is an exception to D-55's "bots import discord.js only through the SDK": only bebu plays audio, and putting voice in the SDK would add the native DAVE module to every TypeScript bot. If a second bot plays audio, voice moves into a shared package. Python gap: OD-26.
+- No channel ids or names are stored (D-56 holds). The channel id is only in the log line.
+
+**Considered:** the brief's Manage Server command `/btq-fechando-bar` (rule 12, D-42, contract section 3); a counter that fires only when raised (it misfires or goes silent after "Remove override"); a declarative "test at" time (typing a date-time to press a button); OD-15's protocol actions (a contract change for one test button); a strict `HH:MM` match on a 60 s tick (the SDK's interval is not aligned to the minute, so a slow tick would skip the day).
+
+**Why:** These are the operator's answers of 2026-12-21. They keep every operator action in the Control Center, and keep the routine's decisions in pure functions that a fake clock and a fake voice connection can test, since voice cannot run in CI.
+
+### D-60. The TypeScript SDK calls an `onStopping` hook before the gateway closes
+
+**Decided 2026-12-21.** SDK only; `contractVersion` stays `1`. Amends D-55's shutdown order. Found by the final review of D-59.
+
+**Decision:**
+
+- `defineBot` accepts `onStopping(ctx)`. `stop()` calls it first, before the scheduler stops and the gateway closes, for at most 2 s. Failures are logged as `onStopping failed`, a timeout as `onStopping timed out`.
+- The order is now: `onStopping`, scheduler stop, gateway close, `onShutdown` (at most 5 s), database close. The 8 s hard deadline still holds; a bot that uses both hooks to their limits can reach it.
+- bebu aborts its Fechando Bar runs in `onStopping`, so each run's leave reaches Discord over a live gateway, and keeps the activity flush in `onShutdown`.
+- The Python SDK gap is added to OD-25.
+
+**Considered:** having the SDK destroy every voice connection before the gateway closes (the SDK would have to know about `@discordjs/voice`, which D-59 kept out of it); leaving bebu's abort in `onShutdown` (the clip keeps playing until the gateway closes, and the leave is never sent).
+
+**Why:** `onShutdown` runs after the gateway is gone, which suits flushing state but not ending work that needs the gateway. A bot in a voice channel has to say goodbye while it can still talk.

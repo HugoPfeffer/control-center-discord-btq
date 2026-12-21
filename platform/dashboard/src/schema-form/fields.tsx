@@ -1,5 +1,6 @@
 import type * as React from 'react';
 import { useContext, useState } from 'react';
+import { AudioControl } from './AudioControl';
 import { EmbedField } from './embed/EmbedField';
 import { IdScopeContext } from './idScope';
 import { UnsupportedSchemaError } from './UnsupportedSchemaError';
@@ -43,11 +44,43 @@ function helpLines(schema: PropertySchema): string[] {
   return lines;
 }
 
-function moveItem(items: readonly unknown[], from: number, to: number): unknown[] {
+function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
   const next = [...items];
   const [moved] = next.splice(from, 1);
-  next.splice(to, 0, moved);
+  next.splice(to, 0, moved as T);
   return next;
+}
+
+/**
+ * One React key per array item, in the order of the items. Keys stay with their items when an item
+ * is removed or moved; an index key would hand a finished upload to whichever item now sits there.
+ * `next` is the number the next key will use, so a key is never reused.
+ */
+interface ItemKeys {
+  keys: readonly string[];
+  next: number;
+}
+
+const NO_KEYS: ItemKeys = { keys: [], next: 0 };
+
+/** The keys for `count` items: the stored keys cut to size, or extended with fresh ones. */
+function keysFor(stored: ItemKeys, count: number): ItemKeys {
+  if (stored.keys.length >= count) {
+    return { keys: stored.keys.slice(0, count), next: stored.next };
+  }
+  const added: string[] = [];
+  for (let offset = stored.keys.length; offset < count; offset += 1) {
+    added.push(`item-${String(stored.next + added.length)}`);
+  }
+  return { keys: [...stored.keys, ...added], next: stored.next + added.length };
+}
+
+function moveKey(keys: ItemKeys, from: number, to: number): ItemKeys {
+  return { keys: moveItem(keys.keys, from, to), next: keys.next };
+}
+
+function dropKey(keys: ItemKeys, index: number): ItemKeys {
+  return { keys: keys.keys.filter((_, other) => other !== index), next: keys.next };
 }
 
 /** One field of any supported shape. Recursive for object and array. */
@@ -167,77 +200,44 @@ export function SchemaField(props: FieldProps): React.JSX.Element {
         {helpNodes}
         {errorNodes}
         {isNull ? null : (
-          <div className="stack">
-            {items.map((item, index) => {
-              const number = String(index + 1);
-              return (
-                <div key={String(index)} className="card stack">
-                  <div className="row">
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      aria-label={`Up item ${number}`}
-                      disabled={controlDisabled || index === 0}
-                      onClick={() => {
-                        onChange(moveItem(items, index, index - 1));
-                      }}
-                    >
-                      Up
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      aria-label={`Down item ${number}`}
-                      disabled={controlDisabled || index === items.length - 1}
-                      onClick={() => {
-                        onChange(moveItem(items, index, index + 1));
-                      }}
-                    >
-                      Down
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger"
-                      aria-label={`Remove item ${number}`}
-                      disabled={controlDisabled || items.length <= minItems}
-                      onClick={() => {
-                        onChange(items.filter((_, other) => other !== index));
-                      }}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                  <SchemaField
-                    pointer={pointerFor(pointer, index)}
-                    label={`Item ${number}`}
-                    schema={itemSchema}
-                    value={item}
-                    onChange={(next) => {
-                      onChange(items.map((old, other) => (other === index ? next : old)));
-                    }}
-                    errors={errors}
-                    disabled={controlDisabled}
-                    actions={null}
-                  />
-                </div>
-              );
-            })}
-            <div className="row">
-              <button
-                type="button"
-                className="btn btn-small"
-                aria-label={`Add ${label} item`}
-                disabled={controlDisabled || items.length >= maxItems}
-                onClick={() => {
-                  onChange([...items, defaultFor(itemSchema)]);
-                }}
-              >
-                Add
-              </button>
-            </div>
-          </div>
+          <ArrayItems
+            pointer={pointer}
+            label={label}
+            itemSchema={itemSchema}
+            items={items}
+            minItems={minItems}
+            maxItems={maxItems}
+            errors={errors}
+            disabled={controlDisabled}
+            onChange={onChange}
+          />
         )}
       </fieldset>
+    );
+  }
+
+  if (schema['x-ui']?.widget === 'audio') {
+    // Audio has its own layout (URL, upload, preview), so it skips the one-line primitive row.
+    // assertRenderable guarantees a non-null string here.
+    return (
+      <div className="field">
+        <div className="row">
+          <label htmlFor={id}>{label}</label>
+          {restart}
+          {actions}
+        </div>
+        <AudioControl
+          id={id}
+          label={label}
+          value={typeof shown === 'string' ? shown : ''}
+          disabled={controlDisabled}
+          describedBy={describedBy}
+          invalid={ownErrors.length > 0}
+          onChange={onChange}
+        />
+        {helpNodes}
+        {errorNodes}
+      </div>
     );
   }
 
@@ -263,6 +263,105 @@ export function SchemaField(props: FieldProps): React.JSX.Element {
       </div>
       {helpNodes}
       {errorNodes}
+    </div>
+  );
+}
+
+interface ArrayItemsProps {
+  pointer: string;
+  label: string;
+  itemSchema: PropertySchema;
+  items: readonly unknown[];
+  minItems: number;
+  maxItems: number;
+  errors: readonly FieldError[];
+  disabled: boolean;
+  onChange: (next: unknown[]) => void;
+}
+
+/**
+ * The items of one array field, each with Up, Down and Remove, and an Add button. The keys come
+ * from `ItemKeys`: an item's controls (and an upload still running in one of them) stay with the
+ * item when it moves, and a removed item's controls unmount, so their late answer is dropped.
+ * Keys follow the item count, so a value changed from outside gets keys too.
+ */
+function ArrayItems(props: ArrayItemsProps): React.JSX.Element {
+  const { pointer, label, itemSchema, items, minItems, maxItems, errors, disabled, onChange } =
+    props;
+  const [stored, setStored] = useState<ItemKeys>(NO_KEYS);
+  const current = keysFor(stored, items.length);
+  return (
+    <div className="stack">
+      {items.map((item, index) => {
+        const number = String(index + 1);
+        return (
+          <div key={current.keys[index]} className="card stack">
+            <div className="row">
+              <button
+                type="button"
+                className="btn btn-small"
+                aria-label={`Up item ${number}`}
+                disabled={disabled || index === 0}
+                onClick={() => {
+                  setStored(moveKey(current, index, index - 1));
+                  onChange(moveItem(items, index, index - 1));
+                }}
+              >
+                Up
+              </button>
+              <button
+                type="button"
+                className="btn btn-small"
+                aria-label={`Down item ${number}`}
+                disabled={disabled || index === items.length - 1}
+                onClick={() => {
+                  setStored(moveKey(current, index, index + 1));
+                  onChange(moveItem(items, index, index + 1));
+                }}
+              >
+                Down
+              </button>
+              <button
+                type="button"
+                className="btn btn-small btn-danger"
+                aria-label={`Remove item ${number}`}
+                disabled={disabled || items.length <= minItems}
+                onClick={() => {
+                  setStored(dropKey(current, index));
+                  onChange(items.filter((_, other) => other !== index));
+                }}
+              >
+                Remove
+              </button>
+            </div>
+            <SchemaField
+              pointer={pointerFor(pointer, index)}
+              label={`Item ${number}`}
+              schema={itemSchema}
+              value={item}
+              onChange={(next) => {
+                onChange(items.map((old, other) => (other === index ? next : old)));
+              }}
+              errors={errors}
+              disabled={disabled}
+              actions={null}
+            />
+          </div>
+        );
+      })}
+      <div className="row">
+        <button
+          type="button"
+          className="btn btn-small"
+          aria-label={`Add ${label} item`}
+          disabled={disabled || items.length >= maxItems}
+          onClick={() => {
+            onChange([...items, defaultFor(itemSchema)]);
+          }}
+        >
+          Add
+        </button>
+      </div>
     </div>
   );
 }

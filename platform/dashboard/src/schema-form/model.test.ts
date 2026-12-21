@@ -23,6 +23,12 @@ const fixturePath = join(
   'cs2-tracker.schema.json',
 );
 const cs2 = JSON.parse(readFileSync(fixturePath, 'utf8')) as ConfigSchema;
+const audioShapesPath = join(
+  dirname(fileURLToPath(import.meta.url)),
+  'fixtures',
+  'audio-shapes.schema.json',
+);
+const audioShapes = JSON.parse(readFileSync(audioShapesPath, 'utf8')) as ConfigSchema;
 
 describe('pointerFor', () => {
   it('escapes ~ and / in keys', () => {
@@ -339,5 +345,51 @@ describe('assertRenderable embed widget', () => {
     expect(() => {
       assertRenderable(embedWith({ title: { type: 'string', maxLength: 256 } }));
     }).not.toThrow();
+  });
+});
+
+describe('assertRenderable audio widget (D-58)', () => {
+  /** A one-property schema whose only property is `clip`. */
+  function withClip(prop: PropertySchema): ConfigSchema {
+    return { type: 'object', properties: { clip: prop } };
+  }
+
+  it('renders the shapes the bebu schema uses, including audio inside array item objects', () => {
+    expect(() => {
+      assertRenderable(audioShapes);
+    }).not.toThrow();
+  });
+
+  it('accepts a plain string with an audio widget', () => {
+    expect(() => {
+      assertRenderable(withClip({ type: 'string', pattern: '^$', 'x-ui': { widget: 'audio' } }));
+    }).not.toThrow();
+  });
+
+  it.each<[string, PropertySchema]>([
+    ['an integer', { type: 'integer', 'x-ui': { widget: 'audio' } }],
+    ['a nullable string', { type: ['string', 'null'], 'x-ui': { widget: 'audio' } }],
+    ['an enum', { type: 'string', enum: ['a', 'b'], 'x-ui': { widget: 'audio' } }],
+  ])('throws at the pointer for %s', (_label, prop) => {
+    expect(() => {
+      assertRenderable(withClip(prop));
+    }).toThrow(UnsupportedSchemaError);
+    expect(() => {
+      assertRenderable(withClip(prop));
+    }).toThrow('Unsupported config schema at /clip: widget "audio"');
+  });
+
+  it('names the nested pointer when an audio item inside an array is not a string', () => {
+    const schema = withClip({
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { audio: { type: 'integer', 'x-ui': { widget: 'audio' } } },
+      },
+    });
+    expect(() => {
+      assertRenderable(schema);
+    }).toThrow('Unsupported config schema at /clip/*/audio');
   });
 });

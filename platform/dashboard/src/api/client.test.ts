@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
+  fetchMedia,
   getGuilds,
   getMe,
   logStreamUrl,
@@ -180,6 +181,39 @@ describe('api client', () => {
     ).rejects.toBeInstanceOf(ApiError);
     expect(listener).toHaveBeenCalledTimes(1);
     unsubscribe();
+  });
+
+  it('sends an audio clip as octet-stream and resolves to its answer, with the duration when present', async () => {
+    const stored = {
+      id: 'b'.repeat(64),
+      url: `https://cc.example/media/${'b'.repeat(64)}.ogg`,
+      contentType: 'audio/ogg',
+      size: 14847,
+      durationSeconds: 1,
+    };
+    const fetchMock = stubFetch(jsonResponse(201, stored));
+    const file = new File([new Uint8Array(8)], 'sine.mp3', { type: 'audio/mpeg' });
+
+    await expect(uploadMedia(file)).resolves.toEqual(stored);
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/media', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: file,
+    });
+  });
+
+  it('fetches a stored file as a Blob on the same origin, and refuses one that is missing', async () => {
+    const fetchMock = stubFetch(new Response(new Uint8Array([79, 103, 103, 83]), { status: 200 }));
+    const blob = await fetchMedia('/media/x.ogg');
+    expect(blob).toBeInstanceOf(Blob);
+    expect(fetchMock).toHaveBeenCalledWith('/media/x.ogg', {
+      method: 'GET',
+      credentials: 'same-origin',
+    });
+
+    stubFetch(new Response('', { status: 404 }));
+    await expect(fetchMedia('/media/missing.ogg')).rejects.toBeInstanceOf(ApiError);
   });
 
   it('builds the log stream URL with a default and an explicit tail', () => {

@@ -11,6 +11,7 @@ import type {
   PlatformEvent,
   PlatformStatus,
   Revision,
+  StoredMedia,
   Version,
 } from './types';
 
@@ -61,8 +62,16 @@ export function isMediaType(type: string): type is MediaUpload['contentType'] {
 }
 
 /** A Blob is sent as the raw body with its own type (D-48); anything else as JSON. */
-async function send(method: Method, path: string, body?: unknown): Promise<Response> {
+async function send(
+  method: Method,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<Response> {
   const init: RequestInit = { method, credentials: 'same-origin' };
+  if (signal !== undefined) {
+    init.signal = signal;
+  }
   if (body instanceof Blob) {
     init.headers = {
       'content-type': isMediaType(body.type) ? body.type : 'application/octet-stream',
@@ -235,12 +244,22 @@ export async function getHealthSummary(hours = 24, bucketMinutes = 15): Promise<
 }
 
 /**
- * Uploads an image for an embed image field (D-48). The file is the raw body; its type is sent
- * when the server accepts it by name, else application/octet-stream, since the server reads the
- * type from the bytes. Resolves to the stored image; put its `url` in the field.
+ * Uploads an image (D-48) or an audio clip (D-57) for a media field. The file is the raw body; its
+ * type is sent when the server accepts it by name, else application/octet-stream, since the server
+ * reads the type from the bytes. Resolves to the stored file; put its `url` in the field.
  */
-export function uploadMedia(file: Blob): Promise<MediaUpload> {
-  return requestJson<MediaUpload>('POST', '/api/v1/media', file);
+export function uploadMedia(file: Blob): Promise<StoredMedia> {
+  return requestJson<StoredMedia>('POST', '/api/v1/media', file);
+}
+
+/**
+ * Fetches a stored file's bytes for a preview (D-58). `path` is a same-origin path such as
+ * `/media/<sha256>.ogg`; the media route has no Range support, so the caller plays a Blob.
+ */
+export async function fetchMedia(path: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await send('GET', path, undefined, signal);
+  if (!response.ok) throw await failure(response);
+  return response.blob();
 }
 
 export function logStreamUrl(id: string, tail?: number): string {

@@ -161,6 +161,18 @@
           "order": 2
         }
       },
+      "introAudio": {
+        "x-scope": "global",
+        "description": "Clip the tracker plays before each match. Empty for none.",
+        "type": "string",
+        "pattern": "^$|^(https?://[^/\\s]+)?/media/[0-9a-f]{64}\\.ogg$",
+        "default": "",
+        "x-ui": {
+          "widget": "audio",
+          "group": "Sound",
+          "order": 1
+        }
+      },
       "announcementEmbed": {
         "x-scope": "guild",
         "type": "object",

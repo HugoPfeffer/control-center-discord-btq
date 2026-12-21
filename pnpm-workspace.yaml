@@ -8,3 +8,9 @@ packages:
   - bots/*
   - platform/dashboard
   - templates/bot-typescript
+
+# The WebAssembly fallback of DAVE (@discordjs/voice, bebu). Unused: bebu loads the native binding.
+# Kept out of the lockfile because `pnpm new-bot` installs offline, and a cold metadata cache (CI)
+# cannot resolve it there.
+ignoredOptionalDependencies:
+  - '@snazzah/davey-wasm32-wasi'

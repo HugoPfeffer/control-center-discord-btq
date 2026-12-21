@@ -26,6 +26,8 @@ export interface XUi {
 
 export interface PropertySchema {
   type?: string | string[];
+  /** The field's label when set; otherwise the label is derived from the property name. */
+  title?: string;
   description?: string;
   default?: unknown;
   enum?: unknown[];

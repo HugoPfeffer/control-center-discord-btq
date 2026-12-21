@@ -46,7 +46,10 @@ export interface BotConfig {
   fechandoBarClips: Array<{
     /** Name shown in the logs and kept in the run history. */
     name: string;
-    /** Disabled clips are never played. */
+    /**
+     * Disabled clips are never played.
+     * @default true
+     */
     enabled: boolean;
     /**
      * The audio file, uploaded here (mp3, ogg or wav, up to 10 MiB, converted to Ogg Opus).

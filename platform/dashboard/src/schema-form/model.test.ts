@@ -13,6 +13,7 @@ import {
   pointerFor,
   typeInfo,
   unmatchedErrors,
+  fieldLabel,
 } from './model';
 import { UnsupportedSchemaError } from './UnsupportedSchemaError';
 import type { ConfigSchema, FieldError, PropertySchema } from './types';
@@ -37,6 +38,17 @@ describe('pointerFor', () => {
 
   it('appends numeric indexes', () => {
     expect(pointerFor('/mapPool', 0)).toBe('/mapPool/0');
+  });
+});
+
+describe('fieldLabel', () => {
+  it('uses a non-empty title', () => {
+    expect(fieldLabel('fechandoBarWatched', { title: 'Watched members' })).toBe('Watched members');
+  });
+
+  it('falls back to the property name without a title, or with a blank one', () => {
+    expect(fieldLabel('mapPool', {})).toBe('Map pool');
+    expect(fieldLabel('mapPool', { title: '  ' })).toBe('Map pool');
   });
 });
 

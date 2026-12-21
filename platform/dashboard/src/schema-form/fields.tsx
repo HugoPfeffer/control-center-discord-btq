@@ -11,7 +11,7 @@ import {
   errorsAt,
   fieldId,
   isRecord,
-  labelFor,
+  fieldLabel,
   pointerFor,
   typeInfo,
   valueAt,
@@ -169,7 +169,7 @@ export function SchemaField(props: FieldProps): React.JSX.Element {
             <SchemaField
               key={key}
               pointer={pointerFor(pointer, key)}
-              label={labelFor(key)}
+              label={fieldLabel(key, child)}
               schema={child}
               value={valueAt(doc, key, child)}
               onChange={(next) => {

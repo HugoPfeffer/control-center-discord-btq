@@ -21,8 +21,8 @@ import {
 const activity = createActivityService();
 const imageDeps = createImageDeps();
 const fechandoRuns = createRunSet();
-/** How long shutdown waits for running Fechando Bar clips before the activity flush (D-59). */
-const FECHANDO_SHUTDOWN_MS = 3_000;
+/** How long onStopping waits for aborted Fechando Bar runs to leave their channel (D-59, D-60). */
+const FECHANDO_STOPPING_MS = 1_500;
 let discordClient: Client | undefined;
 
 function guildIds(client: Client): string[] {
@@ -55,11 +55,14 @@ function startRun(ctx: BotContext<BotConfig>, guildId: string, request: RunReque
   fechandoRuns.start((signal) => runFechandoBar(deps, guildId, request, signal));
 }
 
-/** The 30 s job: starts the scheduled runs that are due and claimed. */
+/**
+ * The 30 s job: starts the scheduled runs that are due and claimed. While the gateway is down a
+ * join cannot work, so nothing is claimed; a later tick inside the 5-minute window still can.
+ */
 async function fechandoTick(ctx: BotContext<BotConfig>): Promise<void> {
   const client = discordClient;
   const sql = ctx.sql;
-  if (!client || !sql) return;
+  if (!client || !sql || activity.isGatewayDown()) return;
   const store = createPgStore(sql);
   await startDueRuns({
     guildIds: () => guildIds(client),
@@ -117,13 +120,14 @@ const bot = defineBot<BotConfig>({
       },
     });
   },
-  onShutdown: async (ctx) => {
+  // Runs stop while the gateway is still up, so each run's leave reaches Discord (D-60).
+  onStopping: async (ctx) => {
     fechandoRuns.abortAll();
-    if (!(await fechandoRuns.settle(FECHANDO_SHUTDOWN_MS))) {
+    if (!(await fechandoRuns.settle(FECHANDO_STOPPING_MS))) {
       ctx.logger.warn('fechando bar runs still running at shutdown');
     }
-    await activity.flushAll(ctx);
   },
+  onShutdown: (ctx) => activity.flushAll(ctx),
 });
 
 await bot.start();

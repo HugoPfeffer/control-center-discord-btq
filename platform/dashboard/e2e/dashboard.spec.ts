@@ -264,8 +264,8 @@ test('uploads an audio clip into an audio field and sees its duration', async ({
   });
   await expect(upload).toBeEnabled();
 
-  // An Ogg Opus sample from the control plane's fixtures. The dev stack has no ffmpeg, so its
-  // transcoder passes Opus through and the answer carries the duration.
+  // An Ogg Opus sample from the control plane's fixtures. Without ffmpeg on PATH the dev stack's
+  // transcoder passes Opus through; with it, ffmpeg converts it. Either way the answer carries the duration.
   const clip = fileURLToPath(
     new URL('../../control-plane/src/media/fixtures/sine-1s-opus.ogg', import.meta.url),
   );

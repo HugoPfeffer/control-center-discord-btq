@@ -119,7 +119,7 @@ fetchMedia(path: string, signal?: AbortSignal): Promise<Blob>                   
 onUnauthorized(listener: () => void): () => void
 ```
 
-`src/api/types.ts` exports `Me`, `Bot`, `Version`, `MediaUpload`, `StoredMedia` (the answer of `POST /api/v1/media`: the generated `MediaUpload` predates audio, so `StoredMedia` has any `contentType` and an optional `durationSeconds`), `HealthSample`, `HealthSummary`, `HealthBucket`, `Guild`, `PlatformEvent`, `ConfigView`, `Revision`, `PlatformStatus`, all derived from `src/generated/api.ts`, plus `FieldError` re-exported from the schema-form types.
+`src/api/types.ts` exports `Me`, `Bot`, `Version`, `MediaUpload`, `StoredMedia` (an alias of the generated `MediaUpload`, the answer of `POST /api/v1/media`: an image type or `audio/ogg`, with `durationSeconds` for audio), `HealthSample`, `HealthSummary`, `HealthBucket`, `Guild`, `PlatformEvent`, `ConfigView`, `Revision`, `PlatformStatus`, all derived from `src/generated/api.ts`, plus `FieldError` re-exported from the schema-form types.
 
 ## Shared components and hooks
 
@@ -348,7 +348,7 @@ Rules:
 
 **Array items keep their uploads.** Each array item has a stable React key (`ItemKeys` in `fields.tsx`), not its index. Remove and Up/Down move the key with the item, so an upload still converting in one item lands in that item after an earlier item is removed or moved, and a removed item's late answer is dropped with its unmounted control. Keys follow the item count: a value replaced from outside keeps the keys of the positions it still has, and new positions get new keys. Only Remove, Up and Down move keys.
 
-**Tests.** `AudioControl.test.tsx` covers the client check, the duration format, the upload (success, "Converting…", each refusal status, the generic failure), the preview on demand (no fetch before "Load preview", no fetch for a value that is not a stored clip, "Preview unavailable." when the player errors), the preview's object URL (created once, revoked on change and on unmount, and not created after unmount), the duration from the preview, the nested array case, and the array items that keep an upload when an earlier item is removed or moved. `model.test.ts` covers the shape rules. `e2e/dashboard.spec.ts` uploads `platform/control-plane/src/media/fixtures/sine-1s-opus.ogg` into the demo bot's `introAudio` field and sees the duration. The dev stack has no ffmpeg, so its transcoder passes Opus through.
+**Tests.** `AudioControl.test.tsx` covers the client check, the duration format, the upload (success, "Converting…", each refusal status, the generic failure), the preview on demand (no fetch before "Load preview", no fetch for a value that is not a stored clip, "Preview unavailable." when the player errors), the preview's object URL (created once, revoked on change and on unmount, and not created after unmount), the duration from the preview, the nested array case, and the array items that keep an upload when an earlier item is removed or moved. `model.test.ts` covers the shape rules. `e2e/dashboard.spec.ts` uploads `platform/control-plane/src/media/fixtures/sine-1s-opus.ogg` into the demo bot's `introAudio` field and sees the duration. The dev stack converts with a local ffmpeg when one is on PATH, and otherwise passes Ogg Opus through, so the fixture works either way.
 
 ### Embed widget
 

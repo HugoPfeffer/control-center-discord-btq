@@ -18,7 +18,7 @@ Once a day, at `fechandoBarTime` in the server's timezone, bebu looks for member
 
 - **Clips.** Upload each clip in the Control Center (mp3, ogg or wav up to 10 MiB). The control plane converts it once to Ogg Opus and stores only that. Each clip may have weekday and week-of-month rules, and a disabled clip is never played. With `fechandoBarSelection` set to `scheduled`, a clip whose rules match the day is preferred; otherwise a random enabled clip plays.
 - **Test run.** Change `fechandoBarTestRun` to any other number and save. The clip plays now in that server, whatever the switch says and whether today already ran. Startup never plays it.
-- **Permissions.** bebu needs View Channel, Connect and Speak in the voice channel. It also needs Move Members to join a full channel. Stage channels and the AFK channel are never used.
+- **Permissions.** bebu needs View Channel, Connect and Speak in the voice channel. It also needs Move Members to join a full channel (Discord counts bots toward a channel's user limit). Stage channels and the AFK channel are never used.
 - **Outcome.** Each run writes one `fechando bar run` log line and the last outcome to `bot_bebu.fechando_bar_runs`. The dashboard does not show it yet.
 
 The drop has no slash command. The operator sets it up in the Control Center, and nothing about it is visible to members.

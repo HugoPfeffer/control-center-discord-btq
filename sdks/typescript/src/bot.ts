@@ -77,6 +77,11 @@ export interface DefineBotOptions<C extends object> {
   events?: GatewayEvents<C>;
   onReady?: (ctx: BotContext<C>) => Promise<void> | void;
   /**
+   * Runs first in stop(), while the gateway and the scheduler still run, so the bot can end
+   * work that needs the gateway (leave a voice channel). Waits at most 2 s (D-60).
+   */
+  onStopping?: (ctx: BotContext<C>) => Promise<void> | void;
+  /**
    * Runs during stop(), after the gateway is closed (no more events) and
    * before the database closes, so the bot can flush state. Waits at most 5 s.
    */
@@ -103,6 +108,7 @@ const CONTRACT_TEST_FETCH_WINDOW_MS = 3_000;
 const SHUTDOWN_DEADLINE_MS = 8_000;
 const DB_PING_INTERVAL_MS = 15_000;
 const ON_SHUTDOWN_TIMEOUT_MS = 5_000;
+const ON_STOPPING_TIMEOUT_MS = 2_000;
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -139,29 +145,32 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
     });
   }
 
-  /** Runs the onShutdown hook, logging failures and giving up after ON_SHUTDOWN_TIMEOUT_MS. */
-  async function runOnShutdown(): Promise<void> {
-    const hook = options.onShutdown;
+  /** Runs a stop hook, logging `<name> failed` or `<name> timed out` and giving up after timeoutMs. */
+  async function runStopHook(
+    name: 'onStopping' | 'onShutdown',
+    hook: ((ctx: BotContext<C>) => Promise<void> | void) | undefined,
+    timeoutMs: number,
+  ): Promise<void> {
     if (!hook) return;
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => {
         resolve('timeout');
-      }, ON_SHUTDOWN_TIMEOUT_MS);
+      }, timeoutMs);
     });
     const finished = Promise.resolve()
       .then(() => hook(ctx))
       .then(
         () => 'done' as const,
         (err: unknown) => {
-          logger.error('onShutdown failed', { err });
+          logger.error(`${name} failed`, { err });
           return 'done' as const;
         },
       );
     const outcome = await Promise.race([finished, timeout]);
     clearTimeout(timer);
     if (outcome === 'timeout') {
-      logger.warn('onShutdown timed out', { timeoutMs: ON_SHUTDOWN_TIMEOUT_MS });
+      logger.warn(`${name} timed out`, { timeoutMs });
     }
   }
 
@@ -229,12 +238,14 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
       // SIGTERM during cleanup reaches shutdownAndExit and is ignored there
       // (exitRequested) instead of killing the process by signal.
       logger.info('shutting down');
+      // Before the scheduler and the gateway stop, so the bot can still use the gateway (D-60).
+      await runStopHook('onStopping', options.onStopping, ON_STOPPING_TIMEOUT_MS);
       await scheduler.stop();
       if (dbTimer) clearInterval(dbTimer);
       await discord.destroy().catch((err: unknown) => {
         logger.warn('gateway disconnect failed', { err });
       });
-      await runOnShutdown();
+      await runStopHook('onShutdown', options.onShutdown, ON_SHUTDOWN_TIMEOUT_MS);
       await database?.close().catch((err: unknown) => {
         logger.warn('database close failed', { err });
       });

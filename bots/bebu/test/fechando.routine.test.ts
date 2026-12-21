@@ -210,10 +210,15 @@ describe('runFechandoBar: skips', () => {
     );
   });
 
-  it('skips when bebu is already in a voice channel in that guild', async () => {
-    const w = world({ snapshot: guild([channel('c1', [human(WATCHED_ID)])], 'c-busy') });
-    expect(await runFechandoBar(w.deps, 'g1', SCHEDULED)).toBe('skipped_bot_in_voice');
-    expect(w.voiceCalls).toEqual([]);
+  it('plays over a stale voice presence of bebu, since no run of its own holds the guild', async () => {
+    const w = world({ snapshot: guild([channel('c1', [human(WATCHED_ID)])], 'c-stale') });
+    expect(await runFechandoBar(w.deps, 'g1', SCHEDULED)).toBe('played');
+    expect(w.voiceCalls).toHaveLength(1);
+    expect(w.logs).toContainEqual({
+      level: 'info',
+      msg: 'fechando bar stale voice presence',
+      fields: { guildId: 'g1' },
+    });
   });
 
   it('skips when no watched member is in voice', async () => {

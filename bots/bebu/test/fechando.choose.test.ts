@@ -195,9 +195,12 @@ describe('isEligible and chooseChannel: what bebu may use', () => {
     expect(pick(chooseChannel(guild([movable]), WATCHED))).toBe('full');
   });
 
-  it('does not count bots when checking whether a channel is full', () => {
+  it('counts bots toward the limit, as Discord does', () => {
     const c = channel('c1', { userLimit: 2, members: [bot('b1'), human('w1')] });
-    expect(isEligible(c)).toBe(true);
+    expect(isEligible(c)).toBe(false);
+    expect(isEligible(channel('c2', { userLimit: 3, members: [bot('b1'), human('w1')] }))).toBe(
+      true,
+    );
   });
 
   it('treats a limit of 0 as no limit', () => {

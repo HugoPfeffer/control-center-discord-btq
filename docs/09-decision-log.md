@@ -63,6 +63,7 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-57 | Audio uploads: the control plane converts each upload to Ogg Opus in a one-shot `transcoder` container (amends D-13 and D-48).                        |
 | D-58 | An `audio` widget in the config schema and `ctx.media.fetch` in the TypeScript SDK; `contractVersion` stays `1`.                                      |
 | D-59 | bebu Fechando Bar: a daily voice drop for watched members, a test-run config field, `@discordjs/voice` in bebu.                                       |
+| D-60 | The TypeScript SDK calls an `onStopping` hook first in `stop()`, while the gateway still runs; no contract change.                                    |
 
 ---
 
@@ -491,3 +492,18 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 **Considered:** the brief's Manage Server command `/btq-fechando-bar` (rule 12, D-42, contract section 3); a counter that fires only when raised (it misfires or goes silent after "Remove override"); a declarative "test at" time (typing a date-time to press a button); OD-15's protocol actions (a contract change for one test button); a strict `HH:MM` match on a 60 s tick (the SDK's interval is not aligned to the minute, so a slow tick would skip the day).
 
 **Why:** These are the operator's answers of 2026-12-21. They keep every operator action in the Control Center, and keep the routine's decisions in pure functions that a fake clock and a fake voice connection can test, since voice cannot run in CI.
+
+### D-60. The TypeScript SDK calls an `onStopping` hook before the gateway closes
+
+**Decided 2026-12-21.** SDK only; `contractVersion` stays `1`. Amends D-55's shutdown order. Found by the final review of D-59.
+
+**Decision:**
+
+- `defineBot` accepts `onStopping(ctx)`. `stop()` calls it first, before the scheduler stops and the gateway closes, for at most 2 s. Failures are logged as `onStopping failed`, a timeout as `onStopping timed out`.
+- The order is now: `onStopping`, scheduler stop, gateway close, `onShutdown` (at most 5 s), database close. The 8 s hard deadline still holds; a bot that uses both hooks to their limits can reach it.
+- bebu aborts its Fechando Bar runs in `onStopping`, so each run's leave reaches Discord over a live gateway, and keeps the activity flush in `onShutdown`.
+- The Python SDK gap is added to OD-25.
+
+**Considered:** having the SDK destroy every voice connection before the gateway closes (the SDK would have to know about `@discordjs/voice`, which D-59 kept out of it); leaving bebu's abort in `onShutdown` (the clip keeps playing until the gateway closes, and the leave is never sent).
+
+**Why:** `onShutdown` runs after the gateway is gone, which suits flushing state but not ending work that needs the gateway. A bot in a voice channel has to say goodbye while it can still talk.

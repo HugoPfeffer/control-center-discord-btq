@@ -214,6 +214,74 @@ describe('defineBot gateway events', () => {
   });
 });
 
+describe('defineBot onStopping', () => {
+  it('runs before the scheduler stops and the gateway is destroyed', async () => {
+    platform = await platformStub();
+    vi.spyOn(Database, 'open').mockReturnValue(fakeDatabase());
+    const { bot } = await startBot(
+      {
+        onStopping: () => {
+          shared.log.push('onStopping');
+        },
+        onShutdown: () => {
+          shared.log.push('onShutdown');
+        },
+      },
+      true,
+    );
+    await bot.stop();
+    expect(shared.log).toEqual(['onStopping', 'gateway destroy', 'onShutdown', 'database close']);
+  });
+
+  it('gives up after 2 s when the hook never finishes, and still stops', async () => {
+    platform = await platformStub();
+    vi.spyOn(Database, 'open').mockReturnValue(fakeDatabase());
+    const { bot } = await startBot({ onStopping: () => new Promise<void>(() => undefined) }, true);
+    const out = captureStdout();
+    vi.useFakeTimers();
+    try {
+      const stopping = bot.stop();
+      let stopped = false;
+      void stopping.then(() => {
+        stopped = true;
+      });
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(stopped).toBe(false);
+      expect(shared.log).not.toContain('gateway destroy');
+      await vi.advanceTimersByTimeAsync(1);
+      await stopping;
+      expect(out.lines().some((l) => l['msg'] === 'onStopping timed out')).toBe(true);
+      expect(shared.log).toEqual(['gateway destroy', 'database close']);
+    } finally {
+      vi.useRealTimers();
+      out.restore();
+    }
+  });
+
+  it('logs a failing hook and still stops', async () => {
+    platform = await platformStub();
+    vi.spyOn(Database, 'open').mockReturnValue(fakeDatabase());
+    const { bot } = await startBot(
+      {
+        onStopping: () => {
+          throw new Error('leave broke');
+        },
+      },
+      true,
+    );
+    const out = captureStdout();
+    try {
+      await bot.stop();
+    } finally {
+      out.restore();
+    }
+    expect(out.lines().find((l) => l['msg'] === 'onStopping failed')).toMatchObject({
+      level: 'error',
+    });
+    expect(shared.log).toEqual(['gateway destroy', 'database close']);
+  });
+});
+
 describe('defineBot onShutdown', () => {
   it('runs after the gateway is destroyed and before the database closes', async () => {
     platform = await platformStub();

@@ -49,14 +49,14 @@ export function humansIn(snapshot: GuildSnapshot, channelId: string): number {
 
 /**
  * A channel is eligible when it is a voice channel that is not the AFK channel, bebu can
- * view, connect to and speak in, and is not full. A full channel is eligible only when bebu
+ * view, connect to and speak in, and is not full (bots count toward the limit, as in Discord). A full channel is eligible only when bebu
  * can move members (the limit does not stop a move). R10.
  */
 export function isEligible(channel: ChannelFacts): boolean {
   if (channel.kind !== 'voice' || channel.isAfk) return false;
   if (!(channel.bot.view && channel.bot.connect && channel.bot.speak)) return false;
-  const humans = channel.members.filter((m) => !m.isBot).length;
-  const full = channel.userLimit > 0 && humans >= channel.userLimit;
+  // Discord's user limit counts every connected user, bots included.
+  const full = channel.userLimit > 0 && channel.members.length >= channel.userLimit;
   return !full || channel.bot.moveMembers;
 }
 

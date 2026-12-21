@@ -122,7 +122,11 @@ async function attemptRun(
   }
   const snapshot = deps.snapshot(guildId);
   if (!snapshot) return { outcome: 'skipped_no_watched_in_voice', reason: 'guild_not_cached' };
-  if (snapshot.botVoiceChannelId !== null) return { outcome: 'skipped_bot_in_voice' };
+  // bebu plays nothing else, and the guild lock rules out a live run, so a voice presence here is a
+  // leftover (a leave lost while the gateway was down). Joining moves bebu, and the run leaves at the end.
+  if (snapshot.botVoiceChannelId !== null) {
+    deps.logger.info('fechando bar stale voice presence', { guildId });
+  }
 
   const choice = chooseChannel(snapshot, new Set(settings.fechandoBarWatched));
   if ('skip' in choice) return { outcome: 'skipped_no_watched_in_voice' };

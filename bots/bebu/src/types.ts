@@ -94,7 +94,6 @@ export type FechandoOutcome =
   | 'failed_clip_missing'
   | 'skipped_busy'
   | 'skipped_no_watched_configured'
-  | 'skipped_bot_in_voice'
   | 'skipped_no_watched_in_voice'
   | 'skipped_no_audio';
 

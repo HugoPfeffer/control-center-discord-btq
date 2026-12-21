@@ -44,6 +44,8 @@ services:
     environment:
       PLATFORM_VERSION: ${TAG:-dev}
       ENV_DIR: /opt/platform/env
+      # The audio converter image the control plane runs once per upload (D-57).
+      TRANSCODER_IMAGE: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/transcoder:${TAG:-main}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./env:/opt/platform/env
@@ -156,6 +158,13 @@ services:
         condition: service_healthy
     mem_limit: 256m
     networks: [platform]
+
+  # One-shot audio converter (D-57). Compose never starts it: the profile keeps it out of
+  # `up`, and deploy.sh pulls it so the control plane can create a container per upload.
+  transcoder:
+    image: ${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/transcoder:${TAG:-main}
+    profiles: ['tools']
+    network_mode: none
 
 networks:
   platform:

@@ -28,6 +28,28 @@ describe('image pins', () => {
   });
 });
 
+describe('the audio transcoder (D-57)', () => {
+  const compose = read('deploy/compose.yaml');
+  const service = /^ {2}transcoder:\n((?: {4}.*\n)+)/m.exec(compose)?.[1] ?? '';
+
+  it('is declared behind a profile, without a network, from the release image', () => {
+    expect(service).toContain("profiles: ['tools']");
+    expect(service).toContain('network_mode: none');
+    const image = /image: (\S+)/.exec(service)?.[1];
+    expect(image).toBe(
+      '${IMAGE_PREFIX:-ghcr.io/hugopfeffer/control-center-discord-btq}/transcoder:${TAG:-main}',
+    );
+    // The control plane creates containers from the same reference, so a rollback rolls it back.
+    expect(compose).toContain(`TRANSCODER_IMAGE: ${image ?? ''}`);
+  });
+
+  it('is pulled by the deploy and pushed by the release test', () => {
+    expect(read('deploy/deploy.sh')).toMatch(/pull_tools "\$tag"/);
+    expect(read('deploy/test/release.sh')).toMatch(/for id in [^;]*\btranscoder\b/);
+    expect(read('deploy/test/e2e.sh')).toContain('--profile tools build --quiet transcoder');
+  });
+});
+
 describe('infrastructure guards', () => {
   it('keeps metadata_startup_script out of the plan so a startup.sh edit cannot replace the VM', () => {
     const vm = read('infra/main/vm.tf');

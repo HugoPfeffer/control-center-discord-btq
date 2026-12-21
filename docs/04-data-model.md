@@ -89,11 +89,11 @@ create table platform.sessions (
   expires_at      timestamptz not null
 );
 
-create table platform.media (                       -- uploaded embed images, migration 0002_media.sql (D-48)
+create table platform.media (                       -- uploaded embed images and converted audio clips, migration 0002_media.sql (D-48, D-57)
   id              text primary key,                 -- SHA-256 of the bytes, lowercase hex; one row per distinct file
-  content_type    text not null,                    -- image/png | image/jpeg | image/gif | image/webp, read from the bytes
+  content_type    text not null,                    -- image/png | image/jpeg | image/gif | image/webp, read from the bytes; audio/ogg for a converted clip
   bytes           bytea not null,
-  size            integer not null,                 -- bytes, at most 5,242,880
+  size            integer not null,                 -- bytes; images at most 5,242,880, clips at most 5 minutes of Opus at 96 kb/s
   created_at      timestamptz not null default now(), -- set again when the same bytes are uploaded again
   used            boolean not null default false    -- set by the sweep once a current configuration references the image
 );

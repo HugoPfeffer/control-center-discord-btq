@@ -62,7 +62,7 @@ PY
 listener=$!
 registry=$(docker run -d -p 127.0.0.1::5000 registry:2)
 prefix=$(docker port "$registry" 5000/tcp)
-for id in control-plane dashboard hello platform-bot; do
+for id in control-plane dashboard hello platform-bot transcoder; do
   for tag in "$first" "$good" "$bad"; do
     docker tag "$image_prefix/$id:$image_tag" "$prefix/$id:$tag"
   done

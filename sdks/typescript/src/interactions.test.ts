@@ -4,6 +4,7 @@ import type { BotContext, CommandHandler } from './bot.js';
 import { captureLogger, sampleManifest } from './fixtures.test-helper.js';
 import { ConfigStore } from './config.js';
 import { dispatchCommand, type DispatchDeps } from './interactions.js';
+import { createMediaFetcher } from './media.js';
 import { createLogger, type Logger } from './logger.js';
 
 const TOKEN = 'interaction-token-SECRET-0123456789'; // trufflehog:ignore
@@ -62,6 +63,7 @@ function setup(
     config: new ConfigStore<Record<string, unknown>>(manifest.configSchema),
     sql: null,
     manifest,
+    media: createMediaFetcher({ platformUrl: 'http://127.0.0.1:1' }),
   };
   const stopping = options.stopping ?? false;
   return {

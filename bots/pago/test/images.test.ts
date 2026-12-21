@@ -1,5 +1,6 @@
 import {
   MessageFlags,
+  createMediaFetcher,
   type ChatInputCommandInteraction,
   type Logger,
   type Sql,
@@ -378,6 +379,7 @@ describe('handlers', () => {
         config: await configured(),
         sql: {} as unknown as Sql,
         manifest: {} as never,
+        media: createMediaFetcher({ platformUrl: 'http://platform.invalid' }),
       },
       deps,
     );
@@ -400,6 +402,7 @@ describe('handlers', () => {
         config: await configured(),
         sql: {} as unknown as Sql,
         manifest: {} as never,
+        media: createMediaFetcher({ platformUrl: 'http://platform.invalid' }),
       },
       deps,
     );

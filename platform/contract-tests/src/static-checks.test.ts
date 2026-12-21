@@ -628,3 +628,98 @@ describe('checkConfigSchemaRules: embed widget and previews', () => {
     );
   });
 });
+
+describe('checkConfigSchemaRules: audio widget (D-58)', () => {
+  const AUDIO_PATTERN = rules.widgets.audio.audioPattern;
+  const OPTIONAL_AUDIO_PATTERN = rules.widgets.audio.optionalAudioPattern;
+
+  function violations(schema: Obj): string {
+    const ctx = new CheckContext();
+    checkConfigSchemaRules(schema, ctx);
+    return ctx.failures.join('\n');
+  }
+
+  function audioProperty(pattern: unknown = AUDIO_PATTERN): Obj {
+    return {
+      'x-scope': 'guild',
+      type: 'string',
+      pattern,
+      default: '',
+      'x-ui': { widget: 'audio' },
+    };
+  }
+
+  function rootWith(clip: Obj): Obj {
+    return {
+      type: 'object',
+      additionalProperties: false,
+      properties: { intro: clip },
+    };
+  }
+
+  it('accepts a string with the audio pattern or its optional form', () => {
+    expect(violations(rootWith(audioProperty()))).toBe('');
+    expect(violations(rootWith(audioProperty(OPTIONAL_AUDIO_PATTERN)))).toBe('');
+  });
+
+  it('accepts audio inside array items and nested objects', () => {
+    const clips = {
+      'x-scope': 'global',
+      type: 'array',
+      maxItems: 3,
+      default: [],
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'audio'],
+        properties: {
+          name: { type: 'string', default: '' },
+          audio: audioProperty(),
+        },
+      },
+    };
+    expect(violations({ type: 'object', additionalProperties: false, properties: { clips } })).toBe(
+      '',
+    );
+  });
+
+  it('fails with the property path when the type is not string', () => {
+    const clip = audioProperty();
+    clip['type'] = 'integer';
+    expect(violations(rootWith(clip))).toMatch(
+      /\/properties\/intro must be type "string" for widget "audio"/,
+    );
+  });
+
+  it('fails with the property path when the pattern is neither audio pattern', () => {
+    expect(violations(rootWith(audioProperty('^.*$')))).toMatch(
+      /\/properties\/intro must have pattern .* for widget "audio"/,
+    );
+    const noPattern = audioProperty();
+    delete noPattern['pattern'];
+    expect(violations(rootWith(noPattern))).toMatch(/\/properties\/intro must have pattern/);
+  });
+
+  it('reports violations at depth, inside array items, with the full path', () => {
+    const clip = audioProperty('^https://example.com/.*$');
+    const clips = {
+      'x-scope': 'global',
+      type: 'array',
+      maxItems: 3,
+      default: [],
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['audio'],
+        properties: { audio: clip },
+      },
+    };
+    expect(
+      violations({ type: 'object', additionalProperties: false, properties: { clips } }),
+    ).toMatch(/\/properties\/clips\/items\/properties\/audio must have pattern/);
+  });
+
+  it('accepts widget audio as a known widget', () => {
+    expect(rules.extensions['x-ui'].properties.widget.enum).toContain('audio');
+  });
+});

@@ -21,6 +21,7 @@ import { dispatchCommand } from './interactions.js';
 import { HealthTracker } from './health.js';
 import { createLogger, type Logger } from './logger.js';
 import { loadManifest, PRIVILEGED_INTENTS } from './manifest.js';
+import { createMediaFetcher, type MediaFetcher } from './media.js';
 import { fetchConfig } from './platform-client.js';
 import { startProtocolServer, type RunningProtocolServer } from './protocol-server.js';
 import {
@@ -38,6 +39,8 @@ export interface BotContext<C extends object> {
   /** Null when the bot has no DATABASE_URL. */
   sql: Sql | null;
   manifest: BotManifest;
+  /** Files the Control Center uploaded, such as audio clips (D-58). */
+  media: MediaFetcher;
 }
 
 export type CommandHandler<C extends object> = (
@@ -335,6 +338,7 @@ export function defineBot<C extends object = ConfigDocument>(options: DefineBotO
       config: store,
       sql: null,
       manifest,
+      media: createMediaFetcher({ platformUrl: env.platformUrl }),
     };
 
     // 1. Protocol server first, so health answers "starting" during the rest.

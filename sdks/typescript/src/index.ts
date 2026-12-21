@@ -42,6 +42,15 @@ export {
   PRIVILEGED_INTENTS,
 } from './manifest.js';
 
+export { createMediaFetcher, parseMediaUrl, MediaFetchError, MEDIA_EXTENSIONS } from './media.js';
+export type {
+  MediaExtension,
+  MediaFetchErrorCode,
+  MediaFetchOptions,
+  MediaFetcher,
+  MediaFetcherOptions,
+} from './media.js';
+
 export { fetchConfig } from './platform-client.js';
 export type { FetchConfigOptions, FetchConfigOutcome } from './platform-client.js';
 

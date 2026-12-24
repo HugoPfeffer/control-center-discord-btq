@@ -16,13 +16,20 @@ export const STAT_ORDER: readonly RankKey[] = [
   'messagesMonth',
 ];
 
-/** One member's four numbers in one guild. */
+/**
+ * One member's numbers in one guild. The voice numbers leave muted time out; the muted numbers
+ * never rank anyone in the main table, so they are not a RankKey (D-61).
+ */
 export interface ActivityTotals {
   userId: string;
   voiceTotal: number;
   messagesTotal: number;
   voiceMonth: number;
   messagesMonth: number;
+  mutedTotal: number;
+  mutedMonth: number;
+  /** The first day the member has a row for, YYYY-MM-DD. */
+  firstDay: string;
 }
 
 /** Days as YYYY-MM-DD in the guild's timezone. The month window is inclusive. */
@@ -60,27 +67,41 @@ export interface LeaderboardRowModel {
   you: boolean;
 }
 
+/** One line of "Tempo mutado". position is the place in that list, not in the ranking. */
+export interface MutedRowModel {
+  position: number;
+  name: string;
+  mutedTotal: number;
+  mutedMonth: number;
+  you: boolean;
+}
+
 export interface LeaderboardModel {
   /** Index 0 is 1st place, 1 is 2nd, 2 is 3rd; null leaves the slot empty. */
   podium: [PodiumPlace | null, PodiumPlace | null, PodiumPlace | null];
   /** At most 8, in position order; the caller's row may replace the 8th. */
   rows: LeaderboardRowModel[];
+  /** The members with the most muted time, at most 5. Empty leaves the section out. */
+  muted: MutedRowModel[];
   key: RankKey;
   /** Members in the ranking, drawn or not. When it exceeds the rows drawn, the alt text is cut. */
   totalMembers?: number;
-  /** "Ranking por … · Último mês = dd/mm a dd/mm · Atualizado em dd/mm". */
+  /** "Ranking por … · Último mês = dd/mm a dd/mm · Atualizado em dd/mm", or "Contando desde dd/mm" in the first 30 days. */
   footer: string;
 }
 
 export interface ProfileModel {
-  position: number;
+  /** Null for a member with only muted time: they are not in the ranking (D-61). */
+  position: number | null;
   name: string;
   voiceTotal: number;
   messagesTotal: number;
   voiceMonth: number;
   messagesMonth: number;
+  mutedTotal: number;
+  mutedMonth: number;
   key: RankKey;
-  /** "Último mês = dd/mm a dd/mm · Atualizado em dd/mm". */
+  /** "Último mês = dd/mm a dd/mm · Atualizado em dd/mm", or "Contando desde dd/mm" in the first 30 days. */
   note: string;
 }
 

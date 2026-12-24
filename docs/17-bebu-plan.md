@@ -28,7 +28,7 @@ Every open detail was settled by the operator on 2026-12-18. Each line below is 
 | A2  | Database              | The bot's own Postgres schema `bot_bebu`, provisioned by the control plane (D-10).                                                                                                                                                             |
 | A3  | Hosting               | A container on the platform VM, deployed by `ci.yml` from `main` (rule 9). `mem_limit` is 256m, as for pago.                                                                                                                                   |
 | A4  | Language of replies   | pt-BR, in the Botequeiros tone: informal and friendly, no emoji in images, no exclamation marks in images.                                                                                                                                     |
-| A5  | Voice time            | Time in any voice or stage channel counts, except the server's AFK channel. Muted, deafened and alone in a channel all count. Bots never count.                                                                                                |
+| A5  | Voice time            | Time in any voice or stage channel counts, except the server's AFK channel. Alone in a channel counts. Bots never count. Since D-61, muted or deafened time is counted apart, as "Tempo mutado", and does not rank.                            |
 | A6  | Messages              | Every message a member sends in a server channel or thread counts once. Bot authors, webhooks, system messages and bebu's own messages do not count. Edits and deletes do not change the count.                                                |
 | A7  | Privacy               | bebu stores only counts and durations, keyed by guild, user and day. It stores no message content, no channel ids and no names. It does not declare `MessageContent`.                                                                          |
 | A8  | Retention             | The data is kept with no expiry, as all bot data is (rule 5). There are no backups yet (OD-10).                                                                                                                                                |
@@ -103,6 +103,8 @@ The Python SDK has no equivalent; OD-25 records it.
 
 ## Data Model
 
+> Amended by D-61 (bebu 0.3.0): `0003_muted_time.sql` adds `member_days`, which replaces `activity_days` with a `muted_seconds` column beside `voice_seconds`, and `voice_sessions.muted`. `activity_days` stays as an archive. The SQL and the tracking rules below are those of 0.1.0; the current ones are in `bots/bebu/AGENTS.md`.
+
 Migration `bots/bebu/migrations/0001_activity.sql`:
 
 ```sql
@@ -155,9 +157,13 @@ Nothing before the process started is ever folded. The service keeps its start t
 
 ### Reading
 
+> Amended by D-61: also `mutedTotal`, `mutedMonth` and `firstDay`, from `member_days`.
+
 `loadGuildActivity(guildId, { today, monthFrom, monthTo })` returns, for every user with a row in the guild, `{ userId, voiceTotal, messagesTotal, voiceMonth, messagesMonth }` in seconds and counts, from one aggregate query. Sessions still open contribute only what is already folded (at most 60 s behind).
 
 ## Commands
+
+> Amended by D-61: the leaderboard image, its alt text and its fallback add the "Tempo mutado" list, so up to 14 names are looked up, 5 at a time. The profile adds the muted time, and has no position for a member with nothing else.
 
 All three register per guild (D-22), with pt-BR descriptions up to 100 characters, no `default_member_permissions` and no operator behaviour (rule 12).
 
@@ -190,6 +196,8 @@ Image command flow, the pattern of pago's `images.ts`:
 `capabilities` is `{ "scheduler": true, "guildOverrides": true }`.
 
 ## Design Handoff
+
+> Amended by D-61: the Leaderboard has a "Tempo mutado" section under the table, the RankBadge a "Mutado" line (257 px high), and the captions say "Contando desde dd/mm" until a server has a whole month window.
 
 The source is the Botequeiros design system artifact. Before any visual change, re-read it and record its `lastChange.at` and the file hashes in `bots/bebu/src/render/tokens.ts`, as pago does for its design system.
 

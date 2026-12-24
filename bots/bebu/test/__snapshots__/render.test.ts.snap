@@ -1176,26 +1176,26 @@ path fill=#2b1a0e"
 `;
 
 exports[`profile card > matches its outline snapshot (position 1, by voice) 1`] = `
-"svg width=400 height=233
+"svg width=400 height=257
 defs
 clipPath
-path x=0 y=0 width=400 height=233
+path x=0 y=0 width=400 height=257
 clipPath
-path x=0 y=0 width=400 height=233
-mask x=0 y=0 width=400 height=233
-rect x=1 y=1 width=398 height=231 fill=#fff
-path width=400 height=233 fill=none stroke=#000
-path x=0 y=0 width=400 height=233 fill=#3b2617
-path width=400 height=233 fill=none stroke=#7a5a3c
+path x=0 y=0 width=400 height=257
+mask x=0 y=0 width=400 height=257
+rect x=1 y=1 width=398 height=255 fill=#fff
+path width=400 height=257 fill=none stroke=#000
+path x=0 y=0 width=400 height=257 fill=#3b2617
+path width=400 height=257 fill=none stroke=#7a5a3c
 clipPath
-rect x=1 y=1 width=400 height=233
-mask x=1 y=1 width=400 height=233
+rect x=1 y=1 width=400 height=257
+mask x=1 y=1 width=400 height=257
 g
-rect x=1 y=1 width=400 height=233 fill=#fff
-image x=1 y=1 width=400 height=233
-mask x=17 y=17 width=366 height=199
+rect x=1 y=1 width=400 height=257 fill=#fff
+image x=1 y=1 width=400 height=257
+mask x=17 y=17 width=366 height=223
 g
-rect x=17 y=17 width=366 height=199 fill=#fff
+rect x=17 y=17 width=366 height=223 fill=#fff
 mask x=17 y=17 width=366 height=130
 g
 rect x=17 y=17 width=366 height=130 fill=#fff
@@ -1254,11 +1254,11 @@ g
 path fill=#fbf1df
 defs
 clipPath
-rect x=17 y=159 width=366 height=29
-mask x=17 y=159 width=366 height=29
+rect x=17 y=159 width=366 height=53
+mask x=17 y=159 width=366 height=53
 g
-rect x=17 y=160 width=366 height=28 fill=#fff
-path width=366 height=29 fill=none stroke=#000
+rect x=17 y=160 width=366 height=52 fill=#fff
+path width=366 height=53 fill=none stroke=#000
 defs
 clipPath
 path
@@ -1266,7 +1266,10 @@ clipPath
 polygon
 g
 g
-path width=366 height=29 fill=none stroke=#7a5a3c
+path width=366 height=53 fill=none stroke=#7a5a3c
+mask x=17 y=168 width=366 height=20
+g
+rect x=17 y=168 width=366 height=20 fill=#fff
 mask x=17 y=170 width=66 height=16
 g
 rect x=17 y=170 width=66 height=16 fill=#fff
@@ -1298,36 +1301,70 @@ g
 rect x=222 y=168 width=32 height=20 fill=#fff
 g
 path fill=#d9c5a8
-clipPath
-rect x=17 y=200 width=366 height=16
-mask x=17 y=200 width=366 height=16
+mask x=17 y=192 width=366 height=20
 g
-rect x=17 y=200 width=366 height=16 fill=#fff
+rect x=17 y=192 width=366 height=20 fill=#fff
+mask x=17 y=194 width=44 height=16
+g
+rect x=17 y=194 width=44 height=16 fill=#fff
+g
+path fill=#d9c5a8
+mask x=69 y=192 width=102 height=20
+g
+rect x=69 y=192 width=102 height=20 fill=#fff
+mask x=69 y=192 width=69 height=20
+g
+rect x=69 y=192 width=69 height=20 fill=#fff
+g
+path fill=#fbf1df
+mask x=142 y=192 width=29 height=20
+g
+rect x=142 y=192 width=29 height=20 fill=#fff
+g
+path fill=#d9c5a8
+mask x=179 y=192 width=132 height=20
+g
+rect x=179 y=192 width=132 height=20 fill=#fff
+mask x=179 y=192 width=61 height=20
+g
+rect x=179 y=192 width=61 height=20 fill=#fff
+g
+path fill=#fbf1df
+mask x=244 y=192 width=67 height=20
+g
+rect x=244 y=192 width=67 height=20 fill=#fff
+g
+path fill=#d9c5a8
+clipPath
+rect x=17 y=224 width=366 height=16
+mask x=17 y=224 width=366 height=16
+g
+rect x=17 y=224 width=366 height=16 fill=#fff
 g
 path fill=#d9c5a8"
 `;
 
 exports[`profile card > matches its outline snapshot (position 14, by messages) 1`] = `
-"svg width=400 height=233
+"svg width=400 height=257
 defs
 clipPath
-path x=0 y=0 width=400 height=233
+path x=0 y=0 width=400 height=257
 clipPath
-path x=0 y=0 width=400 height=233
-mask x=0 y=0 width=400 height=233
-rect x=1 y=1 width=398 height=231 fill=#fff
-path width=400 height=233 fill=none stroke=#000
-path x=0 y=0 width=400 height=233 fill=#3b2617
-path width=400 height=233 fill=none stroke=#7a5a3c
+path x=0 y=0 width=400 height=257
+mask x=0 y=0 width=400 height=257
+rect x=1 y=1 width=398 height=255 fill=#fff
+path width=400 height=257 fill=none stroke=#000
+path x=0 y=0 width=400 height=257 fill=#3b2617
+path width=400 height=257 fill=none stroke=#7a5a3c
 clipPath
-rect x=1 y=1 width=400 height=233
-mask x=1 y=1 width=400 height=233
+rect x=1 y=1 width=400 height=257
+mask x=1 y=1 width=400 height=257
 g
-rect x=1 y=1 width=400 height=233 fill=#fff
-image x=1 y=1 width=400 height=233
-mask x=17 y=17 width=366 height=199
+rect x=1 y=1 width=400 height=257 fill=#fff
+image x=1 y=1 width=400 height=257
+mask x=17 y=17 width=366 height=223
 g
-rect x=17 y=17 width=366 height=199 fill=#fff
+rect x=17 y=17 width=366 height=223 fill=#fff
 mask x=17 y=17 width=366 height=130
 g
 rect x=17 y=17 width=366 height=130 fill=#fff
@@ -1391,11 +1428,11 @@ g
 path fill=#fbf1df
 defs
 clipPath
-rect x=17 y=159 width=366 height=29
-mask x=17 y=159 width=366 height=29
+rect x=17 y=159 width=366 height=53
+mask x=17 y=159 width=366 height=53
 g
-rect x=17 y=160 width=366 height=28 fill=#fff
-path width=366 height=29 fill=none stroke=#000
+rect x=17 y=160 width=366 height=52 fill=#fff
+path width=366 height=53 fill=none stroke=#000
 defs
 clipPath
 path
@@ -1403,7 +1440,10 @@ clipPath
 polygon
 g
 g
-path width=366 height=29 fill=none stroke=#7a5a3c
+path width=366 height=53 fill=none stroke=#7a5a3c
+mask x=17 y=168 width=366 height=20
+g
+rect x=17 y=168 width=366 height=20 fill=#fff
 mask x=17 y=170 width=66 height=16
 g
 rect x=17 y=170 width=66 height=16 fill=#fff
@@ -1435,11 +1475,1324 @@ g
 rect x=222 y=168 width=32 height=20 fill=#fff
 g
 path fill=#d9c5a8
-clipPath
-rect x=17 y=200 width=366 height=16
-mask x=17 y=200 width=366 height=16
+mask x=17 y=192 width=366 height=20
 g
-rect x=17 y=200 width=366 height=16 fill=#fff
+rect x=17 y=192 width=366 height=20 fill=#fff
+mask x=17 y=194 width=44 height=16
+g
+rect x=17 y=194 width=44 height=16 fill=#fff
+g
+path fill=#d9c5a8
+mask x=69 y=192 width=102 height=20
+g
+rect x=69 y=192 width=102 height=20 fill=#fff
+mask x=69 y=192 width=69 height=20
+g
+rect x=69 y=192 width=69 height=20 fill=#fff
+g
+path fill=#fbf1df
+mask x=142 y=192 width=29 height=20
+g
+rect x=142 y=192 width=29 height=20 fill=#fff
+g
+path fill=#d9c5a8
+mask x=179 y=192 width=132 height=20
+g
+rect x=179 y=192 width=132 height=20 fill=#fff
+mask x=179 y=192 width=61 height=20
+g
+rect x=179 y=192 width=61 height=20 fill=#fff
+g
+path fill=#fbf1df
+mask x=244 y=192 width=67 height=20
+g
+rect x=244 y=192 width=67 height=20 fill=#fff
+g
+path fill=#d9c5a8
+clipPath
+rect x=17 y=224 width=366 height=16
+mask x=17 y=224 width=366 height=16
+g
+rect x=17 y=224 width=366 height=16 fill=#fff
 g
 path fill=#d9c5a8"
+`;
+
+exports[`the muted section (D-61) > matches its outline snapshot (eight rows, five muted, you in both) 1`] = `
+"svg width=720 height=964
+clipPath
+path x=0 y=0 width=720 height=964
+mask x=0 y=0 width=720 height=964
+rect x=0 y=0 width=720 height=964 fill=#fff
+path x=0 y=0 width=720 height=964 fill=#fbf1df
+clipPath
+rect x=0 y=0 width=720 height=964
+mask x=0 y=0 width=720 height=964
+g
+rect x=0 y=0 width=720 height=964 fill=#fff
+image x=0 y=0 width=720 height=964
+mask x=24 y=32 width=672 height=908
+g
+rect x=24 y=32 width=672 height=908 fill=#fff
+mask x=24 y=32 width=672 height=110
+g
+rect x=24 y=32 width=672 height=110 fill=#fff
+mask x=36 y=54 width=200 height=84
+g
+rect x=36 y=54 width=200 height=84 fill=#fff
+clipPath
+rect x=36 y=98 width=200 height=20
+mask x=36 y=98 width=200 height=20
+g
+rect x=36 y=98 width=200 height=20 fill=#fff
+clipPath
+rect x=102 y=98 width=68 height=20
+mask x=102 y=98 width=68 height=20
+g
+rect x=102 y=98 width=68 height=20 fill=#fff
+g
+path fill=#2b1a0e
+clipPath
+rect x=36 y=122 width=200 height=16
+mask x=36 y=122 width=200 height=16
+g
+rect x=36 y=122 width=200 height=16 fill=#fff
+clipPath
+rect x=72 y=122 width=128 height=16
+mask x=72 y=122 width=128 height=16
+g
+rect x=72 y=122 width=128 height=16 fill=#fff
+g
+path fill=#6e5641
+mask x=260 y=32 width=200 height=110
+g
+rect x=260 y=32 width=200 height=110 fill=#fff
+clipPath
+rect x=260 y=100 width=200 height=22
+mask x=260 y=100 width=200 height=22
+g
+rect x=260 y=100 width=200 height=22 fill=#fff
+clipPath
+rect x=320 y=100 width=80 height=22
+mask x=320 y=100 width=80 height=22
+g
+rect x=320 y=100 width=80 height=22 fill=#fff
+g
+path fill=#2b1a0e
+clipPath
+rect x=260 y=126 width=200 height=16
+mask x=260 y=126 width=200 height=16
+g
+rect x=260 y=126 width=200 height=16 fill=#fff
+clipPath
+rect x=295 y=126 width=130 height=16
+mask x=295 y=126 width=130 height=16
+g
+rect x=295 y=126 width=130 height=16 fill=#fff
+g
+path fill=#6e5641
+mask x=484 y=54 width=200 height=84
+g
+rect x=484 y=54 width=200 height=84 fill=#fff
+clipPath
+rect x=484 y=98 width=200 height=20
+mask x=484 y=98 width=200 height=20
+g
+rect x=484 y=98 width=200 height=20 fill=#fff
+clipPath
+rect x=544 y=98 width=80 height=20
+mask x=544 y=98 width=80 height=20
+g
+rect x=544 y=98 width=80 height=20 fill=#fff
+g
+path fill=#2b1a0e
+clipPath
+rect x=484 y=122 width=200 height=16
+mask x=484 y=122 width=200 height=16
+g
+rect x=484 y=122 width=200 height=16 fill=#fff
+clipPath
+rect x=521 y=122 width=126 height=16
+mask x=521 y=122 width=126 height=16
+g
+rect x=521 y=122 width=126 height=16 fill=#fff
+g
+path fill=#6e5641
+mask x=24 y=174 width=672 height=427
+g
+rect x=24 y=174 width=672 height=427 fill=#fff
+mask x=24 y=174 width=672 height=43
+g
+rect x=24 y=174 width=672 height=43 fill=#fff
+mask x=24 y=174 width=672 height=21
+g
+rect x=24 y=174 width=672 height=21 fill=#fff
+mask x=40 y=174 width=52 height=0
+g
+rect x=40 y=174 width=52 height=0 fill=#fff
+mask x=100 y=174 width=212 height=0
+g
+rect x=100 y=174 width=212 height=0 fill=#fff
+defs
+clipPath
+rect x=320 y=174 width=176 height=21
+mask x=320 y=174 width=176 height=21
+g
+rect x=320 y=174 width=176 height=20 fill=#fff
+path width=176 height=21 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=176 height=21 fill=none stroke=#d8bf98
+g
+path fill=#6e5641
+defs
+clipPath
+rect x=504 y=174 width=176 height=21
+mask x=504 y=174 width=176 height=21
+g
+rect x=504 y=174 width=176 height=20 fill=#fff
+path width=176 height=21 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=176 height=21 fill=none stroke=#d8bf98
+g
+path fill=#8f4f06
+mask x=24 y=201 width=672 height=16
+g
+rect x=24 y=201 width=672 height=16 fill=#fff
+clipPath
+rect x=40 y=201 width=52 height=16
+mask x=40 y=201 width=52 height=16
+g
+rect x=40 y=201 width=52 height=16 fill=#fff
+g
+path fill=#6e5641
+clipPath
+rect x=100 y=201 width=212 height=16
+mask x=100 y=201 width=212 height=16
+g
+rect x=100 y=201 width=212 height=16 fill=#fff
+g
+path fill=#6e5641
+clipPath
+rect x=320 y=201 width=84 height=16
+mask x=320 y=201 width=84 height=16
+g
+rect x=320 y=201 width=84 height=16 fill=#fff
+g
+path fill=#6e5641
+clipPath
+rect x=412 y=201 width=84 height=16
+mask x=412 y=201 width=84 height=16
+g
+rect x=412 y=201 width=84 height=16 fill=#fff
+g
+path fill=#6e5641
+defs
+clipPath
+rect x=504 y=201 width=84 height=16
+clipPath
+rect x=504 y=201 width=84 height=16
+mask x=504 y=201 width=84 height=16
+g
+rect x=505 y=201 width=83 height=16 fill=#fff
+path width=84 height=16 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=84 height=16 fill=none stroke=#7a5a3c
+g
+path fill=#6e5641
+clipPath
+rect x=596 y=201 width=84 height=16
+mask x=596 y=201 width=84 height=16
+g
+rect x=596 y=201 width=84 height=16 fill=#fff
+g
+path fill=#6e5641
+defs
+clipPath
+path x=24 y=225 width=672 height=40
+mask x=24 y=225 width=672 height=40
+g
+rect x=25 y=226 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=225 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=234 width=52 height=22
+g
+rect x=41 y=234 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=234 width=210 height=22
+g
+rect x=101 y=234 width=210 height=22 fill=#fff
+clipPath
+rect x=166 y=234 width=80 height=22
+mask x=166 y=234 width=80 height=22
+g
+rect x=166 y=234 width=80 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=319 y=234 width=84 height=22
+g
+rect x=319 y=234 width=84 height=22 fill=#fff
+g
+path fill=#f2b544
+mask x=411 y=234 width=84 height=22
+g
+rect x=411 y=234 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+rect x=503 y=234 width=84 height=22
+mask x=503 y=234 width=84 height=22
+g
+rect x=504 y=234 width=83 height=22 fill=#fff
+path width=84 height=22 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=84 height=22 fill=none stroke=#7a5a3c
+g
+path fill=#fbf1df
+mask x=595 y=234 width=84 height=22
+g
+rect x=595 y=234 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=273 width=672 height=40
+mask x=24 y=273 width=672 height=40
+g
+rect x=25 y=274 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=273 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=282 width=52 height=22
+g
+rect x=41 y=282 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=282 width=210 height=22
+g
+rect x=101 y=282 width=210 height=22 fill=#fff
+clipPath
+rect x=170 y=282 width=72 height=22
+mask x=170 y=282 width=72 height=22
+g
+rect x=170 y=282 width=72 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=319 y=282 width=84 height=22
+g
+rect x=319 y=282 width=84 height=22 fill=#fff
+g
+path fill=#f2b544
+mask x=411 y=282 width=84 height=22
+g
+rect x=411 y=282 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+rect x=503 y=282 width=84 height=22
+mask x=503 y=282 width=84 height=22
+g
+rect x=504 y=282 width=83 height=22 fill=#fff
+path width=84 height=22 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=84 height=22 fill=none stroke=#7a5a3c
+g
+path fill=#fbf1df
+mask x=595 y=282 width=84 height=22
+g
+rect x=595 y=282 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=321 width=672 height=40
+mask x=24 y=321 width=672 height=40
+g
+rect x=25 y=322 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=321 width=672 height=40 fill=#6b4214
+path width=672 height=40 fill=none stroke=#e09a2b
+mask x=41 y=330 width=52 height=22
+g
+rect x=41 y=330 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=330 width=210 height=22
+g
+rect x=101 y=330 width=210 height=22 fill=#fff
+clipPath
+rect x=140 y=330 width=86 height=22
+mask x=140 y=330 width=86 height=22
+g
+rect x=140 y=330 width=86 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=232 y=332 width=40 height=18
+g
+rect x=232 y=332 width=40 height=18 fill=#fff
+path x=232 y=332 width=40 height=18 fill=#e09a2b
+g
+path fill=#2b1a0e
+mask x=319 y=330 width=84 height=22
+g
+rect x=319 y=330 width=84 height=22 fill=#fff
+g
+path fill=#f2b544
+mask x=411 y=330 width=84 height=22
+g
+rect x=411 y=330 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+rect x=503 y=330 width=84 height=22
+mask x=503 y=330 width=84 height=22
+g
+rect x=504 y=330 width=83 height=22 fill=#fff
+path width=84 height=22 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=84 height=22 fill=none stroke=#7a5a3c
+g
+path fill=#fbf1df
+mask x=595 y=330 width=84 height=22
+g
+rect x=595 y=330 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=369 width=672 height=40
+mask x=24 y=369 width=672 height=40
+g
+rect x=25 y=370 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=369 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=378 width=52 height=22
+g
+rect x=41 y=378 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=378 width=210 height=22
+g
+rect x=101 y=378 width=210 height=22 fill=#fff
+clipPath
+rect x=151 y=378 width=110 height=22
+mask x=151 y=378 width=110 height=22
+g
+rect x=151 y=378 width=110 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=319 y=378 width=84 height=22
+g
+rect x=319 y=378 width=84 height=22 fill=#fff
+g
+path fill=#f2b544
+mask x=411 y=378 width=84 height=22
+g
+rect x=411 y=378 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+rect x=503 y=378 width=84 height=22
+mask x=503 y=378 width=84 height=22
+g
+rect x=504 y=378 width=83 height=22 fill=#fff
+path width=84 height=22 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=84 height=22 fill=none stroke=#7a5a3c
+g
+path fill=#fbf1df
+mask x=595 y=378 width=84 height=22
+g
+rect x=595 y=378 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=417 width=672 height=40
+mask x=24 y=417 width=672 height=40
+g
+rect x=25 y=418 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=417 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=426 width=52 height=22
+g
+rect x=41 y=426 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=426 width=210 height=22
+g
+rect x=101 y=426 width=210 height=22 fill=#fff
+clipPath
+rect x=160 y=426 width=92 height=22
+mask x=160 y=426 width=92 height=22
+g
+rect x=160 y=426 width=92 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=319 y=426 width=84 height=22
+g
+rect x=319 y=426 width=84 height=22 fill=#fff
+g
+path fill=#f2b544
+mask x=411 y=426 width=84 height=22
+g
+rect x=411 y=426 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+rect x=503 y=426 width=84 height=22
+mask x=503 y=426 width=84 height=22
+g
+rect x=504 y=426 width=83 height=22 fill=#fff
+path width=84 height=22 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=84 height=22 fill=none stroke=#7a5a3c
+g
+path fill=#fbf1df
+mask x=595 y=426 width=84 height=22
+g
+rect x=595 y=426 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=465 width=672 height=40
+mask x=24 y=465 width=672 height=40
+g
+rect x=25 y=466 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=465 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=474 width=52 height=22
+g
+rect x=41 y=474 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=474 width=210 height=22
+g
+rect x=101 y=474 width=210 height=22 fill=#fff
+clipPath
+rect x=156 y=474 width=100 height=22
+mask x=156 y=474 width=100 height=22
+g
+rect x=156 y=474 width=100 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=319 y=474 width=84 height=22
+g
+rect x=319 y=474 width=84 height=22 fill=#fff
+g
+path fill=#f2b544
+mask x=411 y=474 width=84 height=22
+g
+rect x=411 y=474 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+rect x=503 y=474 width=84 height=22
+mask x=503 y=474 width=84 height=22
+g
+rect x=504 y=474 width=83 height=22 fill=#fff
+path width=84 height=22 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=84 height=22 fill=none stroke=#7a5a3c
+g
+path fill=#fbf1df
+mask x=595 y=474 width=84 height=22
+g
+rect x=595 y=474 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=513 width=672 height=40
+mask x=24 y=513 width=672 height=40
+g
+rect x=25 y=514 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=513 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=522 width=52 height=22
+g
+rect x=41 y=522 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=522 width=210 height=22
+g
+rect x=101 y=522 width=210 height=22 fill=#fff
+clipPath
+rect x=164 y=522 width=84 height=22
+mask x=164 y=522 width=84 height=22
+g
+rect x=164 y=522 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=319 y=522 width=84 height=22
+g
+rect x=319 y=522 width=84 height=22 fill=#fff
+g
+path fill=#f2b544
+mask x=411 y=522 width=84 height=22
+g
+rect x=411 y=522 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+rect x=503 y=522 width=84 height=22
+mask x=503 y=522 width=84 height=22
+g
+rect x=504 y=522 width=83 height=22 fill=#fff
+path width=84 height=22 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=84 height=22 fill=none stroke=#7a5a3c
+g
+path fill=#fbf1df
+mask x=595 y=522 width=84 height=22
+g
+rect x=595 y=522 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=561 width=672 height=40
+mask x=24 y=561 width=672 height=40
+g
+rect x=25 y=562 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=561 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=570 width=52 height=22
+g
+rect x=41 y=570 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=570 width=210 height=22
+g
+rect x=101 y=570 width=210 height=22 fill=#fff
+clipPath
+rect x=149 y=570 width=114 height=22
+mask x=149 y=570 width=114 height=22
+g
+rect x=149 y=570 width=114 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=319 y=570 width=84 height=22
+g
+rect x=319 y=570 width=84 height=22 fill=#fff
+g
+path fill=#f2b544
+mask x=411 y=570 width=84 height=22
+g
+rect x=411 y=570 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+rect x=503 y=570 width=84 height=22
+mask x=503 y=570 width=84 height=22
+g
+rect x=504 y=570 width=83 height=22 fill=#fff
+path width=84 height=22 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=84 height=22 fill=none stroke=#7a5a3c
+g
+path fill=#fbf1df
+mask x=595 y=570 width=84 height=22
+g
+rect x=595 y=570 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=24 y=625 width=672 height=283
+g
+rect x=24 y=625 width=672 height=283 fill=#fff
+mask x=24 y=625 width=672 height=43
+g
+rect x=24 y=625 width=672 height=43 fill=#fff
+defs
+clipPath
+rect x=24 y=625 width=672 height=21
+mask x=24 y=625 width=672 height=21
+g
+rect x=24 y=625 width=672 height=20 fill=#fff
+path width=672 height=21 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=21 fill=none stroke=#d8bf98
+g
+path fill=#8f4f06
+mask x=24 y=652 width=672 height=16
+g
+rect x=24 y=652 width=672 height=16 fill=#fff
+clipPath
+rect x=40 y=652 width=52 height=16
+mask x=40 y=652 width=52 height=16
+g
+rect x=40 y=652 width=52 height=16 fill=#fff
+g
+path fill=#6e5641
+clipPath
+rect x=100 y=652 width=396 height=16
+mask x=100 y=652 width=396 height=16
+g
+rect x=100 y=652 width=396 height=16 fill=#fff
+g
+path fill=#6e5641
+clipPath
+rect x=504 y=652 width=84 height=16
+mask x=504 y=652 width=84 height=16
+g
+rect x=504 y=652 width=84 height=16 fill=#fff
+g
+path fill=#6e5641
+clipPath
+rect x=596 y=652 width=84 height=16
+mask x=596 y=652 width=84 height=16
+g
+rect x=596 y=652 width=84 height=16 fill=#fff
+g
+path fill=#6e5641
+defs
+clipPath
+path x=24 y=676 width=672 height=40
+mask x=24 y=676 width=672 height=40
+g
+rect x=25 y=677 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=676 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=685 width=52 height=22
+g
+rect x=41 y=685 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=685 width=394 height=22
+g
+rect x=101 y=685 width=394 height=22 fill=#fff
+clipPath
+rect x=248 y=685 width=100 height=22
+mask x=248 y=685 width=100 height=22
+g
+rect x=248 y=685 width=100 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=503 y=685 width=84 height=22
+g
+rect x=503 y=685 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=595 y=685 width=84 height=22
+g
+rect x=595 y=685 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=724 width=672 height=40
+mask x=24 y=724 width=672 height=40
+g
+rect x=25 y=725 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=724 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=733 width=52 height=22
+g
+rect x=41 y=733 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=733 width=394 height=22
+g
+rect x=101 y=733 width=394 height=22 fill=#fff
+clipPath
+rect x=241 y=733 width=114 height=22
+mask x=241 y=733 width=114 height=22
+g
+rect x=241 y=733 width=114 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=503 y=733 width=84 height=22
+g
+rect x=503 y=733 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=595 y=733 width=84 height=22
+g
+rect x=595 y=733 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=772 width=672 height=40
+mask x=24 y=772 width=672 height=40
+g
+rect x=25 y=773 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=772 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=781 width=52 height=22
+g
+rect x=41 y=781 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=781 width=394 height=22
+g
+rect x=101 y=781 width=394 height=22 fill=#fff
+clipPath
+rect x=256 y=781 width=84 height=22
+mask x=256 y=781 width=84 height=22
+g
+rect x=256 y=781 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=503 y=781 width=84 height=22
+g
+rect x=503 y=781 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=595 y=781 width=84 height=22
+g
+rect x=595 y=781 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=820 width=672 height=40
+mask x=24 y=820 width=672 height=40
+g
+rect x=25 y=821 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=820 width=672 height=40 fill=#6b4214
+path width=672 height=40 fill=none stroke=#e09a2b
+mask x=41 y=829 width=52 height=22
+g
+rect x=41 y=829 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=829 width=394 height=22
+g
+rect x=101 y=829 width=394 height=22 fill=#fff
+clipPath
+rect x=226 y=829 width=99 height=22
+mask x=226 y=829 width=99 height=22
+g
+rect x=226 y=829 width=99 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=331 y=831 width=39 height=18
+g
+rect x=331 y=831 width=39 height=18 fill=#fff
+path x=331 y=831 width=39 height=18 fill=#e09a2b
+g
+path fill=#2b1a0e
+mask x=503 y=829 width=84 height=22
+g
+rect x=503 y=829 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=595 y=829 width=84 height=22
+g
+rect x=595 y=829 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=868 width=672 height=40
+mask x=24 y=868 width=672 height=40
+g
+rect x=25 y=869 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=868 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=877 width=52 height=22
+g
+rect x=41 y=877 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=877 width=394 height=22
+g
+rect x=101 y=877 width=394 height=22 fill=#fff
+clipPath
+rect x=252 y=877 width=92 height=22
+mask x=252 y=877 width=92 height=22
+g
+rect x=252 y=877 width=92 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=503 y=877 width=84 height=22
+g
+rect x=503 y=877 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=595 y=877 width=84 height=22
+g
+rect x=595 y=877 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+clipPath
+rect x=24 y=924 width=672 height=16
+mask x=24 y=924 width=672 height=16
+g
+rect x=24 y=924 width=672 height=16 fill=#fff
+g
+path fill=#6e5641
+mask x=116 y=54 width=40 height=40
+g
+rect x=116 y=54 width=40 height=40 fill=#fff
+mask x=116 y=54 width=40 height=40
+g
+rect x=116 y=54 width=40 height=40 fill=#fff
+clipPath
+rect x=116 y=54 width=40 height=40
+mask x=116 y=54 width=40 height=40
+g
+rect x=116 y=54 width=40 height=40 fill=#fff
+image x=116 y=54 width=40 height=40
+mask x=116 y=72 width=33 height=13
+g
+rect x=116 y=72 width=33 height=13 fill=#fff
+g
+path fill=#2b1a0e
+mask x=328 y=32 width=64 height=64
+g
+rect x=328 y=32 width=64 height=64 fill=#fff
+mask x=328 y=32 width=64 height=64
+g
+rect x=328 y=32 width=64 height=64 fill=#fff
+clipPath
+rect x=328 y=32 width=64 height=64
+mask x=328 y=32 width=64 height=64
+g
+rect x=328 y=32 width=64 height=64 fill=#fff
+image x=328 y=32 width=64 height=64
+mask x=328 y=60 width=53 height=22
+g
+rect x=328 y=60 width=53 height=22 fill=#fff
+g
+path fill=#2b1a0e
+mask x=564 y=54 width=40 height=40
+g
+rect x=564 y=54 width=40 height=40 fill=#fff
+mask x=564 y=54 width=40 height=40
+g
+rect x=564 y=54 width=40 height=40 fill=#fff
+clipPath
+rect x=564 y=54 width=40 height=40
+mask x=564 y=54 width=40 height=40
+g
+rect x=564 y=54 width=40 height=40 fill=#fff
+image x=564 y=54 width=40 height=40
+mask x=564 y=72 width=33 height=13
+g
+rect x=564 y=72 width=33 height=13 fill=#fff
+g
+path fill=#2b1a0e"
+`;
+
+exports[`the muted section (D-61) > matches its outline snapshot (nobody in the ranking) 1`] = `
+"svg width=720 height=227
+clipPath
+path x=0 y=0 width=720 height=227
+mask x=0 y=0 width=720 height=227
+rect x=0 y=0 width=720 height=227 fill=#fff
+path x=0 y=0 width=720 height=227 fill=#fbf1df
+clipPath
+rect x=0 y=0 width=720 height=227
+mask x=0 y=0 width=720 height=227
+g
+rect x=0 y=0 width=720 height=227 fill=#fff
+image x=0 y=0 width=720 height=227
+mask x=24 y=32 width=672 height=171
+g
+rect x=24 y=32 width=672 height=171 fill=#fff
+mask x=24 y=32 width=672 height=139
+g
+rect x=24 y=32 width=672 height=139 fill=#fff
+mask x=24 y=32 width=672 height=43
+g
+rect x=24 y=32 width=672 height=43 fill=#fff
+defs
+clipPath
+rect x=24 y=32 width=672 height=21
+mask x=24 y=32 width=672 height=21
+g
+rect x=24 y=32 width=672 height=20 fill=#fff
+path width=672 height=21 fill=none stroke=#000
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=21 fill=none stroke=#d8bf98
+g
+path fill=#8f4f06
+mask x=24 y=59 width=672 height=16
+g
+rect x=24 y=59 width=672 height=16 fill=#fff
+clipPath
+rect x=40 y=59 width=52 height=16
+mask x=40 y=59 width=52 height=16
+g
+rect x=40 y=59 width=52 height=16 fill=#fff
+g
+path fill=#6e5641
+clipPath
+rect x=100 y=59 width=396 height=16
+mask x=100 y=59 width=396 height=16
+g
+rect x=100 y=59 width=396 height=16 fill=#fff
+g
+path fill=#6e5641
+clipPath
+rect x=504 y=59 width=84 height=16
+mask x=504 y=59 width=84 height=16
+g
+rect x=504 y=59 width=84 height=16 fill=#fff
+g
+path fill=#6e5641
+clipPath
+rect x=596 y=59 width=84 height=16
+mask x=596 y=59 width=84 height=16
+g
+rect x=596 y=59 width=84 height=16 fill=#fff
+g
+path fill=#6e5641
+defs
+clipPath
+path x=24 y=83 width=672 height=40
+mask x=24 y=83 width=672 height=40
+g
+rect x=25 y=84 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=83 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=92 width=52 height=22
+g
+rect x=41 y=92 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=92 width=394 height=22
+g
+rect x=101 y=92 width=394 height=22 fill=#fff
+clipPath
+rect x=248 y=92 width=100 height=22
+mask x=248 y=92 width=100 height=22
+g
+rect x=248 y=92 width=100 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=503 y=92 width=84 height=22
+g
+rect x=503 y=92 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=595 y=92 width=84 height=22
+g
+rect x=595 y=92 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+defs
+clipPath
+path x=24 y=131 width=672 height=40
+mask x=24 y=131 width=672 height=40
+g
+rect x=25 y=132 width=670 height=38 fill=#fff
+path width=672 height=40 fill=none stroke=#000
+path width=672 height=40 fill=none stroke=#000
+path x=24 y=131 width=672 height=40 fill=#3b2617
+defs
+clipPath
+path
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=rgba(251, 241, 223, 0.08)
+defs
+clipPath
+polygon
+g
+g
+path width=672 height=40 fill=none stroke=#7a5a3c
+mask x=41 y=140 width=52 height=22
+g
+rect x=41 y=140 width=52 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=101 y=140 width=394 height=22
+g
+rect x=101 y=140 width=394 height=22 fill=#fff
+clipPath
+rect x=241 y=140 width=114 height=22
+mask x=241 y=140 width=114 height=22
+g
+rect x=241 y=140 width=114 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=503 y=140 width=84 height=22
+g
+rect x=503 y=140 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+mask x=595 y=140 width=84 height=22
+g
+rect x=595 y=140 width=84 height=22 fill=#fff
+g
+path fill=#fbf1df
+clipPath
+rect x=24 y=187 width=672 height=16
+mask x=24 y=187 width=672 height=16
+g
+rect x=24 y=187 width=672 height=16 fill=#fff
+g
+path fill=#6e5641"
 `;

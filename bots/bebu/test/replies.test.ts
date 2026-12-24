@@ -51,7 +51,18 @@ describe('names in message text are escaped', () => {
 
   it('escapes the name in each leaderboard fallback row', () => {
     const ranked = rankMembers(
-      [{ userId: 'a', voiceTotal: HOUR, messagesTotal: 0, voiceMonth: 0, messagesMonth: 0 }],
+      [
+        {
+          userId: 'a',
+          voiceTotal: HOUR,
+          messagesTotal: 0,
+          voiceMonth: 0,
+          messagesMonth: 0,
+          mutedTotal: 0,
+          mutedMonth: 0,
+          firstDay: '2026-01-01',
+        },
+      ],
       'voiceTotal',
     );
     const model = buildLeaderboard(ranked, 'voiceTotal', 'z', new Map([['a', '_Ana_']]), WINDOW);
@@ -62,7 +73,18 @@ describe('names in message text are escaped', () => {
 
   it('escapes the name in the profile fallback title', () => {
     const ranked = rankMembers(
-      [{ userId: 'a', voiceTotal: HOUR, messagesTotal: 0, voiceMonth: 0, messagesMonth: 0 }],
+      [
+        {
+          userId: 'a',
+          voiceTotal: HOUR,
+          messagesTotal: 0,
+          voiceMonth: 0,
+          messagesMonth: 0,
+          mutedTotal: 0,
+          mutedMonth: 0,
+          firstDay: '2026-01-01',
+        },
+      ],
       'voiceTotal',
     );
     const profile = buildProfile(ranked, 'voiceTotal', 'a', '~Ana~', WINDOW);

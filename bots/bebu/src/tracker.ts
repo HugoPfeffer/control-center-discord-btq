@@ -14,59 +14,48 @@ export interface VoiceSnapshot {
   afkChannelId: string | null;
   /** True for bot accounts, which never count (A5). */
   isBot: boolean;
+  /** Muted or deafened, by the member or by a moderator (D-61). */
+  muted: boolean;
+}
+
+/** The four mute flags of a Discord voice state. Null or missing means Discord did not say. */
+export interface MuteFlags {
+  selfMute?: boolean | null;
+  selfDeaf?: boolean | null;
+  serverMute?: boolean | null;
+  serverDeaf?: boolean | null;
 }
 
 /**
- * A member counts when they are in a channel that is not the AFK channel and
- * they are not a bot. Mute, deafen and being alone do not matter (A5).
+ * Whether a voice state is muted: any of the four flags, whoever set it. Camera and screen share
+ * make no exception, and a stage listener (`suppress`) is not muted (D-61). Unknown is not muted.
  */
-export function counting(state: VoiceSnapshot): boolean {
-  if (state.isBot) return false;
-  if (state.channelId === null || state.channelId === '') return false;
-  return state.channelId !== state.afkChannelId;
+export function isMuted(flags: MuteFlags): boolean {
+  return (
+    flags.selfMute === true ||
+    flags.selfDeaf === true ||
+    flags.serverMute === true ||
+    flags.serverDeaf === true
+  );
 }
 
-export type VoiceTransition = 'open' | 'close' | 'none';
+/** Where a member's time goes: nowhere, to the voice ranking, or to the muted time. */
+export type VoiceClass = 'none' | 'active' | 'muted';
 
-/** What a voice state change does to the member's session. */
-export function voiceTransition(before: VoiceSnapshot, after: VoiceSnapshot): VoiceTransition {
-  const was = counting(before);
-  const now = counting(after);
-  if (!was && now) return 'open';
-  if (was && !now) return 'close';
-  return 'none';
+/**
+ * A member's time counts when they are in a channel that is not the AFK channel and they are not a
+ * bot. Muted time is kept apart from the rest (D-61). Being alone does not matter (A5).
+ */
+export function classify(state: VoiceSnapshot): VoiceClass {
+  if (state.isBot) return 'none';
+  if (state.channelId === null || state.channelId === '') return 'none';
+  if (state.channelId === state.afkChannelId) return 'none';
+  return state.muted ? 'muted' : 'active';
 }
 
-export interface ReconcileInput {
-  /** Members with an open session in the store for one guild. */
-  openSessions: { userId: string }[];
-  /** Members counting right now according to the Discord cache. */
-  counting: Set<string>;
-}
-
-export interface ReconcilePlan {
-  /** Open sessions whose member no longer counts: fold and delete. */
-  close: string[];
-  /** Counting members with no open session: open one at now. */
-  open: string[];
-  /** Open sessions whose member still counts: fold up to now, keep open. */
-  keep: string[];
-}
-
-/** Compares the stored sessions of one guild with who counts now. */
-export function reconcilePlan(input: ReconcileInput): ReconcilePlan {
-  const plan: ReconcilePlan = { close: [], open: [], keep: [] };
-  const seen = new Set<string>();
-  for (const { userId } of input.openSessions) {
-    if (seen.has(userId)) continue;
-    seen.add(userId);
-    if (input.counting.has(userId)) plan.keep.push(userId);
-    else plan.close.push(userId);
-  }
-  for (const userId of input.counting) {
-    if (!seen.has(userId)) plan.open.push(userId);
-  }
-  return plan;
+/** Whether a voice state change moves the member's time somewhere else; a move between channels does not. */
+export function classChanged(before: VoiceSnapshot, after: VoiceSnapshot): boolean {
+  return classify(before) !== classify(after);
 }
 
 export interface MessageFacts {

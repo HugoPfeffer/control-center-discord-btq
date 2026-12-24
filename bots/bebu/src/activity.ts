@@ -9,10 +9,11 @@ import type { BotConfig } from './config.generated.js';
 import { dayKey } from './period.js';
 import { createPgStore, type ActivityStore } from './store.js';
 import {
-  counting,
+  classChanged,
+  classify,
   isCountedMessage,
-  reconcilePlan,
-  voiceTransition,
+  isMuted,
+  type VoiceClass,
   type VoiceSnapshot,
 } from './tracker.js';
 
@@ -26,7 +27,7 @@ export interface ActivityDeps {
 export interface ActivityService {
   /** clientReady: keeps the client and runs the startup reconcile. */
   onReady(ctx: BotContext<BotConfig>, client: Client): Promise<void>;
-  /** voiceStateUpdate: opens, closes or keeps the member's session. */
+  /** voiceStateUpdate: opens, closes, keeps or switches the member's session (voice or muted time). */
   onVoiceState(ctx: BotContext<BotConfig>, before: VoiceState, after: VoiceState): Promise<void>;
   /** messageCreate: counts one message for its author today. */
   onMessage(ctx: BotContext<BotConfig>, message: Message): Promise<void>;
@@ -99,24 +100,24 @@ export function createActivityService(deps: ActivityDeps = {}): ActivityService 
     channelId: state.channelId,
     afkChannelId: guild.afkChannelId,
     isBot: state.member?.user.bot ?? false,
+    muted: isMuted(state),
   });
 
-  /** The members counting in one guild right now, from the voice state cache. */
-  const countingIn = (guild: Guild): Set<string> => {
-    const out = new Set<string>();
-    for (const state of guild.voiceStates.cache.values()) {
-      if (counting(snapshotOf(state, guild))) out.add(state.id);
-    }
-    return out;
-  };
-
-  /** Whether one member counts in the guild's cache at this moment. */
-  const isCountingNow = (guild: Guild, userId: string): boolean => {
+  /** Where one member's time goes at this moment, from the voice state cache. */
+  const classNow = (guild: Guild, userId: string): VoiceClass => {
     const state = guild.voiceStates.cache.get(userId);
-    return state !== undefined && counting(snapshotOf(state, guild));
+    return state === undefined ? 'none' : classify(snapshotOf(state, guild));
   };
 
-  /** Folds, closes and opens sessions of one guild against its cache. */
+  /** The members of one guild whose time goes somewhere right now, from the voice state cache. */
+  const countingIn = (guild: Guild): string[] =>
+    [...guild.voiceStates.cache.keys()].filter((userId) => classNow(guild, userId) !== 'none');
+
+  /**
+   * Brings the sessions of one guild in line with its cache: folds, closes, opens and switches.
+   * The lists only say whom to visit. What each member is gets read under their lock, because an
+   * event may have run since.
+   */
   const reconcileGuild = async (
     ctx: BotContext<BotConfig>,
     store: ActivityStore,
@@ -124,29 +125,18 @@ export function createActivityService(deps: ActivityDeps = {}): ActivityService 
   ): Promise<void> => {
     const guildId = guild.id;
     const timeZone = tzFor(ctx, guildId);
-    const sessions = await store.listSessions(guildId);
-    const plan = reconcilePlan({
-      openSessions: sessions.map((s) => ({ userId: s.userId })),
-      counting: countingIn(guild),
-    });
-    const lastFold = new Map(sessions.map((s) => [s.userId, s.countedUntil.getTime()]));
-    for (const userId of plan.keep) {
-      await serial(`${guildId}:${userId}`, () =>
-        store.foldSession(guildId, userId, now(), timeZone, bootAt),
-      );
-    }
-    for (const userId of plan.close) {
-      // A session from the last run whose member is not in voice now: when they left is unknown,
-      // so close it at the process start and count nothing.
-      const before = (lastFold.get(userId) ?? 0) < bootAt.getTime();
-      await serial(`${guildId}:${userId}`, () =>
-        store.closeSession(guildId, userId, before ? bootAt : now(), timeZone, bootAt),
-      );
-    }
-    for (const userId of plan.open) {
+    const lastFold = new Map(
+      (await store.listSessions(guildId)).map((s) => [s.userId, s.countedUntil.getTime()]),
+    );
+    for (const userId of new Set([...lastFold.keys(), ...countingIn(guild)])) {
       await serial(`${guildId}:${userId}`, async () => {
-        // Re-check under the lock: an event may have run since the plan was made.
-        if (isCountingNow(guild, userId)) await store.openSession(guildId, userId, now());
+        const state = classNow(guild, userId);
+        // A session from the last run: what the member was, and when they left, is unknown. Record
+        // what they are at the process start, counting nothing before it, then go on from there.
+        if ((lastFold.get(userId) ?? Infinity) < bootAt.getTime()) {
+          await store.setVoice(guildId, userId, state, bootAt, timeZone, bootAt);
+        }
+        await store.setVoice(guildId, userId, state, now(), timeZone, bootAt);
       });
     }
   };
@@ -169,10 +159,10 @@ export function createActivityService(deps: ActivityDeps = {}): ActivityService 
     for (const guild of ready.guilds.cache.values()) {
       try {
         const started = now();
-        for (const state of guild.voiceStates.cache.values()) {
-          if (!counting(snapshotOf(state, guild))) continue;
-          await serial(`${guild.id}:${state.id}`, () =>
-            store.openSession(guild.id, state.id, started),
+        const timeZone = tzFor(ctx, guild.id);
+        for (const userId of countingIn(guild)) {
+          await serial(`${guild.id}:${userId}`, () =>
+            store.setVoice(guild.id, userId, classNow(guild, userId), started, timeZone, bootAt),
           );
         }
       } catch (err) {
@@ -236,19 +226,12 @@ export function createActivityService(deps: ActivityDeps = {}): ActivityService 
       const guild = after.guild;
       const guildId = guild.id;
       const userId = after.id;
-      const transition = voiceTransition(
-        snapshotOf(before, before.guild),
-        snapshotOf(after, guild),
-      );
-      if (transition === 'none') return;
+      const next = snapshotOf(after, guild);
+      if (!classChanged(snapshotOf(before, before.guild), next)) return;
       try {
-        await serial(`${guildId}:${userId}`, async () => {
-          if (transition === 'open') {
-            await store.openSession(guildId, userId, now());
-          } else {
-            await store.closeSession(guildId, userId, now(), tzFor(ctx, guildId), bootAt);
-          }
-        });
+        await serial(`${guildId}:${userId}`, () =>
+          store.setVoice(guildId, userId, classify(next), now(), tzFor(ctx, guildId), bootAt),
+        );
       } catch (err) {
         ctx.logger.error('activity voice update failed', { guildId, ...errorFields(err) });
       }

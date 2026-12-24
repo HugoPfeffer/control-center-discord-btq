@@ -136,7 +136,7 @@ describe('resolveNames', () => {
   });
 
   it('keeps the documented limits', () => {
-    expect(NAME_OPTIONS).toEqual({ perMemberMs: 1500, totalMs: 5000, concurrency: 4 });
+    expect(NAME_OPTIONS).toEqual({ perMemberMs: 1500, totalMs: 5000, concurrency: 5 });
   });
 });
 

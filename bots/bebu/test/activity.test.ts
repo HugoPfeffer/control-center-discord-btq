@@ -12,6 +12,7 @@ import {
   memoryActivityStore,
   type FakeContext,
   type FakeWorld,
+  type MoveOptions,
 } from './helpers.js';
 
 const WINDOW: PeriodWindow = {
@@ -27,7 +28,9 @@ interface Harness {
   fake: FakeContext;
   ctx: BotContext<BotConfig>;
   svc: ReturnType<typeof createActivityService>;
-  totals(guildId?: string): Promise<Map<string, { voice: number; messages: number }>>;
+  totals(
+    guildId?: string,
+  ): Promise<Map<string, { voice: number; muted: number; messages: number }>>;
   sessions(guildId?: string): ReturnType<ActivityStore['listSessions']>;
 }
 
@@ -51,7 +54,10 @@ function harness(
     async totals(guildId = 'g1') {
       const rows = await store.loadGuildActivity(guildId, WINDOW);
       return new Map(
-        rows.map((r) => [r.userId, { voice: r.voiceTotal, messages: r.messagesTotal }]),
+        rows.map((r) => [
+          r.userId,
+          { voice: r.voiceTotal, muted: r.mutedTotal, messages: r.messagesTotal },
+        ]),
       );
     },
     sessions(guildId) {
@@ -65,16 +71,16 @@ async function voice(
   h: Harness,
   userId: string,
   channelId: string | null,
-  bot = false,
+  opts: MoveOptions = {},
 ): Promise<void> {
-  const { before, after } = h.world.move('g1', userId, channelId, { bot });
+  const { before, after } = h.world.move('g1', userId, channelId, opts);
   await h.svc.onVoiceState(h.ctx, before, after);
 }
 
 describe('startup reconcile (onReady)', () => {
   it('drops stale sessions without counting the downtime and opens sessions for members in voice', async () => {
     const h = harness();
-    await h.store.openSession('g1', 'stale', new Date('2026-12-03T08:00:00Z'));
+    await h.store.setVoice('g1', 'stale', 'active', new Date('2026-12-03T08:00:00Z'), 'UTC');
     h.world.move('g1', 'alice', 'voice-1');
     h.world.move('g1', 'bob', 'afk');
     h.world.move('g1', 'bot', 'voice-1', { bot: true });
@@ -82,7 +88,12 @@ describe('startup reconcile (onReady)', () => {
     await h.svc.onReady(h.ctx, h.world.client);
 
     expect(await h.sessions('g1')).toEqual([
-      { guildId: 'g1', userId: 'alice', countedUntil: new Date('2026-12-03T10:00:00Z') },
+      {
+        guildId: 'g1',
+        userId: 'alice',
+        countedUntil: new Date('2026-12-03T10:00:00Z'),
+        muted: false,
+      },
     ]);
     expect((await h.totals()).has('stale')).toBe(false);
 
@@ -95,7 +106,7 @@ describe('startup reconcile (onReady)', () => {
 });
 
 describe('voice events (onVoiceState)', () => {
-  it('opens on join, keeps on move and mute, folds on leave and counts only the time in channels', async () => {
+  it('opens on join, keeps on move, folds on leave and counts only the time in channels', async () => {
     const h = harness();
     h.world.client.ready = true;
     await h.svc.onReady(h.ctx, h.world.client);
@@ -117,7 +128,7 @@ describe('voice events (onVoiceState)', () => {
   it('never opens a session for a bot', async () => {
     const h = harness();
     h.world.client.ready = true;
-    await voice(h, 'robot', 'voice-1', true);
+    await voice(h, 'robot', 'voice-1', { bot: true });
     expect(await h.sessions('g1')).toEqual([]);
   });
 
@@ -128,6 +139,144 @@ describe('voice events (onVoiceState)', () => {
     h.clock.set('2026-12-03T10:30:00Z');
     await voice(h, 'alice', null);
     expect((await h.totals()).has('alice')).toBe(false);
+  });
+});
+
+describe('muted time (D-61)', () => {
+  const minute = (n: number): string => `2026-12-03T10:${String(n).padStart(2, '0')}:00Z`;
+
+  it('moves the time between the two counts as the member mutes and unmutes', async () => {
+    const h = harness();
+    h.world.client.ready = true;
+    await voice(h, 'alice', 'voice-1'); // 10:00 join
+    h.clock.set(minute(5));
+    await voice(h, 'alice', 'voice-1', { selfMute: true }); // 5 min of voice
+    h.clock.set(minute(15));
+    await voice(h, 'alice', 'voice-2', { selfMute: true }); // moves muted: nothing changes
+    h.clock.set(minute(25));
+    await voice(h, 'alice', 'voice-2'); // 20 min muted
+    h.clock.set(minute(26));
+    await voice(h, 'alice', null); // 1 min of voice
+    expect((await h.totals()).get('alice')).toMatchObject({ voice: 360, muted: 1200 });
+    expect(await h.sessions('g1')).toEqual([]);
+  });
+
+  it.each(['selfMute', 'selfDeaf', 'serverMute', 'serverDeaf'] as const)(
+    'counts a member who joins with %s as muted from the start',
+    async (flag) => {
+      const h = harness();
+      h.world.client.ready = true;
+      await voice(h, 'alice', 'voice-1', { [flag]: true });
+      h.clock.set(minute(3));
+      await voice(h, 'alice', null);
+      expect((await h.totals()).get('alice')).toMatchObject({ voice: 0, muted: 180 });
+    },
+  );
+
+  it('keeps muted time through the checkpoint, the shutdown flush and a restart', async () => {
+    const store = memoryActivityStore();
+    const first = harness(store);
+    first.world.client.ready = true;
+    await first.svc.onReady(first.ctx, first.world.client);
+    await voice(first, 'alice', 'voice-1', { selfDeaf: true });
+    first.clock.set(minute(1));
+    await first.svc.checkpoint(first.ctx);
+    first.clock.set(minute(2));
+    await first.svc.flushAll(first.ctx);
+    expect((await first.totals()).get('alice')).toMatchObject({ voice: 0, muted: 120 });
+
+    const second = harness(store, minute(30)); // 28 min down: not counted
+    second.world.client.ready = true;
+    second.world.move('g1', 'alice', 'voice-1', { selfDeaf: true });
+    await second.svc.onReady(second.ctx, second.world.client);
+    second.clock.set(minute(31));
+    await second.svc.checkpoint(second.ctx);
+    expect((await second.totals()).get('alice')).toMatchObject({ voice: 0, muted: 180 });
+  });
+
+  it('stops counting when a muted member goes to the AFK channel', async () => {
+    const h = harness();
+    h.world.client.ready = true;
+    await voice(h, 'alice', 'voice-1', { selfMute: true });
+    h.clock.set(minute(2));
+    await voice(h, 'alice', 'afk', { selfMute: true });
+    h.clock.set(minute(20));
+    await voice(h, 'alice', null);
+    expect((await h.totals()).get('alice')).toMatchObject({ voice: 0, muted: 120 });
+  });
+
+  it('counts a member alone in a channel as voice while unmuted', async () => {
+    const h = harness();
+    h.world.client.ready = true;
+    await voice(h, 'alice', 'voice-1');
+    h.clock.set(minute(2));
+    await voice(h, 'alice', null);
+    expect((await h.totals()).get('alice')).toMatchObject({ voice: 120, muted: 0 });
+  });
+
+  it('gives a mute missed in an outage to the state before it, then counts right from there', async () => {
+    const h = harness();
+    h.world.client.ready = true;
+    await h.svc.onReady(h.ctx, h.world.client);
+    await voice(h, 'alice', 'voice-1');
+    h.svc.onGatewayDown();
+    h.world.move('g1', 'alice', 'voice-1', { selfMute: true }); // no event reaches bebu
+    h.clock.set(minute(10));
+    await h.svc.reconcileLive(h.ctx);
+    h.clock.set(minute(11));
+    await h.svc.checkpoint(h.ctx);
+    expect((await h.totals()).get('alice')).toMatchObject({ voice: 600, muted: 60 });
+  });
+
+  it('counts a failed write as the state before it, and is right again from the next checkpoint', async () => {
+    const memory = memoryActivityStore();
+    let failing = false;
+    const h = harness({
+      ...memory,
+      setVoice: (...args) =>
+        failing ? Promise.reject(new Error('database down')) : memory.setVoice(...args),
+    });
+    h.world.client.ready = true;
+    await h.svc.onReady(h.ctx, h.world.client);
+    await voice(h, 'alice', 'voice-1');
+    failing = true;
+    await voice(h, 'alice', 'voice-1', { selfMute: true });
+    failing = false;
+    h.clock.set(minute(1));
+    await h.svc.checkpoint(h.ctx);
+    expect((await h.sessions('g1'))[0]?.muted).toBe(true);
+    h.clock.set(minute(3));
+    await h.svc.checkpoint(h.ctx);
+    expect((await h.totals()).get('alice')).toMatchObject({ voice: 60, muted: 120 });
+    expect(h.fake.logs.map((l) => l.msg)).toEqual(['activity voice update failed']);
+  });
+
+  it('does not undo an unmute that lands while a checkpoint is visiting other members', async () => {
+    const memory = memoryActivityStore();
+    let duringAlice: (() => void) | undefined;
+    const h = harness({
+      ...memory,
+      setVoice: async (...args) => {
+        await memory.setVoice(...args);
+        if (args[1] === 'alice') {
+          duringAlice?.();
+          duringAlice = undefined;
+        }
+      },
+    });
+    h.world.client.ready = true;
+    await h.svc.onReady(h.ctx, h.world.client);
+    await voice(h, 'alice', 'voice-1');
+    await voice(h, 'bob', 'voice-1', { selfMute: true });
+    let event: Promise<void> | undefined;
+    // The checkpoint has already listed bob as muted when his unmute arrives.
+    duringAlice = () => {
+      event = voice(h, 'bob', 'voice-1');
+    };
+    h.clock.set(minute(1));
+    await h.svc.checkpoint(h.ctx);
+    await event;
+    expect((await h.sessions('g1')).find((s) => s.userId === 'bob')?.muted).toBe(false);
   });
 });
 
@@ -152,7 +301,12 @@ describe('live reconcile (checkpoint, reconcileLive)', () => {
     expect((await h.totals()).get('alice')?.voice).toBe(240);
     expect((await h.totals()).get('carol')?.voice).toBe(180);
     expect(await h.sessions('g1')).toEqual([
-      { guildId: 'g1', userId: 'carol', countedUntil: new Date('2026-12-03T10:04:00Z') },
+      {
+        guildId: 'g1',
+        userId: 'carol',
+        countedUntil: new Date('2026-12-03T10:04:00Z'),
+        muted: false,
+      },
     ]);
   });
 
@@ -243,7 +397,12 @@ describe('graceful shutdown (flushAll)', () => {
     await h.svc.flushAll(h.ctx);
     expect((await h.totals()).get('alice')?.voice).toBe(45);
     expect(await h.sessions('g1')).toEqual([
-      { guildId: 'g1', userId: 'alice', countedUntil: new Date('2026-12-03T10:00:45Z') },
+      {
+        guildId: 'g1',
+        userId: 'alice',
+        countedUntil: new Date('2026-12-03T10:00:45Z'),
+        muted: false,
+      },
     ]);
   });
 });
@@ -347,7 +506,7 @@ describe('startup reconcile that failed', () => {
   }
 
   async function startWithStaleBob(h: Harness, memory: ActivityStore, bobInVoice: boolean) {
-    await memory.openSession('g1', 'bob', new Date('2026-12-03T08:00:00Z'));
+    await memory.setVoice('g1', 'bob', 'active', new Date('2026-12-03T08:00:00Z'), 'UTC');
     h.world.client.ready = true;
     if (bobInVoice) h.world.move('g1', 'bob', 'voice-1');
     await h.svc.onReady(h.ctx, h.world.client); // the drop fails here
@@ -369,6 +528,27 @@ describe('startup reconcile that failed', () => {
     h.clock.set('2026-12-03T11:01:00Z');
     await h.svc.checkpoint(h.ctx);
     expect((await h.totals()).get('bob')?.voice).toBe(60);
+  });
+
+  it('counts a member who muted during the downtime as muted from the restart', async () => {
+    const memory = memoryActivityStore();
+    let up = false;
+    const flaky: ActivityStore = {
+      ...memory,
+      dropStaleSessions: (guildId) =>
+        up ? memory.dropStaleSessions(guildId) : Promise.reject(new Error('database down')),
+      setVoice: (...args) =>
+        up ? memory.setVoice(...args) : Promise.reject(new Error('database down')),
+    };
+    const h = harness(flaky, '2026-12-03T11:00:00Z');
+    await memory.setVoice('g1', 'bob', 'active', new Date('2026-12-03T08:00:00Z'), 'UTC');
+    h.world.client.ready = true;
+    h.world.move('g1', 'bob', 'voice-1', { selfMute: true });
+    await h.svc.onReady(h.ctx, h.world.client);
+    up = true;
+    h.clock.set('2026-12-03T11:01:00Z');
+    await h.svc.checkpoint(h.ctx);
+    expect((await h.totals()).get('bob')).toMatchObject({ voice: 0, muted: 60 });
   });
 
   it('a leave event before any checkpoint counts only the time since the restart', async () => {
@@ -395,7 +575,7 @@ describe('guilds the bot is no longer in', () => {
     h.world.client.ready = true;
     await h.svc.onReady(h.ctx, h.world.client);
     // g2 is not in the client's cache, but a session for it is stored.
-    await h.store.openSession('g2', 'alice', new Date('2026-12-03T10:00:00Z'));
+    await h.store.setVoice('g2', 'alice', 'active', new Date('2026-12-03T10:00:00Z'), 'UTC');
     h.clock.set('2026-12-03T10:30:00Z');
     await h.svc.checkpoint(h.ctx);
     expect(await h.sessions('g2')).toEqual([]);
@@ -424,7 +604,12 @@ describe('gateway outages', () => {
     await h.svc.checkpoint(h.ctx);
     expect((await h.totals()).has('alice')).toBe(false);
     expect(await h.sessions('g1')).toEqual([
-      { guildId: 'g1', userId: 'alice', countedUntil: new Date('2026-12-03T10:00:00Z') },
+      {
+        guildId: 'g1',
+        userId: 'alice',
+        countedUntil: new Date('2026-12-03T10:00:00Z'),
+        muted: false,
+      },
     ]);
 
     await h.svc.reconcileLive(h.ctx); // shardResume: the gap is folded for members still counting

@@ -36,7 +36,6 @@ import {
   leaderboardFallback,
   profileAlt,
   profileFallback,
-  rankMembers,
 } from './model.js';
 import { resolveNames, type GuildLike, NAME_OPTIONS } from './names.js';
 import {
@@ -301,19 +300,19 @@ export async function runLeaderboard(input: RunInput): Promise<void> {
 
   const read = await timed(() => readTotals(input, kind, window));
   if (read.value === null) return;
-  const ranked = rankMembers(read.value, settings.rankBy);
-  if (ranked.length === 0) {
+  const totals = read.value;
+  const ids = drawnUserIds(totals, settings.rankBy, callerId);
+  if (ids.length === 0) {
     logger.info('image empty', { kind });
     await editPlain(interaction, logger, kind, EMPTY_GUILD_TEXT);
     return;
   }
 
-  const ids = drawnUserIds(ranked, callerId);
   const names = await timed(() =>
     resolveNames(guildOf(interaction, logger, kind), ids, NAME_OPTIONS),
   );
   const model: LeaderboardModel = buildLeaderboard(
-    ranked,
+    totals,
     settings.rankBy,
     callerId,
     names.value,
@@ -329,7 +328,12 @@ export async function runLeaderboard(input: RunInput): Promise<void> {
     alt: leaderboardAlt(model),
     draw: () => leaderboardTree(model),
     fallback: leaderboardFallback(model),
-    log: { rows: model.rows.length, readMs: read.ms, resolveMs: names.ms },
+    log: {
+      rows: model.rows.length,
+      mutedRows: model.muted.length,
+      readMs: read.ms,
+      resolveMs: names.ms,
+    },
   });
 }
 
@@ -342,13 +346,18 @@ export async function runProfile(input: RunInput): Promise<void> {
 
   const read = await timed(() => readTotals(input, kind, window));
   if (read.value === null) return;
-  const ranked = rankMembers(read.value, settings.rankBy);
 
   const names = await timed(() =>
     resolveNames(guildOf(interaction, logger, kind), [targetId], NAME_OPTIONS),
   );
   const name = names.value.get(targetId) ?? 'MEMBRO';
-  const model: ProfileModel | null = buildProfile(ranked, settings.rankBy, targetId, name, window);
+  const model: ProfileModel | null = buildProfile(
+    read.value,
+    settings.rankBy,
+    targetId,
+    name,
+    window,
+  );
   if (model === null) {
     logger.info('image empty', { kind });
     await editPlain(interaction, logger, kind, memberWithoutActivityText(name));

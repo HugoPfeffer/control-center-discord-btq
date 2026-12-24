@@ -9,7 +9,12 @@ import {
   type Size,
 } from '@platform/render';
 
-import type { LeaderboardModel, LeaderboardRowModel, ProfileModel } from '../src/types.js';
+import type {
+  LeaderboardModel,
+  LeaderboardRowModel,
+  MutedRowModel,
+  ProfileModel,
+} from '../src/types.js';
 import { getFonts } from '../src/render/fonts.js';
 import { SCALE, leaderboardTree, profileTree } from '../src/render/index.js';
 import { PROFILE_HEIGHT, profileSize } from '../src/render/components/RankBadge.js';
@@ -57,6 +62,17 @@ function row(position: number, name: string, you = false): LeaderboardRowModel {
   };
 }
 
+/** `count` muted rows, outside the ranking except where `you` says so. */
+function mutedRows(count: number, you: number | null = null): MutedRowModel[] {
+  return Array.from({ length: count }, (_, i) => ({
+    position: i + 1,
+    name: NAMES[NAMES.length - 1 - i] ?? 'Membro',
+    mutedTotal: 3600 * (1105 - i * 97),
+    mutedMonth: 3600 * (64 - i * 5),
+    you: i + 1 === you,
+  }));
+}
+
 function leaderboard(
   rowCount: number,
   you: number | null = 3,
@@ -72,6 +88,7 @@ function leaderboard(
       rows[2] ? { position: 3, name: rows[2].name, subline: '1.179h no canal de voz' } : null,
     ],
     rows,
+    muted: [],
     key,
     footer: FOOTER,
   };
@@ -89,6 +106,8 @@ function profile(
     messagesTotal: 18432,
     voiceMonth: 3600 * 96 + 10 * 60,
     messagesMonth: 1204,
+    mutedTotal: 3600 * 212 + 5 * 60,
+    mutedMonth: 3600 * 19,
     key,
     note: NOTE,
   };
@@ -247,7 +266,57 @@ describe('leaderboard', () => {
   });
 });
 
+describe('the muted section (D-61)', () => {
+  const withMuted = (rows: number, muted: number, you: number | null = null): LeaderboardModel => ({
+    ...leaderboard(rows),
+    muted: mutedRows(muted, you),
+  });
+
+  it('matches its outline snapshot (eight rows, five muted, you in both)', async () => {
+    const { tree, size } = leaderboardTree(withMuted(8, 5, 4));
+    expect(svgOutline(await renderSvg(tree, size)).join('\n')).toMatchSnapshot();
+  });
+
+  it('matches its outline snapshot (nobody in the ranking)', async () => {
+    const { tree, size } = leaderboardTree(withMuted(0, 2));
+    expect(svgOutline(await renderSvg(tree, size)).join('\n')).toMatchSnapshot();
+  });
+
+  it('adds its own height and nothing when there is no muted row', () => {
+    expect(leaderboardSize(8, 0)).toEqual(leaderboardSize(8));
+    expect(leaderboardSize(8, 5)).toEqual({ width: 720, height: 964 });
+    expect(leaderboardSize(8, 5).height - leaderboardSize(8, 4).height).toBe(48);
+    expect(leaderboardSize(8, 99)).toEqual(leaderboardSize(8, 5));
+  });
+
+  it('is absent without muted rows, and stands alone without ranked ones', () => {
+    const titles = (model: LeaderboardModel): string[] =>
+      ['TEMPO MUTADO', 'MENSAGENS'].filter(
+        (title) =>
+          findAll(leaderboardTree(model).tree, (n) => n.props.children === title).length > 0,
+      );
+    expect(titles(leaderboard(8))).toEqual(['MENSAGENS']);
+    expect(titles(withMuted(8, 1))).toEqual(['TEMPO MUTADO', 'MENSAGENS']);
+    expect(titles(withMuted(0, 1))).toEqual(['TEMPO MUTADO']);
+  });
+
+  it('renders without a style error', async () => {
+    const onError = vi.fn();
+    setStyleErrorHandler(onError);
+    const { tree, size } = leaderboardTree(withMuted(8, 5));
+    const result = await png(tree, size);
+    expect(result.png.readUInt32BE(20)).toBe(leaderboardSize(8, 5).height * SCALE);
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
 describe('profile card', () => {
+  it('draws a dash and no medal for a member outside the ranking', () => {
+    const { tree } = profileTree({ ...profile(1), position: null });
+    expect(findAll(tree, (n) => n.props.children === '–')).toHaveLength(1);
+    expect(findAll(tree, (n) => n.props.style?.['background'] === '#e5bf55')).toHaveLength(0);
+  });
+
   it('matches its outline snapshot (position 1, by voice)', async () => {
     const { tree, size } = profileTree(profile(1));
     const svg = await renderSvg(tree, size);
@@ -262,7 +331,7 @@ describe('profile card', () => {
 
   it('is 400 wide and the height of its rows', () => {
     expect(profileSize()).toEqual({ width: 400, height: PROFILE_HEIGHT });
-    expect(PROFILE_HEIGHT).toBe(233);
+    expect(PROFILE_HEIGHT).toBe(257);
   });
 
   it('draws no filter or URL, and a 2x PNG of 800 wide', async () => {

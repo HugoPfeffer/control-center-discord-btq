@@ -10,8 +10,9 @@ import { escapeMarkdown } from './markdown.js';
 /** Brand colour of the Botequeiros design (`brand` #e09a2b). */
 export const BRAND_COLOR = 0xe09a2b;
 
-/** Discord's limits: an alt text is 1024 characters, an embed description 4096. */
+/** Discord's limits: an alt text and an embed field are 1024 characters, an embed description 4096. */
 export const ALT_LIMIT = 1024;
+export const FIELD_LIMIT = 1024;
 export const DESCRIPTION_LIMIT = 4096;
 
 /** The two image commands, by the name members type. */
@@ -83,7 +84,9 @@ export interface EmbedData {
 export const HELP_TITLE = 'Ajuda do bebu';
 export const HELP_DESCRIPTION =
   'Conto o tempo que cada membro passa em canais de voz e as mensagens que envia. ' +
-  'Guardo só contagens: nunca leio nem guardo o conteúdo das mensagens, e as mensagens de bots não entram na conta.';
+  'Guardo só contagens: nunca leio nem guardo o conteúdo das mensagens, e as mensagens de bots não entram na conta.\n\n' +
+  'Com o microfone ou o áudio desligado, por você ou por um moderador, o tempo vai para Tempo mutado e não conta no ranking. ' +
+  'O tempo no canal de AFK não conta em lugar nenhum.';
 export const HELP_FIELDS: readonly { name: string; value: string }[] = [
   { name: '/btq-leaderboard', value: 'Ranking do servidor em imagem.' },
   { name: '/btq-profile', value: 'Cartão de um membro. Use a opção membro para ver outra pessoa.' },

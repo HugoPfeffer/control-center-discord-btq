@@ -1,8 +1,8 @@
 /**
  * The member profile card (Botequeiros RankBadge): a wood card on a transparent
  * canvas, 400 px wide. The position block (medal colours for 1 to 3), the name,
- * the two totals with the key number in stat-lg, the "Último mês" band and the
- * dates note. Drawn with its own fill, so no shadow (adaptation 2) and no plate.
+ * the two totals with the key number in stat-lg, the "Último mês" band, the
+ * "Mutado" line (D-61) and the dates note. Drawn with its own fill, so no shadow (adaptation 2) and no plate.
  */
 import { h, type Node, type Size } from '@platform/render';
 import { canvasName } from '../text.js';
@@ -22,7 +22,8 @@ const STATS_HEIGHT = STAT_KEY_HEIGHT + SPACE[1] + STAT_OTHER_HEIGHT;
 /** The top row: the name, the gap and the stacked totals, or the position block, whichever is taller. */
 const RIGHT_HEIGHT = NAME_LINE + GAP_NAME + STATS_HEIGHT;
 const TOP_ROW = Math.max(SIZE.rankBlockMinHeight, RIGHT_HEIGHT);
-const BAND_HEIGHT = 1 + SPACE[2] + 20;
+const BAND_LINE = 20;
+const BAND_HEIGHT = 1 + SPACE[2] + BAND_LINE + SPACE[1] + BAND_LINE;
 const NOTE_LINE = 16;
 const GAP = SPACE[3];
 const RANK_GAP = SPACE[4];
@@ -30,7 +31,7 @@ const RANK_GAP = SPACE[4];
 /** A 1 px border on each side, so the content box is the height less the borders and the padding. */
 const BORDER = 1;
 
-/** The card's height, from its rows: padding, borders, the top row, the band and the note. */
+/** The card's height, from its rows: padding, borders, the top row, the band (two lines) and the note. */
 export const PROFILE_HEIGHT =
   2 * PADDING + 2 * BORDER + TOP_ROW + GAP + BAND_HEIGHT + GAP + NOTE_LINE;
 
@@ -70,8 +71,9 @@ function statColumn(label: string, value: string, key: boolean): Node {
   );
 }
 
-function rankBlock(position: number): Node {
-  const tint = medal(position);
+/** The position block. A member outside the ranking (only muted time) gets a dash. */
+function rankBlock(position: number | null): Node {
+  const tint = position === null ? null : medal(position);
   return h(
     'div',
     {
@@ -92,7 +94,11 @@ function rankBlock(position: number): Node {
         color: tint?.text ?? COLOR.onRow,
       },
     },
-    h('div', { style: { display: 'flex', ...TYPE.displayLg } }, formatPosition(position)),
+    h(
+      'div',
+      { style: { display: 'flex', ...TYPE.displayLg } },
+      position === null ? '–' : formatPosition(position),
+    ),
     h(
       'div',
       { style: { display: 'flex', ...TYPE.label, color: tint?.text ?? COLOR.onRowMuted } },
@@ -176,13 +182,28 @@ export function RankBadge(model: ProfileModel): Node {
     right,
   );
 
+  const bandLine = (label: string, color: string, ...values: Node[]): Node =>
+    h(
+      'div',
+      {
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          gap: SPACE[2],
+          height: BAND_LINE,
+          whiteSpace: 'nowrap',
+        },
+      },
+      h('div', { style: { display: 'flex', ...TYPE.label, color } }, upper(label)),
+      ...values,
+    );
   const band = h(
     'div',
     {
       style: {
         display: 'flex',
-        alignItems: 'center',
-        gap: SPACE[2],
+        flexDirection: 'column',
+        gap: SPACE[1],
         flexShrink: 0,
         boxSizing: 'border-box',
         height: BAND_HEIGHT,
@@ -190,16 +211,20 @@ export function RankBadge(model: ProfileModel): Node {
         borderTopStyle: 'solid',
         borderTopColor: COLOR.rowLine,
         paddingTop: SPACE[2],
-        whiteSpace: 'nowrap',
       },
     },
-    h(
-      'div',
-      { style: { display: 'flex', ...TYPE.label, color: COLOR.onRowAccent } },
-      upper('Último mês'),
+    bandLine(
+      'Último mês',
+      COLOR.onRowAccent,
+      monthValue(formatHoursMinutes(model.voiceMonth), 'voz'),
+      monthValue(formatCount(model.messagesMonth), 'msgs'),
     ),
-    monthValue(formatHoursMinutes(model.voiceMonth), 'voz'),
-    monthValue(formatCount(model.messagesMonth), 'msgs'),
+    bandLine(
+      'Mutado',
+      COLOR.onRowMuted,
+      monthValue(formatHoursMinutes(model.mutedTotal), 'total'),
+      monthValue(formatHoursMinutes(model.mutedMonth), 'último mês'),
+    ),
   );
 
   const note = h(

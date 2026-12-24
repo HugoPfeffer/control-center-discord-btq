@@ -41,10 +41,42 @@ const TOTALS: ActivityTotals[] = [
     messagesTotal: 40,
     voiceMonth: 3600,
     messagesMonth: 9,
+    mutedTotal: 0,
+    mutedMonth: 0,
+    firstDay: '2026-01-01',
   },
-  { userId: 'u2', voiceTotal: 2 * HOUR, messagesTotal: 90, voiceMonth: 0, messagesMonth: 0 },
-  { userId: 'u4', voiceTotal: 60, messagesTotal: 2, voiceMonth: 60, messagesMonth: 2 },
+  {
+    userId: 'u2',
+    voiceTotal: 2 * HOUR,
+    messagesTotal: 90,
+    voiceMonth: 0,
+    messagesMonth: 0,
+    mutedTotal: 0,
+    mutedMonth: 0,
+    firstDay: '2026-01-01',
+  },
+  {
+    userId: 'u4',
+    voiceTotal: 60,
+    messagesTotal: 2,
+    voiceMonth: 60,
+    messagesMonth: 2,
+    mutedTotal: 0,
+    mutedMonth: 0,
+    firstDay: '2026-01-01',
+  },
 ];
+
+const ZERO_TOTALS: ActivityTotals = {
+  userId: 'u1',
+  voiceTotal: 0,
+  messagesTotal: 0,
+  voiceMonth: 0,
+  messagesMonth: 0,
+  mutedTotal: 0,
+  mutedMonth: 0,
+  firstDay: '2026-01-01',
+};
 
 interface Logged {
   level: 'debug' | 'info' | 'warn' | 'error';
@@ -362,6 +394,9 @@ describe('/btq-leaderboard', () => {
       messagesTotal: 0,
       voiceMonth: 0,
       messagesMonth: 0,
+      mutedTotal: 0,
+      mutedMonth: 0,
+      firstDay: '2026-01-01',
     }));
     const { interaction, memberFetch } = fakeInteraction({ userId: 'm9' });
     // Names for m0..m9 are not in the fake's table, so they fall back; only the ids matter here.
@@ -370,6 +405,33 @@ describe('/btq-leaderboard', () => {
     await handleLeaderboard(interaction, ctx as never, deps.deps);
     const asked = memberFetch.mock.calls.map(([query]) => query.user).sort();
     expect(asked).toEqual(['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm9']);
+  });
+
+  it('looks up and names a muted member who is outside the ranking', async () => {
+    const totals: ActivityTotals[] = [
+      ...TOTALS,
+      { ...ZERO_TOTALS, userId: 'u3', mutedTotal: 5 * HOUR },
+    ];
+    const { interaction, editReply } = fakeInteraction();
+    const { ctx, logs } = fakeContext();
+    const deps = fakeDeps({ totals });
+    await handleLeaderboard(interaction, ctx as never, deps.deps);
+    const payload = editReply.mock.calls.at(-1)?.[0] as { files: { description: string }[] };
+    expect(payload.files[0]?.description).toMatch(/ Tempo mutado: 1º Carla Lima 5h\.$/);
+    expect(logs.find((l) => l.msg === 'image sent')?.fields).toMatchObject({
+      rows: 3,
+      mutedRows: 1,
+    });
+    expectNoNamesInLogs(logs);
+  });
+
+  it('draws the image when the only activity is muted time', async () => {
+    const { interaction, editReply } = fakeInteraction();
+    const { ctx } = fakeContext();
+    const deps = fakeDeps({ totals: [{ ...ZERO_TOTALS, userId: 'u3', mutedTotal: HOUR }] });
+    await handleLeaderboard(interaction, ctx as never, deps.deps);
+    expect(deps.render).toHaveBeenCalledTimes(1);
+    expect(editReply.mock.calls.at(-1)?.[0]).toHaveProperty('files');
   });
 
   it('falls back to the text embed when the render fails, with the reason logged', async () => {
@@ -484,6 +546,9 @@ describe('/btq-leaderboard', () => {
       messagesTotal: 0,
       voiceMonth: 0,
       messagesMonth: 0,
+      mutedTotal: 0,
+      mutedMonth: 0,
+      firstDay: '2026-01-01',
     }));
     const { interaction, memberFetch, editReply } = fakeInteraction({ userId: 'x0' });
     memberFetch.mockImplementation((query: { user: string; force: true }) =>
@@ -555,7 +620,16 @@ describe('/btq-profile', () => {
 
   it('replies with the no-activity text for a member whose numbers are all zero', async () => {
     const totals: ActivityTotals[] = [
-      { userId: 'u1', voiceTotal: 0, messagesTotal: 0, voiceMonth: 0, messagesMonth: 0 },
+      {
+        userId: 'u1',
+        voiceTotal: 0,
+        messagesTotal: 0,
+        voiceMonth: 0,
+        messagesMonth: 0,
+        mutedTotal: 0,
+        mutedMonth: 0,
+        firstDay: '2026-01-01',
+      },
     ];
     const { interaction, editReply } = fakeInteraction({ userId: 'u1' });
     const { ctx } = fakeContext();
@@ -565,6 +639,19 @@ describe('/btq-profile', () => {
       content: '**Ana Ribeiro** ainda não tem movimento registrado.',
       allowedMentions: { parse: [] },
     });
+  });
+
+  it('draws a card without a position for a member with only muted time', async () => {
+    const totals: ActivityTotals[] = [
+      ...TOTALS,
+      { ...ZERO_TOTALS, userId: 'u3', mutedTotal: 5 * HOUR },
+    ];
+    const { interaction, editReply } = fakeInteraction({ userId: 'u1', membro: 'u3' });
+    const { ctx } = fakeContext();
+    const deps = fakeDeps({ totals });
+    await handleProfile(interaction, ctx as never, deps.deps);
+    const payload = editReply.mock.calls.at(-1)?.[0] as { files: { description: string }[] };
+    expect(payload.files[0]?.description).toMatch(/^Perfil de Carla Lima: fora do ranking,/);
   });
 
   it('falls back to the card as an embed when the render fails', async () => {

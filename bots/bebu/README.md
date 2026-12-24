@@ -1,14 +1,14 @@
 # bebu
 
-bebu counts the time each member spends in voice channels and the messages each member sends, per server and per day. It never reads or stores message content. Two commands draw the numbers with the Botequeiros design: `/btq-leaderboard` shows the server's ranking, and `/btq-profile` shows one member's card (your own, or the one you name in `membro`). `/btq-help` explains what is counted. Every reply is in Brazilian Portuguese.
+bebu counts the time each member spends in voice channels and the messages each member sends, per server and per day. Time spent muted or deafened, by the member or by a moderator, is counted apart: it does not rank, and the leaderboard shows it in its own "Tempo mutado" section. It never reads or stores message content. Two commands draw the numbers with the Botequeiros design: `/btq-leaderboard` shows the server's ranking, and `/btq-profile` shows one member's card (your own, or the one you name in `membro`). `/btq-help` explains what is counted. Every reply is in Brazilian Portuguese.
 
 ## Commands
 
-| Command            | Reply                                                                                    |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `/btq-leaderboard` | Public. The ranking as an image (`ranking.png`), or a text embed when the image fails.   |
-| `/btq-profile`     | Public. The card of the member in `membro` (or yours), as `perfil.png`, or a text embed. |
-| `/btq-help`        | Private. What bebu counts, the three commands and the Control Center link when set.      |
+| Command            | Reply                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `/btq-leaderboard` | Public. The ranking and the muted time as an image (`ranking.png`), or a text embed when the image fails. |
+| `/btq-profile`     | Public. The card of the member in `membro` (or yours), as `perfil.png`, or a text embed.                  |
+| `/btq-help`        | Private. What bebu counts, the three commands and the Control Center link when set.                       |
 
 A member waits `cooldownSeconds` between two uses of the same image command. The commands are registered per server and carry no permission gate.
 
@@ -29,7 +29,7 @@ Edit these in the Control Center. They are not commands.
 
 | Field                  | Scope  | Default             | What                                                                                                                          |
 | ---------------------- | ------ | ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `rankBy`               | server | `voiceTotal`        | The number the ranking orders by: total voice time, total messages, or either for the last 30 days.                           |
+| `rankBy`               | server | `voiceTotal`        | The number the ranking orders by: total voice time (muted time left out), total messages, or either for the last 30 days.     |
 | `cooldownSeconds`      | server | `10`                | Seconds between two uses of the same image command by one member. `0` turns the wait off.                                     |
 | `timezone`             | server | `America/Sao_Paulo` | The timezone days are counted in, and the timezone of the Fechando Bar time. Changing it moves the day boundary from then on. |
 | `controlCenterUrl`     | global | empty               | The address `/btq-help` shows. Empty shows no link.                                                                           |

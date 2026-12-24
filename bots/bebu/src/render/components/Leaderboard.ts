@@ -2,18 +2,20 @@
  * The ranking image (Botequeiros Leaderboard): 720 px wide, on the foam plate
  * (adaptation 1, radius-md, no shadow). The podium of the three top members in
  * TrophyMarks (order 2 · 1 · 3, empty slots kept), the grouped header (Total |
- * Último mês), up to eight rows of wood, and the footer caption. Every height
- * comes from the constants below, so leaderboardSize(rows) is exact.
+ * Último mês), up to eight rows of wood, the "Tempo mutado" list when somebody
+ * has muted time (D-61), and the footer caption. Every height comes from the
+ * constants below, so leaderboardSize(rows, mutedRows) is exact.
  */
 import { h, type Node, type Size } from '@platform/render';
 import { canvasName } from '../text.js';
 import { formatCount, formatHours, formatPosition, upper } from '../format.js';
-import type { LeaderboardModel, LeaderboardRowModel, RankKey } from '../../types.js';
+import type { LeaderboardModel, LeaderboardRowModel, MutedRowModel, RankKey } from '../../types.js';
 import { Bubbles } from './Bubbles.js';
 import { TrophyMark, trophySize } from './TrophyMark.js';
 import { COLOR, PLATE, RADIUS, SHADOW_ROW, SIZE, SPACE, TYPE } from '../tokens.js';
 
 export const MAX_ROWS = 8;
+export const MAX_MUTED_ROWS = 5;
 const WIDTH = SIZE.boardW;
 const INNER = SIZE.boardInner;
 const PAD_TOP = SPACE[8];
@@ -26,6 +28,8 @@ const COLUMN_ROW = 16;
 const HEADER_GAP = 6;
 const HEADER_HEIGHT = GROUP_ROW + HEADER_GAP + COLUMN_ROW;
 const ROW_GAP = SPACE[2];
+/** Between the table and the muted list. */
+const SECTION_GAP = SPACE[6];
 const FOOTER_GAP = SPACE[4];
 const FOOTER_LINE = 16;
 const STAT_COLUMN = SIZE.statColumn;
@@ -42,20 +46,24 @@ const STAT_KEYS: readonly RankKey[] = [
   'messagesMonth',
 ];
 
-/** Height of the image for `rows` rows (clamped to MAX_ROWS). */
-export function leaderboardSize(rows: number): Size {
-  const n = Math.min(Math.max(0, Math.trunc(rows)), MAX_ROWS);
-  const rowsHeight = n === 0 ? 0 : ROW_GAP + n * SIZE.rowHeight + (n - 1) * ROW_GAP;
-  const height =
-    PAD_TOP +
-    PODIUM_HEIGHT +
-    AFTER_PODIUM +
-    HEADER_HEIGHT +
-    rowsHeight +
-    FOOTER_GAP +
-    FOOTER_LINE +
-    PAD_BOTTOM;
-  return { width: WIDTH, height };
+const clampRows = (rows: number, max: number): number =>
+  Math.min(Math.max(0, Math.trunc(rows)), max);
+
+/** The height of `n` rows under a header, each with the gap above it. */
+const rowsHeight = (n: number): number => n * (ROW_GAP + SIZE.rowHeight);
+
+/**
+ * Size of the image for `rows` rows and `mutedRows` muted ones (clamped). Without muted rows there
+ * is no muted section; with nothing but muted rows, that section is all there is.
+ */
+export function leaderboardSize(rows: number, mutedRows = 0): Size {
+  const ranked = clampRows(rows, MAX_ROWS);
+  const muted = clampRows(mutedRows, MAX_MUTED_ROWS);
+  const ranking = PODIUM_HEIGHT + AFTER_PODIUM + HEADER_HEIGHT + rowsHeight(ranked);
+  const section = HEADER_HEIGHT + rowsHeight(muted);
+  let body = ranking;
+  if (muted > 0) body = ranked === 0 ? section : ranking + SECTION_GAP + section;
+  return { width: WIDTH, height: PAD_TOP + body + FOOTER_GAP + FOOTER_LINE + PAD_BOTTOM };
 }
 
 function statValue(row: LeaderboardRowModel, key: RankKey): string {
@@ -71,7 +79,7 @@ function statValue(row: LeaderboardRowModel, key: RankKey): string {
 }
 
 /** The name in a row: ellipsised on one line, with the VOCÊ tag kept whole. */
-function nameCell(row: LeaderboardRowModel): Node {
+function nameCell(row: { name: string; you: boolean }): Node {
   const text = h(
     'div',
     {
@@ -152,7 +160,8 @@ function statCell(row: LeaderboardRowModel, index: number, key: RankKey): Node {
   );
 }
 
-function rowView(row: LeaderboardRowModel, key: RankKey): Node {
+/** A row of wood: the position, the name and the numbers the caller gives. */
+function rowShell(row: { position: number; name: string; you: boolean }, ...numbers: Node[]): Node {
   return h(
     'div',
     {
@@ -189,34 +198,121 @@ function rowView(row: LeaderboardRowModel, key: RankKey): Node {
       formatPosition(row.position),
     ),
     nameCell(row),
-    ...STAT_KEYS.map((_, index) => statCell(row, index, key)),
+    ...numbers,
   );
 }
 
-/** Two header lines: the groups (Total, Último mês) over the column labels, on the same grid as the rows. */
-function header(): Node {
-  const group = (text: string, color: string): Node =>
+function rowView(row: LeaderboardRowModel, key: RankKey): Node {
+  return rowShell(row, ...STAT_KEYS.map((_, index) => statCell(row, index, key)));
+}
+
+/** A muted row: total, then the last month. Plain numbers, no accent: the list is not a contest. */
+function mutedRowView(row: MutedRowModel): Node {
+  const cell = (seconds: number): Node =>
     h(
       'div',
       {
         style: {
           display: 'flex',
+          alignItems: 'center',
           justifyContent: 'center',
-          alignItems: 'flex-start',
           flexShrink: 0,
-          boxSizing: 'border-box',
-          width: 2 * STAT_COLUMN + CELL_GAP,
-          height: GROUP_ROW,
-          paddingBottom: SPACE[1],
-          borderBottomWidth: BORDER,
-          borderBottomStyle: 'solid',
-          borderBottomColor: COLOR.line,
-          ...TYPE.label,
-          color,
+          width: STAT_COLUMN,
+          ...TYPE.stat,
+          color: COLOR.onRow,
         },
       },
-      text,
+      formatHours(seconds),
     );
+  return rowShell(row, cell(row.mutedTotal), cell(row.mutedMonth));
+}
+
+/** One column label of a header line, on one line. */
+function columnLabel(text: string, extra: Record<string, string | number>): Node {
+  return h(
+    'div',
+    {
+      style: {
+        display: 'flex',
+        justifyContent: 'center',
+        flexShrink: 0,
+        boxSizing: 'border-box',
+        overflow: 'hidden',
+        whiteSpace: 'nowrap',
+        textOverflow: 'ellipsis',
+        ...TYPE.label,
+        color: COLOR.inkMuted,
+        ...extra,
+      },
+    },
+    text,
+  );
+}
+
+/** A group title over its rule, `width` wide. */
+function groupLabel(text: string, color: string, width: number): Node {
+  return h(
+    'div',
+    {
+      style: {
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'flex-start',
+        flexShrink: 0,
+        boxSizing: 'border-box',
+        width,
+        height: GROUP_ROW,
+        paddingBottom: SPACE[1],
+        borderBottomWidth: BORDER,
+        borderBottomStyle: 'solid',
+        borderBottomColor: COLOR.line,
+        ...TYPE.label,
+        color,
+      },
+    },
+    text,
+  );
+}
+
+/** The line of column labels, on the same grid as the rows. */
+function columnLine(...labels: Node[]): Node {
+  return h(
+    'div',
+    {
+      style: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: CELL_GAP,
+        paddingLeft: ROW_PAD,
+        paddingRight: ROW_PAD,
+        height: COLUMN_ROW,
+      },
+    },
+    ...labels,
+  );
+}
+
+/** The group line above the column line. */
+function headerLines(groups: Node, columns: Node): Node {
+  return h(
+    'div',
+    {
+      style: {
+        display: 'flex',
+        flexDirection: 'column',
+        flexShrink: 0,
+        gap: HEADER_GAP,
+        height: HEADER_HEIGHT,
+      },
+    },
+    groups,
+    columns,
+  );
+}
+
+/** Two header lines: the groups (Total, Último mês) over the column labels, on the same grid as the rows. */
+function header(): Node {
+  const groupWidth = 2 * STAT_COLUMN + CELL_GAP;
   const groups = h(
     'div',
     {
@@ -231,52 +327,27 @@ function header(): Node {
     },
     h('div', { style: { display: 'flex', width: RANK_COLUMN, flexShrink: 0 } }),
     h('div', { style: { display: 'flex', flexGrow: 1, minWidth: 0 } }),
-    group(upper('Total'), COLOR.inkMuted),
-    group(upper('Último mês'), COLOR.brandStrong),
+    groupLabel(upper('Total'), COLOR.inkMuted, groupWidth),
+    groupLabel(upper('Último mês'), COLOR.brandStrong, groupWidth),
   );
-  const label = (text: string, extra: Record<string, string | number>): Node =>
-    h(
-      'div',
-      {
-        style: {
-          display: 'flex',
-          justifyContent: 'center',
-          flexShrink: 0,
-          boxSizing: 'border-box',
-          overflow: 'hidden',
-          whiteSpace: 'nowrap',
-          textOverflow: 'ellipsis',
-          ...TYPE.label,
-          color: COLOR.inkMuted,
-          ...extra,
-        },
-      },
-      text,
-    );
-  const columns = h(
-    'div',
-    {
-      style: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: CELL_GAP,
-        paddingLeft: ROW_PAD,
-        paddingRight: ROW_PAD,
-        height: COLUMN_ROW,
-      },
-    },
-    label('POS.', { width: RANK_COLUMN, justifyContent: 'flex-start' }),
-    label('NOME', { flexGrow: 1, minWidth: 0 }),
-    label('VOZ', { width: STAT_COLUMN }),
-    label('MENSAGENS', { width: STAT_COLUMN }),
-    label('VOZ', {
+  const columns = columnLine(
+    columnLabel('POS.', { width: RANK_COLUMN, justifyContent: 'flex-start' }),
+    columnLabel('NOME', { flexGrow: 1, minWidth: 0 }),
+    columnLabel('VOZ', { width: STAT_COLUMN }),
+    columnLabel('MENSAGENS', { width: STAT_COLUMN }),
+    columnLabel('VOZ', {
       width: STAT_COLUMN,
       borderLeftWidth: BORDER,
       borderLeftStyle: 'solid',
       borderLeftColor: COLOR.rowLine,
     }),
-    label('MENSAGENS', { width: STAT_COLUMN }),
+    columnLabel('MENSAGENS', { width: STAT_COLUMN }),
   );
+  return headerLines(groups, columns);
+}
+
+/** "Tempo mutado" (D-61): its own title, columns and rows, below the ranking or alone. */
+function mutedSection(rows: MutedRowModel[], marginTop: number): Node {
   return h(
     'div',
     {
@@ -284,12 +355,21 @@ function header(): Node {
         display: 'flex',
         flexDirection: 'column',
         flexShrink: 0,
-        gap: HEADER_GAP,
-        height: HEADER_HEIGHT,
+        width: INNER,
+        marginTop,
+        gap: ROW_GAP,
       },
     },
-    groups,
-    columns,
+    headerLines(
+      groupLabel(upper('Tempo mutado'), COLOR.brandStrong, INNER),
+      columnLine(
+        columnLabel('POS.', { width: RANK_COLUMN, justifyContent: 'flex-start' }),
+        columnLabel('NOME', { flexGrow: 1, minWidth: 0 }),
+        columnLabel('TOTAL', { width: STAT_COLUMN }),
+        columnLabel(upper('Último mês'), { width: STAT_COLUMN }),
+      ),
+    ),
+    ...rows.map(mutedRowView),
   );
 }
 
@@ -356,8 +436,11 @@ function podiumPlace(place: LeaderboardModel['podium'][number], position: 1 | 2 
 
 /** The Leaderboard image, drawn at 1x; the renderer scales it to 2x. */
 export function Leaderboard(model: LeaderboardModel): { tree: Node; size: Size } {
-  const size = leaderboardSize(model.rows.length);
+  const size = leaderboardSize(model.rows.length, model.muted.length);
   const rows = model.rows.slice(0, MAX_ROWS);
+  const muted = model.muted.slice(0, MAX_MUTED_ROWS);
+  // Nobody in the ranking yet: an empty podium over an empty table would look broken.
+  const mutedOnly = rows.length === 0 && muted.length > 0;
   const [first, second, third] = model.podium;
   // Podium order 2 · 1 · 3. Empty places keep their column, so the others stay put.
   const podium = h(
@@ -444,8 +527,8 @@ export function Leaderboard(model: LeaderboardModel): { tree: Node; size: Size }
           height: size.height - PAD_TOP - PAD_BOTTOM,
         },
       },
-      podium,
-      table,
+      ...(mutedOnly ? [] : [podium, table]),
+      ...(muted.length === 0 ? [] : [mutedSection(muted, mutedOnly ? 0 : SECTION_GAP)]),
       footer,
     ),
   );

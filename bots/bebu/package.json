@@ -1,8 +1,8 @@
 {
   "name": "@platform/bot-bebu",
   "private": true,
-  "version": "0.2.0",
-  "description": "Records voice time and message counts per member and draws a leaderboard and a profile with the Botequeiros design system.",
+  "version": "0.3.0",
+  "description": "Records voice time, muted time and message counts per member and draws a leaderboard and a profile with the Botequeiros design system.",
   "type": "module",
   "files": [
     "assets",

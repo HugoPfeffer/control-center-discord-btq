@@ -34,8 +34,11 @@ export interface NameOptions {
   concurrency: number;
 }
 
-/** The limits docs/17 sets: 1.5 s per member, 5 s in all, 4 at a time. */
-export const NAME_OPTIONS: NameOptions = { perMemberMs: 1500, totalMs: 5000, concurrency: 4 };
+/**
+ * 1.5 s per member, 5 s in all, 5 at a time: the 14 names of a full leaderboard (8 rows, the caller
+ * and 5 muted) fit in the budget even when every lookup times out.
+ */
+export const NAME_OPTIONS: NameOptions = { perMemberMs: 1500, totalMs: 5000, concurrency: 5 };
 
 export const MEMBER_FALLBACK = 'MEMBRO';
 export const DEPARTED_FALLBACK = 'EX-MEMBRO';

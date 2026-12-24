@@ -67,9 +67,21 @@ export function podiumSubline(key: RankKey, value: number): string {
   }
 }
 
-/** "Último mês = 18/11 a 17/12 · Atualizado em 18/12". */
-export function periodCaption(monthFrom: string, monthTo: string, today: string): string {
-  return `Último mês = ${formatDayMonth(monthFrom)} a ${formatDayMonth(monthTo)} · Atualizado em ${formatDayMonth(today)}`;
+/**
+ * "Último mês = 18/11 a 17/12 · Atualizado em 18/12". While the guild has been counted for less
+ * than the whole window, `since` is its first day and the caption is "Contando desde 24/12 · …".
+ */
+export function periodCaption(
+  monthFrom: string,
+  monthTo: string,
+  today: string,
+  since: string | null = null,
+): string {
+  const period =
+    since === null
+      ? `Último mês = ${formatDayMonth(monthFrom)} a ${formatDayMonth(monthTo)}`
+      : `Contando desde ${formatDayMonth(since)}`;
+  return `${period} · Atualizado em ${formatDayMonth(today)}`;
 }
 
 /** "Ranking por tempo total de voz · Último mês = … · Atualizado em …". */
@@ -78,6 +90,7 @@ export function leaderboardFooter(
   monthFrom: string,
   monthTo: string,
   today: string,
+  since: string | null = null,
 ): string {
-  return `Ranking por ${CRITERIA[key]} · ${periodCaption(monthFrom, monthTo, today)}`;
+  return `Ranking por ${CRITERIA[key]} · ${periodCaption(monthFrom, monthTo, today, since)}`;
 }

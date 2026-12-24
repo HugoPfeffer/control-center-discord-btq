@@ -38,6 +38,13 @@ describe('/btq-help', () => {
     expect(embed.fields?.length).toBe(HELP_FIELDS.length);
   });
 
+  it('says where muted time goes, and that the AFK channel does not count', () => {
+    const { description } = helpEmbed('');
+    expect(description).toContain('Tempo mutado');
+    expect(description).toContain('por um moderador');
+    expect(description).toContain('AFK');
+  });
+
   it('shows no Control Center line when the address is empty', () => {
     const embed = helpEmbed('');
     expect(embed.description).not.toContain('Control Center');

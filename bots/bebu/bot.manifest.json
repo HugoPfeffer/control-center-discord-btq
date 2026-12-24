@@ -2,8 +2,8 @@
   "contractVersion": "1",
   "id": "bebu",
   "name": "bebu",
-  "description": "Records each member’s voice time and messages; /btq-leaderboard and /btq-profile show them as Botequeiros images.",
-  "version": "0.2.0",
+  "description": "Records each member’s voice time, muted time and messages; /btq-leaderboard and /btq-profile show them as Botequeiros images.",
+  "version": "0.3.0",
   "runtime": {
     "language": "typescript",
     "sdkVersion": "0.1.0"
@@ -153,7 +153,7 @@
         "x-ui": {
           "group": "Leaderboard",
           "order": 1,
-          "help": "voiceTotal: total voice time. messagesTotal: total messages. voiceMonth and messagesMonth: the last 30 days, ending yesterday."
+          "help": "voiceTotal: total voice time, muted time left out. messagesTotal: total messages. voiceMonth and messagesMonth: the last 30 days, ending yesterday."
         }
       },
       "cooldownSeconds": {

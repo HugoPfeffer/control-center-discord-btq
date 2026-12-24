@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BotConfig } from '../src/config.generated.js';
 import { foldSeconds, type ActivityStore, type SessionRow } from '../src/store.js';
+import type { MuteFlags } from '../src/tracker.js';
 import type { ActivityTotals, FechandoRun, PeriodWindow } from '../src/types.js';
 import type { BotContext, Client, Message, Sql, VoiceState } from '@platform/sdk';
 
@@ -14,6 +15,7 @@ import type { BotContext, Client, Message, Sql, VoiceState } from '@platform/sdk
 
 interface DayRow {
   voice: number;
+  muted: number;
   messages: number;
 }
 
@@ -40,22 +42,17 @@ export function memoryActivityStore(): ActivityStore {
     }
     let row = byDay.get(day);
     if (!row) {
-      row = { voice: 0, messages: 0 };
+      row = { voice: 0, muted: 0, messages: 0 };
       byDay.set(day, row);
     }
     return row;
   };
 
-  const fold = (
-    guildId: string,
-    userId: string,
-    from: Date,
-    to: Date,
-    timeZone: string,
-    notBefore?: Date,
-  ): void => {
-    for (const { day, seconds } of foldSeconds(from, to, timeZone, notBefore)) {
-      dayRow(guildId, userId, day).voice += seconds;
+  const fold = (session: SessionRow, to: Date, timeZone: string, notBefore?: Date): void => {
+    for (const { day, seconds } of foldSeconds(session.countedUntil, to, timeZone, notBefore)) {
+      const row = dayRow(session.guildId, session.userId, day);
+      if (session.muted) row.muted += seconds;
+      else row.voice += seconds;
     }
   };
 
@@ -65,27 +62,24 @@ export function memoryActivityStore(): ActivityStore {
       return Promise.resolve();
     },
 
-    openSession(guildId, userId, at) {
-      const k = key(guildId, userId);
-      if (!sessions.has(k)) sessions.set(k, { guildId, userId, countedUntil: new Date(at) });
-      return Promise.resolve();
-    },
-
-    closeSession(guildId, userId, at, timeZone, notBefore) {
+    setVoice(guildId, userId, state, at, timeZone, notBefore) {
       const k = key(guildId, userId);
       const session = sessions.get(k);
-      if (!session) return Promise.resolve();
-      fold(guildId, userId, session.countedUntil, at, timeZone, notBefore);
-      sessions.delete(k);
+      if (session) fold(session, at, timeZone, notBefore);
+      if (state === 'none') {
+        sessions.delete(k);
+      } else {
+        const countedUntil = new Date(Math.max(at.getTime(), session?.countedUntil.getTime() ?? 0));
+        sessions.set(k, { guildId, userId, countedUntil, muted: state === 'muted' });
+      }
       return Promise.resolve();
     },
 
     foldSession(guildId, userId, at, timeZone, notBefore) {
-      const k = key(guildId, userId);
-      const session = sessions.get(k);
+      const session = sessions.get(key(guildId, userId));
       if (!session) return Promise.resolve();
       if (at.getTime() <= session.countedUntil.getTime()) return Promise.resolve();
-      fold(guildId, userId, session.countedUntil, at, timeZone, notBefore);
+      fold(session, at, timeZone, notBefore);
       session.countedUntil = new Date(at);
       return Promise.resolve();
     },
@@ -139,16 +133,26 @@ export function memoryActivityStore(): ActivityStore {
       for (const [k, byDay] of days) {
         const [g, userId] = k.split('\u0000') as [string, string];
         if (g !== guildId || byDay.size === 0) continue;
-        const total = { voiceTotal: 0, messagesTotal: 0, voiceMonth: 0, messagesMonth: 0 };
+        const total = {
+          voiceTotal: 0,
+          messagesTotal: 0,
+          voiceMonth: 0,
+          messagesMonth: 0,
+          mutedTotal: 0,
+          mutedMonth: 0,
+        };
         for (const [day, row] of byDay) {
           total.voiceTotal += row.voice;
           total.messagesTotal += row.messages;
+          total.mutedTotal += row.muted;
           if (day >= window.monthFrom && day <= window.monthTo) {
             total.voiceMonth += row.voice;
             total.messagesMonth += row.messages;
+            total.mutedMonth += row.muted;
           }
         }
-        out.push({ userId, ...total });
+        const firstDay = [...byDay.keys()].sort()[0] ?? '';
+        out.push({ userId, ...total, firstDay });
       }
       out.sort((a, b) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
       return Promise.resolve(out);
@@ -181,20 +185,22 @@ export function activityStoreContract(
   makeStore: () => Promise<ActivityStore>,
 ): void {
   describe(`${label}: activity store contract`, () => {
-    it('opens a session once and keeps the first start', async () => {
+    it('opens a session, and opening it again counts up to there and keeps it open', async () => {
       const store = await makeStore();
-      await store.openSession('c-open', 'u1', at('2026-12-02T02:30:00Z'));
-      await store.openSession('c-open', 'u1', at('2026-12-02T02:45:00Z'));
+      await store.setVoice('c-open', 'u1', 'active', at('2026-12-02T02:30:00Z'), TZ);
+      await store.setVoice('c-open', 'u1', 'active', at('2026-12-02T02:45:00Z'), TZ);
       expect(await store.listSessions('c-open')).toEqual([
-        { guildId: 'c-open', userId: 'u1', countedUntil: at('2026-12-02T02:30:00Z') },
+        { guildId: 'c-open', userId: 'u1', countedUntil: at('2026-12-02T02:45:00Z'), muted: false },
       ]);
+      const rows = await store.loadGuildActivity('c-open', win('2026-12-01', '2026-12-31'));
+      expect(totalsOf(rows, 'u1')).toMatchObject({ voiceTotal: 900, mutedTotal: 0 });
     });
 
     it('folds a session that crosses midnight in the guild timezone, then deletes it', async () => {
       const store = await makeStore();
       // 02:30Z is 23:30 on 1 Dec in São Paulo; 03:30Z is 00:30 on 2 Dec.
-      await store.openSession('c-close', 'u1', at('2026-12-02T02:30:00Z'));
-      await store.closeSession('c-close', 'u1', at('2026-12-02T03:30:00Z'), TZ);
+      await store.setVoice('c-close', 'u1', 'active', at('2026-12-02T02:30:00Z'), TZ);
+      await store.setVoice('c-close', 'u1', 'none', at('2026-12-02T03:30:00Z'), TZ);
       const rows = await store.loadGuildActivity('c-close', win('2026-12-01', '2026-12-02'));
       expect(totalsOf(rows, 'u1')).toMatchObject({
         voiceTotal: 3600,
@@ -207,25 +213,25 @@ export function activityStoreContract(
 
     it('does nothing when closing a session that is not open', async () => {
       const store = await makeStore();
-      await store.closeSession('c-none', 'ghost', at('2026-12-02T03:30:00Z'), TZ);
+      await store.setVoice('c-none', 'ghost', 'none', at('2026-12-02T03:30:00Z'), TZ);
       expect(await store.loadGuildActivity('c-none', win('2026-12-01', '2026-12-31'))).toEqual([]);
     });
 
     it('folds the delta on each fold and keeps the session open', async () => {
       const store = await makeStore();
-      await store.openSession('c-fold', 'u1', at('2026-12-03T10:00:00Z'));
+      await store.setVoice('c-fold', 'u1', 'active', at('2026-12-03T10:00:00Z'), TZ);
       await store.foldSession('c-fold', 'u1', at('2026-12-03T10:01:00Z'), TZ);
       await store.foldSession('c-fold', 'u1', at('2026-12-03T10:03:00Z'), TZ);
       const rows = await store.loadGuildActivity('c-fold', win('2026-12-01', '2026-12-31'));
       expect(totalsOf(rows, 'u1')?.voiceTotal).toBe(180);
       expect(await store.listSessions('c-fold')).toEqual([
-        { guildId: 'c-fold', userId: 'u1', countedUntil: at('2026-12-03T10:03:00Z') },
+        { guildId: 'c-fold', userId: 'u1', countedUntil: at('2026-12-03T10:03:00Z'), muted: false },
       ]);
     });
 
     it('never counts twice on clock skew: a fold to an earlier instant changes nothing', async () => {
       const store = await makeStore();
-      await store.openSession('c-skew', 'u1', at('2026-12-03T10:00:00Z'));
+      await store.setVoice('c-skew', 'u1', 'active', at('2026-12-03T10:00:00Z'), TZ);
       await store.foldSession('c-skew', 'u1', at('2026-12-03T10:03:00Z'), TZ);
       await store.foldSession('c-skew', 'u1', at('2026-12-03T10:02:00Z'), TZ);
       const rows = await store.loadGuildActivity('c-skew', win('2026-12-01', '2026-12-31'));
@@ -233,7 +239,7 @@ export function activityStoreContract(
       expect((await store.listSessions('c-skew'))[0]?.countedUntil).toEqual(
         at('2026-12-03T10:03:00Z'),
       );
-      await store.closeSession('c-skew', 'u1', at('2026-12-03T10:02:00Z'), TZ);
+      await store.setVoice('c-skew', 'u1', 'none', at('2026-12-03T10:02:00Z'), TZ);
       const after = await store.loadGuildActivity('c-skew', win('2026-12-01', '2026-12-31'));
       expect(totalsOf(after, 'u1')?.voiceTotal).toBe(180);
     });
@@ -241,14 +247,14 @@ export function activityStoreContract(
     it('never folds time before notBefore, on a fold or a close', async () => {
       const store = await makeStore();
       const boot = at('2026-12-03T11:00:00Z');
-      await store.openSession('c-floor', 'u1', at('2026-12-03T08:00:00Z'));
+      await store.setVoice('c-floor', 'u1', 'active', at('2026-12-03T08:00:00Z'), TZ);
       await store.foldSession('c-floor', 'u1', at('2026-12-03T11:01:00Z'), TZ, boot);
       expect((await store.listSessions('c-floor'))[0]?.countedUntil).toEqual(
         at('2026-12-03T11:01:00Z'),
       );
-      await store.closeSession('c-floor', 'u1', at('2026-12-03T11:02:00Z'), TZ, boot);
-      await store.openSession('c-floor', 'u2', at('2026-12-03T08:00:00Z'));
-      await store.closeSession('c-floor', 'u2', boot, TZ, boot);
+      await store.setVoice('c-floor', 'u1', 'none', at('2026-12-03T11:02:00Z'), TZ, boot);
+      await store.setVoice('c-floor', 'u2', 'active', at('2026-12-03T08:00:00Z'), TZ);
+      await store.setVoice('c-floor', 'u2', 'none', boot, TZ, boot);
       const rows = await store.loadGuildActivity('c-floor', win('2026-12-01', '2026-12-31'));
       expect(totalsOf(rows, 'u1')?.voiceTotal).toBe(120);
       expect(totalsOf(rows, 'u2')).toBeUndefined();
@@ -277,6 +283,9 @@ export function activityStoreContract(
         messagesTotal: 3,
         voiceMonth: 0,
         messagesMonth: 1,
+        mutedTotal: 0,
+        mutedMonth: 0,
+        firstDay: '2026-12-03',
       });
       expect(totalsOf(rows, 'u2')).toMatchObject({ messagesTotal: 1, messagesMonth: 0 });
     });
@@ -284,8 +293,8 @@ export function activityStoreContract(
     it('counts all days in the totals and only the window in the month figures', async () => {
       const store = await makeStore();
       // 12:00Z to 12:10Z on 1 Nov in São Paulo: ten minutes, outside December's window.
-      await store.openSession('c-window', 'u5', at('2026-11-01T12:00:00Z'));
-      await store.closeSession('c-window', 'u5', at('2026-11-01T12:10:00Z'), TZ);
+      await store.setVoice('c-window', 'u5', 'active', at('2026-11-01T12:00:00Z'), TZ);
+      await store.setVoice('c-window', 'u5', 'none', at('2026-11-01T12:10:00Z'), TZ);
       await store.addMessage('c-window', 'u5', '2026-11-01');
       await store.addMessage('c-window', 'u5', '2026-12-01');
       const rows = await store.loadGuildActivity('c-window', win('2026-12-01', '2026-12-30'));
@@ -295,7 +304,80 @@ export function activityStoreContract(
         messagesTotal: 2,
         voiceMonth: 0,
         messagesMonth: 1,
+        mutedTotal: 0,
+        mutedMonth: 0,
+        firstDay: '2026-11-01',
       });
+    });
+
+    it('switches between voice and muted time, each second in exactly one of the two', async () => {
+      const store = await makeStore();
+      const window = win('2026-12-01', '2026-12-31');
+      await store.setVoice('c-mute', 'u1', 'active', at('2026-12-03T10:00:00Z'), TZ);
+      await store.setVoice('c-mute', 'u1', 'muted', at('2026-12-03T10:05:00Z'), TZ);
+      expect(await store.listSessions('c-mute')).toEqual([
+        { guildId: 'c-mute', userId: 'u1', countedUntil: at('2026-12-03T10:05:00Z'), muted: true },
+      ]);
+      await store.foldSession('c-mute', 'u1', at('2026-12-03T10:06:00Z'), TZ);
+      expect((await store.listSessions('c-mute'))[0]?.muted).toBe(true);
+      await store.setVoice('c-mute', 'u1', 'active', at('2026-12-03T10:15:00Z'), TZ);
+      await store.setVoice('c-mute', 'u1', 'none', at('2026-12-03T10:16:00Z'), TZ);
+      expect(totalsOf(await store.loadGuildActivity('c-mute', window), 'u1')).toMatchObject({
+        voiceTotal: 360,
+        voiceMonth: 360,
+        mutedTotal: 600,
+        mutedMonth: 600,
+      });
+      expect(await store.listSessions('c-mute')).toEqual([]);
+    });
+
+    it('splits muted time at midnight and keeps it out of the month outside the window', async () => {
+      const store = await makeStore();
+      await store.setVoice('c-mute-day', 'u1', 'muted', at('2026-12-02T02:30:00Z'), TZ);
+      await store.setVoice('c-mute-day', 'u1', 'none', at('2026-12-02T03:30:00Z'), TZ);
+      const rows = await store.loadGuildActivity('c-mute-day', win('2026-12-02', '2026-12-02'));
+      expect(totalsOf(rows, 'u1')).toMatchObject({
+        voiceTotal: 0,
+        mutedTotal: 3600,
+        mutedMonth: 1800,
+        firstDay: '2026-12-01',
+      });
+    });
+
+    it('loses nothing to rounding when a member toggles mute many times a second', async () => {
+      const store = await makeStore();
+      const start = at('2026-12-03T10:00:00Z').getTime();
+      await store.setVoice('c-toggle', 'u1', 'active', new Date(start), TZ);
+      for (let i = 1; i <= 100; i += 1) {
+        const state = i % 2 === 1 ? 'muted' : 'active';
+        await store.setVoice('c-toggle', 'u1', state, new Date(start + i * 330), TZ);
+      }
+      await store.setVoice('c-toggle', 'u1', 'none', new Date(start + 40_000), TZ);
+      const row = totalsOf(
+        await store.loadGuildActivity('c-toggle', win('2026-12-01', '2026-12-31')),
+        'u1',
+      );
+      expect((row?.voiceTotal ?? 0) + (row?.mutedTotal ?? 0)).toBe(40);
+      expect(row?.mutedTotal).toBeGreaterThan(0);
+    });
+
+    it('records a switch at the same or an earlier instant without counting anything twice', async () => {
+      const store = await makeStore();
+      await store.setVoice('c-mute-skew', 'u1', 'active', at('2026-12-03T10:00:00Z'), TZ);
+      await store.setVoice('c-mute-skew', 'u1', 'muted', at('2026-12-03T10:00:00Z'), TZ);
+      expect((await store.listSessions('c-mute-skew'))[0]?.muted).toBe(true);
+      await store.setVoice('c-mute-skew', 'u1', 'active', at('2026-12-03T09:59:00Z'), TZ);
+      expect(await store.listSessions('c-mute-skew')).toEqual([
+        {
+          guildId: 'c-mute-skew',
+          userId: 'u1',
+          countedUntil: at('2026-12-03T10:00:00Z'),
+          muted: false,
+        },
+      ]);
+      await store.setVoice('c-mute-skew', 'u1', 'none', at('2026-12-03T10:01:00Z'), TZ);
+      const rows = await store.loadGuildActivity('c-mute-skew', win('2026-12-01', '2026-12-31'));
+      expect(totalsOf(rows, 'u1')).toMatchObject({ voiceTotal: 60, mutedTotal: 0 });
     });
 
     it('returns only the members of the guild that have a row', async () => {
@@ -311,8 +393,8 @@ export function activityStoreContract(
 
     it('lists sessions per guild and drops a guild without folding them', async () => {
       const store = await makeStore();
-      await store.openSession('c-drop-a', 'u1', at('2026-12-03T10:00:00Z'));
-      await store.openSession('c-drop-b', 'u1', at('2026-12-03T10:00:00Z'));
+      await store.setVoice('c-drop-a', 'u1', 'active', at('2026-12-03T10:00:00Z'), TZ);
+      await store.setVoice('c-drop-b', 'u1', 'active', at('2026-12-03T10:00:00Z'), TZ);
       expect((await store.listSessions('c-drop-a')).map((s) => s.userId)).toEqual(['u1']);
       await store.dropStaleSessions('c-drop-a');
       expect(await store.listSessions('c-drop-a')).toEqual([]);
@@ -324,7 +406,7 @@ export function activityStoreContract(
 
     it('drops every session when no guild is given', async () => {
       const store = await makeStore();
-      await store.openSession('c-drop-all', 'u1', at('2026-12-03T10:00:00Z'));
+      await store.setVoice('c-drop-all', 'u1', 'active', at('2026-12-03T10:00:00Z'), TZ);
       await store.dropStaleSessions();
       expect(await store.listSessions('c-drop-all')).toEqual([]);
       expect(await store.listSessions()).toEqual([]);
@@ -407,6 +489,15 @@ export interface FakeVoiceState {
   channelId: string | null;
   member: FakeMember | null;
   guild: FakeGuild;
+  selfMute: boolean | null;
+  selfDeaf: boolean | null;
+  serverMute: boolean | null;
+  serverDeaf: boolean | null;
+}
+
+/** What a move sets besides the channel. The flags default to false: not muted. */
+export interface MoveOptions extends MuteFlags {
+  bot?: boolean;
 }
 
 export interface FakeGuild {
@@ -429,7 +520,7 @@ export interface FakeWorld {
     guildId: string,
     userId: string,
     channelId: string | null,
-    opts?: { bot?: boolean },
+    opts?: MoveOptions,
   ): { before: VoiceState; after: VoiceState };
 }
 
@@ -454,9 +545,28 @@ export function fakeWorld(): FakeWorld {
     const old = guild.voiceStates.cache.get(userId);
     const before: FakeVoiceState = old
       ? { ...old }
-      : { id: userId, channelId: null, member: null, guild };
+      : {
+          // discord.js builds an empty state for a member it did not know: every flag is null.
+          id: userId,
+          channelId: null,
+          member: null,
+          guild,
+          selfMute: null,
+          selfDeaf: null,
+          serverMute: null,
+          serverDeaf: null,
+        };
     const member: FakeMember = { user: { id: userId, bot: opts.bot ?? false } };
-    const after: FakeVoiceState = { id: userId, channelId, member, guild };
+    const after: FakeVoiceState = {
+      id: userId,
+      channelId,
+      member,
+      guild,
+      selfMute: opts.selfMute ?? false,
+      selfDeaf: opts.selfDeaf ?? false,
+      serverMute: opts.serverMute ?? false,
+      serverDeaf: opts.serverDeaf ?? false,
+    };
     if (channelId === null) guild.voiceStates.cache.delete(userId);
     else guild.voiceStates.cache.set(userId, after);
     return {

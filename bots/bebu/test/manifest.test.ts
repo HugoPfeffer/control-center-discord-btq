@@ -73,12 +73,12 @@ describe('bebu manifest', () => {
     expect(audio.pattern).toBe('^(https?://[^/\\s]+)?/media/[0-9a-f]{64}\\.ogg$');
   });
 
-  it('is version 0.2.0, the same in the manifest and package.json', async () => {
+  it('is version 0.3.0, the same in the manifest and package.json', async () => {
     const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
       version: string;
     };
-    expect((await manifestFile()).version).toBe('0.2.0');
-    expect(pkg.version).toBe('0.2.0');
+    expect((await manifestFile()).version).toBe('0.3.0');
+    expect(pkg.version).toBe('0.3.0');
   });
 
   it('matches the commands the bot registers', () => {

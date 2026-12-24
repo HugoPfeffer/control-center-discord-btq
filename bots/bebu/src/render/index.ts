@@ -6,7 +6,7 @@
  */
 import { warmRenderer, type Node, type RenderLog, type Size } from '@platform/render';
 import { getFonts } from './fonts.js';
-import { Leaderboard, leaderboardSize } from './components/Leaderboard.js';
+import { Leaderboard } from './components/Leaderboard.js';
 import { RankBadge, profileSize } from './components/RankBadge.js';
 import type { LeaderboardModel, ProfileModel } from '../types.js';
 
@@ -20,8 +20,7 @@ export const SCALE = 2;
 
 /** The Leaderboard tree and its 1x size (720 wide). */
 export function leaderboardTree(model: LeaderboardModel): { tree: Node; size: Size } {
-  const { tree } = Leaderboard(model);
-  return { tree, size: leaderboardSize(model.rows.length) };
+  return Leaderboard(model);
 }
 
 /** The profile card tree and its 1x size (400 wide). */

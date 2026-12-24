@@ -5,6 +5,7 @@ import {
   drawnUserIds,
   leaderboardAlt,
   leaderboardFallback,
+  mutedMembers,
   profileAlt,
   profileFallback,
   rankMembers,
@@ -24,7 +25,24 @@ const totals = (
   messagesTotal: number,
   voiceMonth = 0,
   messagesMonth = 0,
-): ActivityTotals => ({ userId, voiceTotal, messagesTotal, voiceMonth, messagesMonth });
+): ActivityTotals => ({
+  userId,
+  voiceTotal,
+  messagesTotal,
+  voiceMonth,
+  messagesMonth,
+  mutedTotal: 0,
+  mutedMonth: 0,
+  firstDay: '2026-01-01',
+});
+
+/** A member with muted time; the ranked numbers are zero unless given. */
+const muted = (
+  userId: string,
+  mutedTotal: number,
+  mutedMonth = 0,
+  rest: Partial<ActivityTotals> = {},
+): ActivityTotals => ({ ...totals(userId, 0, 0), mutedTotal, mutedMonth, ...rest });
 
 const HOUR = 3600;
 
@@ -70,7 +88,16 @@ describe('drawnUserIds', () => {
       Array.from({ length: 10 }, (_, i) => totals(`u${String(i)}`, 100 - i, 0)),
       'voiceTotal',
     );
-    expect(drawnUserIds(ranked, 'u0')).toEqual(['u0', 'u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7']);
+    expect(drawnUserIds(ranked, 'voiceTotal', 'u0')).toEqual([
+      'u0',
+      'u1',
+      'u2',
+      'u3',
+      'u4',
+      'u5',
+      'u6',
+      'u7',
+    ]);
   });
 
   it('adds the caller when they are outside the top eight', () => {
@@ -78,8 +105,8 @@ describe('drawnUserIds', () => {
       Array.from({ length: 10 }, (_, i) => totals(`u${String(i)}`, 100 - i, 0)),
       'voiceTotal',
     );
-    expect(drawnUserIds(ranked, 'u9')).toHaveLength(9);
-    expect(drawnUserIds(ranked, 'u9')).toContain('u9');
+    expect(drawnUserIds(ranked, 'voiceTotal', 'u9')).toHaveLength(9);
+    expect(drawnUserIds(ranked, 'voiceTotal', 'u9')).toContain('u9');
   });
 });
 
@@ -188,6 +215,8 @@ describe('buildProfile', () => {
       messagesTotal: 9,
       voiceMonth: 2 * HOUR,
       messagesMonth: 4,
+      mutedTotal: 0,
+      mutedMonth: 0,
       key: 'voiceTotal',
       note: 'Último mês = 18/11 a 17/12 · Atualizado em 18/12',
     });
@@ -275,7 +304,12 @@ describe('text fallbacks', () => {
     if (model === null) throw new Error('expected a profile');
     const embed = profileFallback(model);
     expect(embed.title).toBe('Perfil de Ana');
-    expect(embed.fields?.map((f) => f.name)).toEqual(['Total', 'Último mês', 'Período']);
+    expect(embed.fields?.map((f) => f.name)).toEqual([
+      'Total',
+      'Último mês',
+      'Tempo mutado',
+      'Período',
+    ]);
     expect(embed.fields?.[0]?.value).toBe('5 mensagens · 2h 00min de voz');
   });
 });
@@ -314,5 +348,133 @@ describe('leaderboard alt ellipsis (totalMembers)', () => {
     const withoutTotal = { ...model };
     delete withoutTotal.totalMembers;
     expect(leaderboardAlt(withoutTotal).endsWith(', …')).toBe(false);
+  });
+});
+
+describe('muted time (D-61)', () => {
+  const names = new Map([
+    ['a', 'Ana'],
+    ['b', 'Bia'],
+    ['m', 'Malu'],
+  ]);
+
+  it('leaves members with nothing but muted time out of the ranking and the podium', () => {
+    const all = [muted('m', 500 * HOUR), totals('a', HOUR, 0), totals('b', 0, 1)];
+    expect(rankMembers(all, 'voiceTotal').map((m) => m.userId)).toEqual(['a', 'b']);
+    const model = buildLeaderboard(all, 'voiceTotal', 'm', names, WINDOW);
+    expect(model.podium.map((p) => p?.name)).toEqual(['Ana', 'Bia', undefined]);
+    expect(model.totalMembers).toBe(2);
+    expect(model.muted).toEqual([
+      { position: 1, name: 'Malu', mutedTotal: 500 * HOUR, mutedMonth: 0, you: true },
+    ]);
+  });
+
+  it('never lets muted time move anyone in the ranking, not even on a tie', () => {
+    const all = [totals('a', HOUR, 0), muted('b', 90 * HOUR, 0, { voiceTotal: HOUR })];
+    expect(rankMembers(all, 'voiceTotal').map((m) => m.userId)).toEqual(['a', 'b']);
+  });
+
+  it('lists the five members with the most muted time, a minute at least', () => {
+    const all = [
+      muted('short', 59),
+      muted('minute', 60),
+      ...Array.from({ length: 5 }, (_, i) => muted(`m${String(i)}`, (i + 1) * HOUR)),
+    ];
+    expect(mutedMembers(all).map((m) => m.userId)).toEqual(['m4', 'm3', 'm2', 'm1', 'm0']);
+    expect(mutedMembers(all.slice(0, 2)).map((m) => m.userId)).toEqual(['minute']);
+  });
+
+  it('breaks muted ties on the month, then on the user id', () => {
+    const all = [muted('z', HOUR, 5), muted('b', HOUR, 1), muted('a', HOUR, 1)];
+    expect(mutedMembers(all).map((m) => m.userId)).toEqual(['z', 'a', 'b']);
+  });
+
+  it('asks for the names of the muted list after the ranking, each once', () => {
+    const all = [
+      ...Array.from({ length: 9 }, (_, i) => totals(`u${String(i)}`, (100 - i) * HOUR, 0)),
+      muted('m', 2 * HOUR),
+      muted('caller', HOUR, 0, { voiceTotal: 60 }),
+    ];
+    expect(drawnUserIds(all, 'voiceTotal', 'caller')).toEqual([
+      ...Array.from({ length: 8 }, (_, i) => `u${String(i)}`),
+      'caller',
+      'm',
+    ]);
+    expect(drawnUserIds([muted('short', 30)], 'voiceTotal', 'short')).toEqual([]);
+  });
+
+  it('adds the muted list to the alt text as its own sentence', () => {
+    const all = [totals('a', 3 * HOUR, 0), muted('m', 12 * HOUR), muted('b', 300)];
+    const model = buildLeaderboard(all, 'voiceTotal', 'a', names, WINDOW);
+    expect(leaderboardAlt(model)).toBe(
+      'Ranking de voz: 1º Ana 3h. Tempo mutado: 1º Malu 12h, 2º Bia 5min.',
+    );
+  });
+
+  it('adds the muted list to the text fallback as a field', () => {
+    const all = [totals('a', 3 * HOUR, 0), muted('m', 12 * HOUR, 2 * HOUR)];
+    const embed = leaderboardFallback(buildLeaderboard(all, 'voiceTotal', 'm', names, WINDOW));
+    expect(embed.fields).toEqual([
+      { name: 'Tempo mutado', value: '`01` Malu · 12h · 2h no último mês **VOCÊ**', inline: false },
+    ]);
+  });
+
+  it('has a leaderboard without a ranking when there is only muted time', () => {
+    const model = buildLeaderboard([muted('m', HOUR)], 'voiceTotal', 'm', names, WINDOW);
+    expect(model.rows).toEqual([]);
+    expect(model.footer).toBe('Último mês = 18/11 a 17/12 · Atualizado em 18/12');
+    expect(leaderboardAlt(model)).toBe('Ranking de voz: ninguém ainda. Tempo mutado: 1º Malu 1h.');
+    expect(leaderboardFallback(model).description).toContain('Ninguém no ranking ainda.');
+  });
+
+  it('gives a member with only muted time a card with no position', () => {
+    const all = [totals('a', HOUR, 0), muted('m', 2 * HOUR + 300, HOUR), muted('short', 59)];
+    const model = buildProfile(all, 'voiceTotal', 'm', 'Malu', WINDOW);
+    if (model === null) throw new Error('expected a profile');
+    expect(model.position).toBeNull();
+    expect(profileAlt(model)).toBe(
+      'Perfil de Malu: fora do ranking, 0min de voz, 0 mensagens; último mês 0min e 0 mensagens. ' +
+        'Tempo mutado: 2h 05min, 1h 00min no último mês.',
+    );
+    const embed = profileFallback(model);
+    expect(embed.description).toBe('Fora do ranking por tempo total de voz.');
+    expect(embed.fields?.[2]?.value).toBe('2h 05min · 1h 00min no último mês');
+    expect(buildProfile(all, 'voiceTotal', 'short', 'Curto', WINDOW)).toBeNull();
+  });
+});
+
+describe('the start of counting', () => {
+  const since = (firstDay: string): string =>
+    buildLeaderboard(
+      [totals('old', HOUR, 0), totals('new', HOUR, 0)].map((m) => ({
+        ...m,
+        firstDay: m.userId === 'old' ? firstDay : '2026-12-18',
+      })),
+      'voiceTotal',
+      'old',
+      new Map(),
+      WINDOW,
+    ).footer;
+
+  it('replaces the month window while the guild has less than a whole one', () => {
+    expect(since('2026-12-18')).toBe(
+      'Ranking por tempo total de voz · Contando desde 18/12 · Atualizado em 18/12',
+    );
+    expect(since('2026-11-19')).toContain('Contando desde 19/11');
+  });
+
+  it('shows the window once it is whole', () => {
+    expect(since('2026-11-18')).toContain('Último mês = 18/11 a 17/12');
+    expect(since('2026-01-01')).toContain('Último mês = 18/11 a 17/12');
+  });
+
+  it('is on the profile note too, from the first day of the guild', () => {
+    const all = [
+      { ...totals('a', HOUR, 0), firstDay: '2026-12-10' },
+      { ...totals('b', HOUR, 0), firstDay: '2026-12-15' },
+    ];
+    expect(buildProfile(all, 'voiceTotal', 'b', 'Bia', WINDOW)?.note).toBe(
+      'Contando desde 10/12 · Atualizado em 18/12',
+    );
   });
 });

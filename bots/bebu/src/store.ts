@@ -12,32 +12,36 @@ import type {
   PeriodWindow,
 } from './types.js';
 import { splitByDay } from './period.js';
+import type { VoiceClass } from './tracker.js';
 
 export interface SessionRow {
   guildId: string;
   userId: string;
   countedUntil: Date;
+  /** The session is counting muted time, not voice time (D-61). */
+  muted: boolean;
 }
 
 export interface ActivityStore extends ActivityReader {
   /** One counted message for the member on `day` (YYYY-MM-DD in the guild's timezone). */
   addMessage(guildId: string, userId: string, day: string): Promise<void>;
-  /** Opens a session at `at`. Does nothing if one is already open. */
-  openSession(guildId: string, userId: string, at: Date): Promise<void>;
   /**
-   * Folds counted_until → `at` into activity_days and deletes the session. No-op without one.
+   * Records what the member is from `at` on. An open session is first folded (counted_until → `at`)
+   * into the time it was counting; then it counts `state`, or is deleted for `none`. Without a
+   * session, `active` and `muted` open one at `at`, and `none` does nothing. Safe to repeat.
    * With `notBefore`, time before it is never folded (the process's start: downtime is unknown).
    */
-  closeSession(
+  setVoice(
     guildId: string,
     userId: string,
+    state: VoiceClass,
     at: Date,
     timeZone: string,
     notBefore?: Date,
   ): Promise<void>;
   /**
-   * Folds counted_until → `at` and moves counted_until to `at`; the session stays open.
-   * No-op without one. `notBefore` as for closeSession.
+   * Folds counted_until → `at` into the time the session is counting; the session stays open as it
+   * is. No-op without one. `notBefore` as for setVoice.
    */
   foldSession(
     guildId: string,
@@ -73,6 +77,7 @@ interface SessionDbRow {
   guild_id: string;
   user_id: string;
   counted_until: Date | string;
+  muted: boolean;
 }
 
 /** A fechando_bar_runs row. last_scheduled_date is cast to text in SQL, so no Date stands for a day. */
@@ -90,6 +95,9 @@ interface TotalsRow {
   messages_total: number;
   voice_month: number;
   messages_month: number;
+  muted_total: number;
+  muted_month: number;
+  first_day: string;
 }
 
 function fechandoRun(row: FechandoDbRow): FechandoRun {
@@ -106,11 +114,12 @@ function sessionRow(row: SessionDbRow): SessionRow {
     guildId: row.guild_id,
     userId: row.user_id,
     countedUntil: new Date(row.counted_until),
+    muted: row.muted,
   };
 }
 
 /**
- * Voice seconds of [max(countedUntil, notBefore), at) per day; nothing when `at` is not after
+ * Seconds of [max(countedUntil, notBefore), at) per day; nothing when `at` is not after
  * that start (clock skew, or a session last folded before the process started).
  */
 export function foldSeconds(
@@ -125,66 +134,80 @@ export function foldSeconds(
   return splitByDay(start, at, timeZone);
 }
 
+/** The connection `sql.begin` hands to a transaction. */
+type Tx = Parameters<Parameters<Sql['begin']>[1]>[0];
+
+/** Adds the session's time up to `at` to the day rows, as voice or as muted time. */
+async function foldInto(
+  tx: Tx,
+  session: SessionRow,
+  at: Date,
+  timeZone: string,
+  notBefore?: Date,
+): Promise<void> {
+  const { guildId, userId, countedUntil, muted } = session;
+  for (const { day, seconds } of foldSeconds(countedUntil, at, timeZone, notBefore)) {
+    await tx`
+      insert into member_days (guild_id, user_id, day, voice_seconds, muted_seconds)
+      values (${guildId}, ${userId}, ${day}::date, ${muted ? 0 : seconds}, ${muted ? seconds : 0})
+      on conflict (guild_id, user_id, day)
+      do update set voice_seconds = member_days.voice_seconds + excluded.voice_seconds,
+                    muted_seconds = member_days.muted_seconds + excluded.muted_seconds`;
+  }
+}
+
+/** The member's open session, locked until the transaction ends. */
+async function lockSession(
+  tx: Tx,
+  guildId: string,
+  userId: string,
+): Promise<SessionRow | undefined> {
+  const rows = await tx<SessionDbRow[]>`
+    select guild_id, user_id, counted_until, muted from voice_sessions
+    where guild_id = ${guildId} and user_id = ${userId}
+    for update`;
+  return rows[0] && sessionRow(rows[0]);
+}
+
 export function createPgStore(sql: Sql): ActivityStore {
   return {
     async addMessage(guildId, userId, day) {
       await sql`
-        insert into activity_days (guild_id, user_id, day, messages)
+        insert into member_days (guild_id, user_id, day, messages)
         values (${guildId}, ${userId}, ${day}::date, 1)
         on conflict (guild_id, user_id, day)
-        do update set messages = activity_days.messages + excluded.messages`;
+        do update set messages = member_days.messages + excluded.messages`;
     },
 
-    async openSession(guildId, userId, at) {
+    async setVoice(guildId, userId, state, at, timeZone, notBefore) {
       const iso = at.toISOString();
-      await sql`
-        insert into voice_sessions (guild_id, user_id, started_at, counted_until)
-        values (${guildId}, ${userId}, ${iso}::timestamptz, ${iso}::timestamptz)
-        on conflict (guild_id, user_id) do nothing`;
-    },
-
-    async closeSession(guildId, userId, at, timeZone, notBefore) {
+      const muted = state === 'muted';
       await sql.begin(async (tx) => {
-        const rows = await tx<SessionDbRow[]>`
-          select guild_id, user_id, counted_until from voice_sessions
-          where guild_id = ${guildId} and user_id = ${userId}
-          for update`;
-        const row = rows[0];
-        if (!row) return;
-        for (const { day, seconds } of foldSeconds(
-          new Date(row.counted_until),
-          at,
-          timeZone,
-          notBefore,
-        )) {
-          await tx`
-            insert into activity_days (guild_id, user_id, day, voice_seconds)
-            values (${guildId}, ${userId}, ${day}::date, ${seconds})
-            on conflict (guild_id, user_id, day)
-            do update set voice_seconds = activity_days.voice_seconds + excluded.voice_seconds`;
+        const session = await lockSession(tx, guildId, userId);
+        if (session) await foldInto(tx, session, at, timeZone, notBefore);
+        if (state === 'none') {
+          if (session) {
+            await tx`delete from voice_sessions where guild_id = ${guildId} and user_id = ${userId}`;
+          }
+          return;
         }
-        await tx`delete from voice_sessions where guild_id = ${guildId} and user_id = ${userId}`;
+        // greatest(): on clock skew counted_until never moves back, or the next fold would count
+        // twice. The new state is recorded even then.
+        await tx`
+          insert into voice_sessions (guild_id, user_id, started_at, counted_until, muted)
+          values (${guildId}, ${userId}, ${iso}::timestamptz, ${iso}::timestamptz, ${muted})
+          on conflict (guild_id, user_id)
+          do update set counted_until = greatest(voice_sessions.counted_until, excluded.counted_until),
+                        muted = excluded.muted`;
       });
     },
 
     async foldSession(guildId, userId, at, timeZone, notBefore) {
       await sql.begin(async (tx) => {
-        const rows = await tx<SessionDbRow[]>`
-          select guild_id, user_id, counted_until from voice_sessions
-          where guild_id = ${guildId} and user_id = ${userId}
-          for update`;
-        const row = rows[0];
-        if (!row) return;
-        const countedUntil = new Date(row.counted_until);
+        const session = await lockSession(tx, guildId, userId);
         // Clock skew: never move counted_until backwards, or the next fold would count twice.
-        if (at.getTime() <= countedUntil.getTime()) return;
-        for (const { day, seconds } of foldSeconds(countedUntil, at, timeZone, notBefore)) {
-          await tx`
-            insert into activity_days (guild_id, user_id, day, voice_seconds)
-            values (${guildId}, ${userId}, ${day}::date, ${seconds})
-            on conflict (guild_id, user_id, day)
-            do update set voice_seconds = activity_days.voice_seconds + excluded.voice_seconds`;
-        }
+        if (!session || at.getTime() <= session.countedUntil.getTime()) return;
+        await foldInto(tx, session, at, timeZone, notBefore);
         const iso = at.toISOString();
         await tx`
           update voice_sessions set counted_until = ${iso}::timestamptz
@@ -204,10 +227,10 @@ export function createPgStore(sql: Sql): ActivityStore {
       const rows =
         guildId === undefined
           ? await sql<SessionDbRow[]>`
-              select guild_id, user_id, counted_until from voice_sessions
+              select guild_id, user_id, counted_until, muted from voice_sessions
               order by guild_id, user_id`
           : await sql<SessionDbRow[]>`
-              select guild_id, user_id, counted_until from voice_sessions
+              select guild_id, user_id, counted_until, muted from voice_sessions
               where guild_id = ${guildId}
               order by user_id`;
       return rows.map(sessionRow);
@@ -257,8 +280,13 @@ export function createPgStore(sql: Sql): ActivityStore {
                ), 0)::float8 as voice_month,
                coalesce(sum(messages) filter (
                  where day between ${window.monthFrom}::date and ${window.monthTo}::date
-               ), 0)::float8 as messages_month
-        from activity_days
+               ), 0)::float8 as messages_month,
+               sum(muted_seconds)::float8 as muted_total,
+               coalesce(sum(muted_seconds) filter (
+                 where day between ${window.monthFrom}::date and ${window.monthTo}::date
+               ), 0)::float8 as muted_month,
+               to_char(min(day), 'YYYY-MM-DD') as first_day
+        from member_days
         where guild_id = ${guildId}
         group by user_id
         order by user_id`;
@@ -268,6 +296,9 @@ export function createPgStore(sql: Sql): ActivityStore {
         messagesTotal: row.messages_total,
         voiceMonth: row.voice_month,
         messagesMonth: row.messages_month,
+        mutedTotal: row.muted_total,
+        mutedMonth: row.muted_month,
+        firstDay: row.first_day,
       }));
     },
   };

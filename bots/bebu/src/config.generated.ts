@@ -63,7 +63,7 @@ export interface BotConfig {
   }>;
   /**
    * Number that orders /btq-leaderboard and the position on /btq-profile.
-   * voiceTotal: total voice time. messagesTotal: total messages. voiceMonth and messagesMonth: the last 30 days, ending yesterday.
+   * voiceTotal: total voice time, muted time left out. messagesTotal: total messages. voiceMonth and messagesMonth: the last 30 days, ending yesterday.
    * @scope guild
    * @default "voiceTotal"
    */

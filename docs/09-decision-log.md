@@ -64,6 +64,7 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 | D-58 | An `audio` widget in the config schema and `ctx.media.fetch` in the TypeScript SDK; `contractVersion` stays `1`.                                      |
 | D-59 | bebu Fechando Bar: a daily voice drop for watched members, a test-run config field, `@discordjs/voice` in bebu.                                       |
 | D-60 | The TypeScript SDK calls an `onStopping` hook first in `stop()`, while the gateway still runs; no contract change.                                    |
+| D-61 | bebu counts muted and deafened time apart from voice time, shows it as "Tempo mutado", and starts every count from zero (amends D-56).                |
 
 ---
 
@@ -507,3 +508,20 @@ Decisions taken during the foundation design on 2026-12-07, in conversation betw
 **Considered:** having the SDK destroy every voice connection before the gateway closes (the SDK would have to know about `@discordjs/voice`, which D-59 kept out of it); leaving bebu's abort in `onShutdown` (the clip keeps playing until the gateway closes, and the leave is never sent).
 
 **Why:** `onShutdown` runs after the gateway is gone, which suits flushing state but not ending work that needs the gateway. A bot in a voice channel has to say goodbye while it can still talk.
+
+### D-61. bebu counts muted time apart from voice time, and starts from zero
+
+**Decided 2026-12-24.** bebu 0.3.0. Amends D-56.
+
+**Decision:**
+
+- Voice time is split in two. Time spent muted or deafened, by the member or by a moderator, is muted time. Everything else is voice time, and only voice time ranks. Being alone in a channel still counts. Camera and screen share make no exception for a muted member. A stage listener (`suppress`) is not muted. The AFK channel and bots still count nowhere.
+- `/btq-leaderboard` gains a "Tempo mutado" section under the ranking: the five members with the most muted time, a minute at least, with the total and the last month, no medals and no accent colour. It is absent when nobody qualifies. Muted time never orders the ranking, not even on a tie. A member with nothing but muted time is not in the ranking, and their `/btq-profile` card has no position.
+- Every count starts from zero with this release: voice, messages and muted time. Migration `0003` creates `member_days`, and `activity_days` is kept as an archive that nothing reads or writes. Until a server has a whole 30-day window, the image footers say "Contando desde dd/mm" in place of the window.
+- The mute state is read from the voice states bebu already receives. No new intent or permission. Only the durations are stored, not when anyone muted.
+- A mute or unmute missed while the gateway was down is unknown, so the outage counts as what the member was before it. The same goes for a change the database refused: the time up to the next successful save, at most a minute after the database is back, stays with the state before.
+- The Fechando Bar is unchanged: a muted or deafened watched member still qualifies a channel (D-59, R11).
+
+**Considered:** dropping muted time altogether (the operator wants it visible); the guild's AFK channel (the operator does not want Discord to move people); presence (`GuildPresences` is privileged, and idle says nothing about the call); speaking detection (bebu would have to sit in the channel, one per server, and `@discordjs/voice` does not guarantee receiving audio); extra table columns for muted time (the image grows 25% wider, and members outside the top eight would never show). For the fresh start: a `season` number in the key of `activity_days`, as in pago (the previous image upserts on the old key, so after a rollback every write would fail while the bot reports healthy; and bebu writes from events even on schema defaults, so a failed config fetch would file time under the wrong season); a "count from" date field (whole days only, and set by hand).
+
+**Why:** Members who left their machine connected ranked above those who were there. Mute is the one signal of absence that is already in the data, that members understand, and that needs no approval from Discord. It is not proof: someone who leaves with an open microphone still ranks, and someone who listens muted does not.

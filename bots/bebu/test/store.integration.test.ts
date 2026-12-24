@@ -65,6 +65,9 @@ describe.skipIf(!ADMIN_URL)('activity store against Postgres', () => {
         messagesTotal: 1,
         voiceMonth: 0,
         messagesMonth: 1,
+        mutedTotal: 0,
+        mutedMonth: 0,
+        firstDay: '2026-12-03',
       },
     ]);
   });
@@ -85,11 +88,41 @@ describe.skipIf(!ADMIN_URL)('activity store against Postgres', () => {
     // Both calls carry the same instant, so whichever insert wins, the row is the same.
     const at = new Date('2026-12-03T10:00:00Z');
     await Promise.all([
-      store.openSession('g-open-race', 'u1', at),
-      store.openSession('g-open-race', 'u1', at),
+      store.setVoice('g-open-race', 'u1', 'active', at, 'UTC'),
+      store.setVoice('g-open-race', 'u1', 'active', at, 'UTC'),
     ]);
     expect(await store.listSessions('g-open-race')).toEqual([
-      { guildId: 'g-open-race', userId: 'u1', countedUntil: at },
+      { guildId: 'g-open-race', userId: 'u1', countedUntil: at, muted: false },
     ]);
+  });
+
+  // A failed deploy brings the previous image back on this schema (docs/13). These are the
+  // statements of bebu 0.2.0: they must keep working, and its totals must still be there.
+  it('still runs the statements of the previous release after 0003', async () => {
+    if (!db) throw new Error('no database');
+    const { sql } = db;
+    const upsert = (seconds: number) => sql`
+      insert into activity_days (guild_id, user_id, day, voice_seconds)
+      values ('g-old', 'u1', '2026-12-03'::date, ${seconds})
+      on conflict (guild_id, user_id, day)
+      do update set voice_seconds = activity_days.voice_seconds + excluded.voice_seconds`;
+    await upsert(60);
+    await upsert(30);
+    await sql`
+      insert into voice_sessions (guild_id, user_id, started_at, counted_until)
+      values ('g-old', 'u1', now(), now())
+      on conflict (guild_id, user_id) do nothing`;
+    const [old] = await sql<{ voice_seconds: number }[]>`
+      select voice_seconds from activity_days where guild_id = 'g-old'`;
+    expect(old?.voice_seconds).toBe(90);
+    // The archive is not part of the new counts.
+    expect(
+      await store.loadGuildActivity('g-old', {
+        today: '2026-12-31',
+        monthFrom: '2026-12-01',
+        monthTo: '2026-12-30',
+      }),
+    ).toEqual([]);
+    expect((await store.listSessions('g-old'))[0]?.muted).toBe(false);
   });
 });
